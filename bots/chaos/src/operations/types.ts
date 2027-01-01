@@ -1,4 +1,4 @@
-import type { SecurityPoolCapitalSnapshot } from './security-pool-types.ts'
+import type { CollateralMetadata, SecurityPoolCapitalSnapshot } from './security-pool-types.ts'
 import type { ForkedCarryWithdrawalPresenceSnapshot, ForkedCarryWithdrawalSnapshot } from './carry-types.ts'
 import type { UniverseUniswapSnapshot } from './uniswap-types.ts'
 import type { OperationInputValues } from './input-values.ts'
@@ -83,13 +83,12 @@ export interface QuestionSnapshot {
 }
 
 /** Immutable coordinator inputs used to bound inclusion-time oracle funding. */
-export interface OracleRequestFundingSnapshot {
+export interface OracleRequestFundingSnapshot extends Partial<CollateralMetadata> {
 	minimumRepReportAttoRep?: CanonicalUintString
 	/** Shared feeds budget public settlement at this request-time fee multiplier. */
 	settlementBountyMultiplierBps?: CanonicalUintString
 	/** Shared feed collateral stake floor, in raw token units. */
 	minimumReportCollateral?: CanonicalUintString
-	collateralToken?: Address
 	escalationHaltMultiplierBps: CanonicalUintString
 	initialReportPriorityFeeAttoEthPerGas: CanonicalUintString
 	settlementCallbackGasLimit: CanonicalUintString
@@ -116,14 +115,12 @@ export interface PoolSnapshot {
 	shareToken: Address
 	coordinator: Address
 	childPoolPreparations: Record<string, { securityPool: Address; branchReady: boolean; sourcePool: Address; sourceGame: Address; childUniverseId: string; childPool: Address; game: Address; historyReady: boolean }>
-	/** Canonical price authority, shared by security pool questions. It creates every candidate report. */
+	/** Canonical price authority, shared by security pool questions. It creates each report. */
 	priceFeed: Address
 	/** Settlement callback relay the feed binds into each report it creates. */
 	reportCallback?: Address
-	/** Funding sponsor of each current or retained shared candidate, keyed by report ID. */
-	reportSponsors?: Readonly<Record<string, Address>>
 	/** Conservative report exposure across this feed at the snapshot block. */
-	oracleExposureAttoEth: CanonicalUintString
+	oracleExposureRawCollateral: CanonicalUintString
 	escalationGame: Address
 	/** Canonical operational-resolution state used to classify inherited carry work. */
 	escalationResolved: boolean
@@ -131,18 +128,24 @@ export interface PoolSnapshot {
 	escalationFinalQuestionResolution: number
 	systemState: number
 	questionOutcome: number
-	settlementCollateralAttoEth: CanonicalUintString
-	purchaseQuote?: { spender: Address; mintAttoEth: CanonicalUintString; feeAttoEth: CanonicalUintString; minimumShares: string } | undefined
-	projectedSettlementCollateralAttoEth: CanonicalUintString
+	/** Settlement contract that holds the pool's collateral and checkpoints its fees. */
+	collateralCustody: Address
+	settlementRawCollateral: CanonicalUintString
+	purchaseQuote?: { spender: Address; mintRawCollateral: CanonicalUintString; feeRawCollateral: CanonicalUintString; minimumShares: string } | undefined
+	projectedSettlementRawCollateral: CanonicalUintString
 	shareTokenSupplyAttoShares: CanonicalUintString
-	additionalMintCapacityAttoEth: CanonicalUintString
+	additionalMintCapacityRawCollateral: CanonicalUintString
 	securityPoolTime: string
+	/** Security pool time of the last fee checkpoint in this pool and universe, shared by all its questions. */
 	lastSettlementSecurityPoolTime: string
+	/** The same checkpoint on the native clock, which `feeTimestamp` returns. */
+	lastSettlementFeeTimestamp: string
 	escalationRepBalanceAttoRep: CanonicalUintString
-	escalationResidualSweepExpectedSuccess: boolean
+	/** REP that `settleGame` would burn at the anchor block; zero when there is nothing to sweep. */
+	escalationResidualBurnAttoRep: CanonicalUintString
 	requestPriceCostAttoEth: CanonicalUintString
 	lastRepPerEthPrice: string
-	minimumToken1ReportAttoEth: CanonicalUintString
+	minimumToken1ReportRawCollateral: CanonicalUintString
 	oracleRequestFunding: OracleRequestFundingSnapshot
 	pendingReportId: string
 	pendingReportSettled: boolean
@@ -151,10 +154,8 @@ export interface PoolSnapshot {
 	ownQuestionForkSpender: Address
 	escalationCanTriggerOwnFork: boolean
 	escalationForkContinuation: boolean
-	escalationForkResumed: boolean
 	escalationGameEndTime: string
 	escalationHasReachedNonDecision: boolean
-	escalationNonDecisionState: number
 	initialEscalationGameDepositAttoRep: CanonicalUintString
 	escalationStartBondAttoRep: CanonicalUintString
 	escalationNonDecisionThresholdAttoRep: CanonicalUintString
@@ -198,7 +199,6 @@ export interface AuctionRefundSnapshot {
 }
 
 export interface AuctionSnapshot {
-	openingExpectedSuccess: boolean
 	collateralToken: Address
 	walletCollateral: CanonicalUintString
 	collateralAllowance: CanonicalUintString
@@ -207,17 +207,15 @@ export interface AuctionSnapshot {
 	universeId: string
 	forkController: Address
 	endTime: string
-	opened: boolean
 	finalized: boolean
-	lotAttoEth: CanonicalUintString
+	lotRawCollateral: CanonicalUintString
 	repGrid: CanonicalUintString
-	unroundedCollateralAttoRepPerLot: CanonicalUintString
 	maximumBidAttoRepPerLot: CanonicalUintString
 	maximumAdmissibleBidAttoRepPerLot: CanonicalUintString
 	bids: AuctionBidSnapshot[]
 	/** The wallet's bids whose unused collateral it can take back at the anchor block. */
 	refundableBidIds: string[]
-	/** The capital ledger that records this auction's bids as claimed. */
+	/** The underwriter ledger that records this auction's bids as claimed. */
 	capital: Address
 	/** The wallet's bids the ledger has not marked claimed and can claim at the anchor block. */
 	claimableBidIds: string[]

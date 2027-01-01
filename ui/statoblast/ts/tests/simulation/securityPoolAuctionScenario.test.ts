@@ -35,7 +35,8 @@ void describe('security pool branch auction simulation scenario', () => {
 		const snapshot = await loadSecurityPoolBranchAuction(readClient, securityPool, owner, child)
 		const auction = snapshot.auction
 		if (auction === undefined) throw new Error('Expected the branch auction')
-		expect(auction).toMatchObject({ opened: true, finalized: false })
+		expect(auction).toMatchObject({ finalized: false })
+		expect(auction.maximumBidAttoRepPerLot).toBeGreaterThan(auction.repGrid)
 		expect(auction.bids).toHaveLength(2)
 		const rival = backend.accounts[1]
 		if (rival === undefined) throw new Error('Expected the simulation rival bidder')
@@ -43,10 +44,10 @@ void describe('security pool branch auction simulation scenario', () => {
 		expect(rivalSnapshot.auction?.bids).toHaveLength(1)
 		expect(rivalSnapshot.auction?.bids[0]?.lots).toBe(auction.targetLots)
 
-		const excluded = auction.bids.find(bid => bid.earlyRefundAttoEth > 0n)
-		const winning = auction.bids.find(bid => bid.earlyRefundAttoEth === 0n)
+		const excluded = auction.bids.find(bid => bid.earlyRefundRawCollateral > 0n)
+		const winning = auction.bids.find(bid => bid.earlyRefundRawCollateral === 0n)
 		if (excluded === undefined || winning === undefined) throw new Error('Expected one excluded and one still-binding owner bid')
-		expect(quoteSecurityPoolAuctionRefund(snapshot, excluded.id)).toBe(excluded.lots * auction.lotAttoEth)
+		expect(quoteSecurityPoolAuctionRefund(snapshot, excluded.id)).toBe(excluded.lots * auction.lotRawCollateral)
 		expect(() => quoteSecurityPoolAuctionRefund(snapshot, winning.id)).toThrow('may still win')
 		// Every bid counts as unclaimed in the ledger; none can be claimed while bidding is open and unsettled.
 		expect(auction.unclaimedBidCount).toBe(2n)

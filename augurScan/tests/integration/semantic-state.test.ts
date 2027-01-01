@@ -1,3 +1,5 @@
+import { registerShareIds } from '../../src/share-token-ids.ts'
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { expect, test } from 'bun:test'
 import { SQL } from 'bun'
 import { initializeSchema } from '../../src/schema.ts'
@@ -24,58 +26,47 @@ test.skipIf(url === undefined)('canonical semantic state respects snapshots, mig
 		const hash = `0x${'3'.repeat(64)}`
 		await connection`INSERT INTO blocks (chain_id, number, hash, canonical) VALUES (1, 1, ${hash}, true)`
 		await connection`INSERT INTO contracts (chain_id, address, kind, canonical) VALUES (1, ${token}, 'shareToken', true)`
+		const childUniverse = (1n << 256n) - 1n
+		await connection`CREATE TEMP TABLE share_token_ids (LIKE public.share_token_ids INCLUDING INDEXES)`
+		await registerShareIds(connection, '0')
+		await registerShareIds(connection, childUniverse.toString())
+		const genesisYes = getShareId(0n, 1).toString()
+		const childYes = getShareId(childUniverse, 1).toString()
 		const transfers = [
-			['TransferBatch', { from: zero, to: owner, ids: ['0', '1', '2'], values: ['10', '20', '30'] }, true],
-			['TransferSingle', { from: owner, to: zero, id: '1', value: '5' }, true],
-			['TransferSingle', { from: zero, to: owner, id: '257', value: '15' }, true],
-			['Migrate', { migrator: owner, fromId: '1', toId: '257', amountAttoShares: String(15n) }, true],
-			['TransferSingle', { from: zero, to: owner, id: '1', value: '999' }, false],
+			['TransferBatch', { from: zero, to: owner, ids: [0, 1, 2].map(outcome => getShareId(0n, outcome).toString()), values: ['10', '20', '30'] }, true],
+			['TransferSingle', { from: owner, to: zero, id: genesisYes, value: '5' }, true],
+			['TransferSingle', { from: zero, to: owner, id: childYes, value: '15' }, true],
+			['Migrate', { migrator: owner, fromId: genesisYes, toId: childYes, amountAttoShares: String(15n) }, true],
+			['TransferSingle', { from: zero, to: owner, id: genesisYes, value: '999' }, false],
 		] as const
 		for (const [index, [name, data, canonical]] of transfers.entries())
 			await connection`INSERT INTO logs (chain_id, block_number, block_hash, tx_hash, log_index, emitter_address, event_name, arguments, canonical) VALUES (1, 1, ${hash}, ${hash}, ${index}, ${token}, ${name}, ${JSON.stringify(data)}::text::jsonb, ${canonical})`
 		const positions = await sharePositions(connection, 1, '1', { address: owner })
 		expect(positions.items).toHaveLength(2)
 		expect(positions.items[0]).toMatchObject({ universe_id: '0', invalid_atto_shares: '10', yes_atto_shares: '15', no_atto_shares: '30', complete_sets_atto_shares: '10', migration_locked: true })
-		expect(positions.items[1]).toMatchObject({ universe_id: '1', yes_atto_shares: '15', complete_sets_atto_shares: '0', migration_locked: false })
+		expect(positions.items[1]).toMatchObject({ universe_id: childUniverse.toString(), yes_atto_shares: '15', complete_sets_atto_shares: '0', migration_locked: false })
 		expect((await sharePositions(connection, 1, '0', { address: owner })).items).toEqual([])
-		expect(positions.items.map((item: Record<string, unknown>) => item['recovery_locked'])).toEqual([false, false])
-		// Spending recovery rights beyond the credits received earlier locks the source balance, as ShareToken does.
-		const recoveryHash = `0x${'6'.repeat(64)}`
 		const recipient = `0x${'7'.repeat(40)}`
 		const giver = `0x${'8'.repeat(40)}`
-		await connection`INSERT INTO blocks (chain_id, number, hash, canonical) VALUES (1, 3, ${recoveryHash}, true)`
-		for (const [index, [name, data]] of [
-			['TransferBatch', { from: zero, to: recipient, ids: ['512', '513', '514'], values: ['21', '21', '21'] }],
-			['TransferBatch', { from: zero, to: giver, ids: ['512', '513', '514'], values: ['5', '5', '5'] }],
-			// The giver transfers rights to the recipient, which first spends those credits and then its own source rights.
-			['SecurityPoolRecoveryRightsTransferred', { universeId: '2', from: giver, to: recipient, amountsAttoShares: ['5', '5', '5'] }],
-			['SecurityPoolRecoveryRightsConsumed', { universeId: '2', holder: recipient, amountAttoShares: '5', cumulativeAttoShares: '5' }],
-		].entries())
-			await connection`INSERT INTO logs (chain_id, block_number, block_hash, tx_hash, log_index, emitter_address, event_name, arguments, canonical) VALUES (1, 3, ${recoveryHash}, ${recoveryHash}, ${index}, ${token}, ${name}, ${JSON.stringify(data)}::text::jsonb, true)`
-		// Spending exactly the received credits leaves the recipient's own balance transferable; the giver spent its own.
-		expect((await sharePositions(connection, 1, '3', { address: recipient })).items).toEqual([expect.objectContaining({ universe_id: '2', invalid_atto_shares: '21', migration_locked: false, recovery_locked: false })])
-		expect((await sharePositions(connection, 1, '3', { address: giver })).items).toEqual([expect.objectContaining({ universe_id: '2', recovery_locked: true })])
-		await connection`INSERT INTO logs (chain_id, block_number, block_hash, tx_hash, log_index, emitter_address, event_name, arguments, canonical) VALUES (1, 3, ${recoveryHash}, ${recoveryHash}, 10, ${token}, 'SecurityPoolRecoveryRightsConsumed', ${JSON.stringify({ universeId: '2', holder: recipient, amountAttoShares: '21', cumulativeAttoShares: '26' })}::text::jsonb, true)`
-		expect((await sharePositions(connection, 1, '3', { address: recipient })).items).toEqual([expect.objectContaining({ universe_id: '2', yes_atto_shares: '21', recovery_locked: true })])
-		// Before the recovery block nothing is locked.
-		expect((await sharePositions(connection, 1, '2', { address: recipient })).items).toEqual([])
+		const laterHash = `0x${'6'.repeat(64)}`
+		await connection`INSERT INTO blocks (chain_id, number, hash, canonical) VALUES (1, 3, ${laterHash}, true)`
 		const usdc = { address: `0x${'5'.repeat(40)}`, symbol: 'USDC', decimals: 6 }
 		expect(await auctionCollateral(connection, 1, '1', token)).toBeUndefined()
 		// Temporary copies drop the observed_at default, so each read states when it was observed: the failed read is the later one.
-		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at) VALUES (1, 'auction', ${token}, 1, ${hash}, 'success', ${JSON.stringify({ lotAttoEth: '1000000', collateral: usdc })}::text::jsonb, true, '2026-01-01T00:00:00Z')`
+		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at) VALUES (1, 'auction', ${token}, 1, ${hash}, 'success', ${JSON.stringify({ lotRawCollateral: '1000000', collateral: usdc })}::text::jsonb, true, '2026-01-01T00:00:00Z')`
 		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at) VALUES (1, 'auction', ${token}, 1, ${hash}, 'failed', NULL, true, '2026-01-01T00:01:00Z')`
 		// A later failed read does not hide the immutable collateral token sampled earlier.
 		expect(await auctionCollateral(connection, 1, '1', token)).toEqual(usdc)
-		// Timeline auctions use their sampled collateral; security pool and feed entries use the capital ledger's snapshot.
+		// Timeline auctions use their sampled collateral; security pool and feed entries use the underwriter ledger's snapshot.
 		const ledger = `0x${'6'.repeat(40)}`
 		const services = `0x${'7'.repeat(40)}`
 		const priceFeed = `0x${'b'.repeat(40)}`
 		const untaggedFeed = `0x${'c'.repeat(40)}`
-		await connection`INSERT INTO contracts (chain_id, address, kind, canonical) VALUES (1, ${ledger}, 'securityPoolCapitalLedger', true)`
+		await connection`INSERT INTO contracts (chain_id, address, kind, canonical) VALUES (1, ${ledger}, 'securityPoolUnderwriterLedger', true)`
 		const ledgerRead = { securityPool: `0x${'8'.repeat(40)}`, universeId: '0', priceFeed, fees: { settlement: services }, collateral: usdc }
-		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at) VALUES (1, 'capital-ledger', ${ledger}, 1, ${hash}, 'success', ${JSON.stringify(ledgerRead)}::text::jsonb, true, '2026-01-01T00:00:00Z')`
+		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at) VALUES (1, 'underwriter-ledger', ${ledger}, 1, ${hash}, 'success', ${JSON.stringify(ledgerRead)}::text::jsonb, true, '2026-01-01T00:00:00Z')`
 		// Later token metadata must not leak into a timeline requested at block 1.
-		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at) VALUES (1, 'capital-ledger', ${ledger}, 3, ${recoveryHash}, 'success', ${JSON.stringify({ ...ledgerRead, collateral: { ...usdc, symbol: 'LATER' } })}::text::jsonb, true, '2026-01-03T00:00:00Z')`
+		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at) VALUES (1, 'underwriter-ledger', ${ledger}, 3, ${laterHash}, 'success', ${JSON.stringify({ ...ledgerRead, collateral: { ...usdc, symbol: 'LATER' } })}::text::jsonb, true, '2026-01-03T00:00:00Z')`
 		for (const [index, [entityType, eventName, identity]] of [
 			['auction', 'BidSettled', token],
 			['pool', 'SystemStateSet', token],
@@ -112,7 +103,7 @@ test.skipIf(url === undefined)('canonical semantic state respects snapshots, mig
 		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at) VALUES (1, 'pool', ${pool}, 1, ${hash}, 'success', ${JSON.stringify({ collateral: usdc })}::text::jsonb, true, '2026-01-01T00:00:00Z')`
 		expect((await sharePositions(connection, 1, '1', { address: owner })).items.map((item: Record<string, unknown>) => [item['universe_id'], item['collateral']])).toEqual([
 			['0', usdc],
-			['1', null],
+			[childUniverse.toString(), null],
 		])
 		await connection`DELETE FROM entity_state_snapshots WHERE entity_type = 'auction'`
 		await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 1, ${hash}, ${hash}, 1, 'DepositOnOutcome', ${JSON.stringify({ depositor: owner, outcome: '1', depositIndex: '4', amountAttoRep: '200' })}::text::jsonb, true)`
@@ -120,14 +111,14 @@ test.skipIf(url === undefined)('canonical semantic state respects snapshots, mig
 		expect(await escalationCatalogData(connection, 1, '1')).toEqual([expect.objectContaining({ invalid_stake_atto_rep: '2', yes_stake_atto_rep: '3', no_stake_atto_rep: '4', concluded: false })])
 		expect(await escalationPositions(connection, 1, '1', owner)).toEqual([expect.objectContaining({ deposit_index: '4', deposit_id: '7719472615821079694904732333912527190217998977704398543472709323090030493700', principal_atto_rep: '200', consumed_block: null, final_resolution: '1' })])
 		await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 2, ${hash}, ${hash}, 2, 'ClaimDeposit', ${JSON.stringify({ depositor: owner, outcome: '1', depositId: '7719472615821079694904732333912527190217998977704398543472709323090030493700' })}::text::jsonb, true)`
-		expect((await escalationPositions(connection, 1, '2', owner))[0]).toMatchObject({ consumed_block: '2', consumption_reason: '0' })
+		expect((await escalationPositions(connection, 1, '2', owner))[0]).toMatchObject({ consumed_block: '2' })
 		// Ordinary settlement for YES retires the losing INVALID and NO deposits without a per-deposit event.
 		for (const [logIndex, outcome] of [
 			[3, '0'],
 			[4, '2'],
 		] as const)
 			await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 1, ${hash}, ${hash}, ${logIndex}, 'DepositOnOutcome', ${JSON.stringify({ depositor: owner, outcome, depositIndex: String(logIndex), amountAttoRep: '100' })}::text::jsonb, true)`
-		await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 3, ${hash}, ${hash}, 5, 'OrdinarySettlementInitialized', ${JSON.stringify({ outcome: '1', winningPrincipalAttoRep: '200', reservedAttoRep: '200' })}::text::jsonb, true)`
+		await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 3, ${hash}, ${hash}, 5, 'GameSettlementInitialized', ${JSON.stringify({ outcome: '1', winningPrincipalAttoRep: '200', reservedAttoRep: '200' })}::text::jsonb, true)`
 		await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 3, ${hash}, ${hash}, 6, 'ClaimDeposit', '{}'::jsonb, true)`
 		expect((await escalationCatalogData(connection, 1, '3'))[0]).toMatchObject({ event_name: 'ClaimDeposit', concluded: true })
 		expect((await escalationPositions(connection, 1, '2', owner)).map((row: Record<string, unknown>) => [row['outcome'], row['retired_block']])).toEqual([
@@ -140,7 +131,7 @@ test.skipIf(url === undefined)('canonical semantic state respects snapshots, mig
 			['0', null, '3'],
 			['1', '2', null],
 		])
-		const claimEvidence = { status: 'available', truncated: false, positions: [{ depositor: owner, kind: 'inherited', status: 'claimable', payout_atto_rep: '123', claim: { originGame: token, depositIndex: '2' } }] }
+		const claimEvidence = { status: 'available', truncated: false, positions: [{ depositor: owner, kind: 'inherited', status: 'claimable', payout_atto_rep: '123' }] }
 		await connection`UPDATE entity_state_snapshots SET read_result = read_result || jsonb_build_object('claimEvidence', ${JSON.stringify(claimEvidence)}::text::jsonb) WHERE entity_type = 'escalation'`
 		const payouts = await escalationPayouts(connection, 1, '1', owner)
 		expect(payouts.items).toEqual([expect.objectContaining({ game_address: token, snapshot_block: '1', position: expect.objectContaining({ kind: 'inherited', payout_atto_rep: '123' }) })])

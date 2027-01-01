@@ -142,8 +142,8 @@ test('orders auction demand by fill priority and builds exact candles', () => {
 			'7',
 		),
 	).toEqual([
-		{ minimumAttoRepPerLot: '100', lots: '3', cumulativeLots: '3', amountAttoEth: '21', cumulativeDemandAttoEth: '21' },
-		{ minimumAttoRepPerLot: '200', lots: '15', cumulativeLots: '18', amountAttoEth: '105', cumulativeDemandAttoEth: '126' },
+		{ minimumAttoRepPerLot: '100', lots: '3', cumulativeLots: '3', amountRawCollateral: '21', cumulativeDemandRawCollateral: '21' },
+		{ minimumAttoRepPerLot: '200', lots: '15', cumulativeLots: '18', amountRawCollateral: '105', cumulativeDemandRawCollateral: '126' },
 	])
 	// Without an indexed RepairAuctionOpened lot size only lot counts are known.
 	expect(auctionDemandCurve([{ minimumAttoRepPerLot: '100', lots: '3' }], undefined)).toEqual([{ minimumAttoRepPerLot: '100', lots: '3', cumulativeLots: '3' }])

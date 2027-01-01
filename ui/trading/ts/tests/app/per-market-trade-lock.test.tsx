@@ -52,12 +52,8 @@ async function typeAmount(value: string) {
 beforeEach(() => installTradingRouting())
 
 describe('per-market trade lock in the application shell', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
+	const { trackRendered } = installDomTestLifecycle({
+		afterTest: () => {
 			transactionActivity.value = { chainId: undefined, entries: [], ownerKey: undefined, storageKey: undefined }
 		},
 		url: `http://localhost/#/market/${firstMarket.pool}`,
@@ -86,22 +82,21 @@ describe('per-market trade lock in the application shell', () => {
 			simulateEntry: async (_client: unknown, _configuration: unknown, market: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => ({
 				blockNumber: 1n,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
-				mintAttoEth: amount,
+				mintRawCollateral: amount,
 				amount,
 				side,
 				market,
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ...quoteEnterPosition(side, amount, market), ethSpent: amount },
+				result: { ...quoteEnterPosition(side, amount, market), spentRawCollateral: amount },
 			}),
 			submitFreshEntry: async (_client: unknown, _configuration: unknown, _account: unknown, quote: { market: LiveMarket }, guardedWrite: <T>(write: () => Promise<T>) => Promise<T>) => {
 				submittedMarkets.push(quote.market.pool)
 				return await guardedWrite(async () => (quote.market.pool === firstMarket.pool ? firstHash : secondHash))
 			},
 		}
-		const rendered = await renderIntoDocument(<App initializeEnvironment={async () => undefined} loadLiveDeployment={async () => configuration} liveTradingServices={services} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<App initializeEnvironment={async () => undefined} loadLiveDeployment={async () => configuration} liveTradingServices={services} />))
 		await waitFor(() => expect(document.body.textContent).toContain('First market'))
 		await act(async () => {
 			await actionButton('Connect wallet').click()

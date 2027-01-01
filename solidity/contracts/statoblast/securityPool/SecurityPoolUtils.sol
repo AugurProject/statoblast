@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { Math } from '../openOracle/openzeppelin/contracts/utils/math/Math.sol';
-
 library SecurityPoolUtils {
 	uint256 constant PRICE_PRECISION = 1e18;
 	uint256 constant BPS_DENOMINATOR = 10_000;
-	uint256 constant MINIMUM_SECURITY_MULTIPLIER_BPS = 10_500;
+	/// @dev An owner who chooses a false branch and carries 80% of its commitment there loses money until REP has fallen by
+	/// more than 40%. A 1.05x multiplier left a 28% fall. The repair auction also sells the REP that backed the missing
+	/// collateral, so less backing would find buyers only after smaller falls.
+	uint256 constant MINIMUM_SECURITY_MULTIPLIER_BPS = 13_000;
+
+	/// @dev Gate new exposure only. Fork continuations and settlement must survive a supply drop.
+	uint256 constant MINIMUM_THEORETICAL_SUPPLY_ATTO_REP = 100e18;
+
+	function requireMinimumRepSupply(uint256 theoreticalSupplyAttoRep) internal pure {
+		require(theoreticalSupplyAttoRep >= MINIMUM_THEORETICAL_SUPPLY_ATTO_REP, 'REP supply below minimum');
+	}
 
 	/// @dev User limits use native block time, including the deadline second.
 	function checkDeadline(uint256 deadline) internal view {
@@ -30,12 +38,5 @@ library SecurityPoolUtils {
 		uint256 b = BPS_DENOMINATOR;
 		while (b != 0) (a, b) = (b, a % b);
 		return securityMultiplierBps / a;
-	}
-
-	/// @dev `amount`'s share of a cumulative position moving from `fromPosition` to `toPosition` out of `total`.
-	/// Differences of cumulative floors conserve every unit across partial claims;
-	/// flooring each claim independently would leave rounding dust unallocated.
-	function cumulativeShare(uint256 amount, uint256 fromPosition, uint256 toPosition, uint256 total) internal pure returns (uint256) {
-		return Math.mulDiv(amount, toPosition, total) - Math.mulDiv(amount, fromPosition, total);
 	}
 }

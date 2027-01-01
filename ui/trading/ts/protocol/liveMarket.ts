@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import type { TradingCollateral } from './collateral.js'
 import type { SecurityPoolMintFees } from '@zoltar/trading-shared/trading/securityPoolMint'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
@@ -9,9 +10,9 @@ export type LiveMarket = Readonly<{
 	requiresMintQuote?: boolean
 	mintQuoteEpoch?: string
 	mintQuoteError?: string | undefined
-	mintQuote?: { budget: bigint; cash: bigint; fee: bigint } | undefined
+	mintQuote?: { budget: bigint; cash: bigint; fee: bigint; estimatedResolutionFee: bigint } | undefined
 	collateral?: TradingCollateral | undefined
-	mintFees?: Omit<SecurityPoolMintFees, 'cashAttoEth' | 'outcomeSupplyAttoShares'>
+	mintFees?: Omit<SecurityPoolMintFees, 'cashRawCollateral' | 'outcomeSupplyAttoShares'>
 	loadError?: string
 	pool: Address
 	pair: Address | undefined
@@ -27,12 +28,12 @@ export type LiveMarket = Readonly<{
 	systemState: number
 	universeForkTime: bigint
 	shareTokenSupplyAttoShares: bigint
-	settlementCollateralAttoEth: bigint
-	valuation?: Readonly<{ timestamp: bigint; feeEndTime: bigint; projectedCollateralAttoEth: bigint; feeAccounting?: FeeAccounting }>
-	totalUnderwritingLimitAttoEth: bigint
-	healthyUnderwritingLimitAttoEth: bigint
-	mintingCapacityCeilingAttoEth: bigint
-	availableMintingCapacityAttoEth: bigint
+	settlementRawCollateral: bigint
+	valuation?: Readonly<{ timestamp: bigint; feeEndTime: bigint; projectedRawCollateral: bigint; feeAccounting?: FeeAccounting }>
+	totalUnderwritingLimitRawCollateral: bigint
+	healthyUnderwritingLimitRawCollateral: bigint
+	mintingCapacityCeilingRawCollateral: bigint
+	availableMintingCapacityRawCollateral: bigint
 	feeBps: bigint
 	tradingStatus: number | undefined
 	questionOutcome: number
@@ -53,12 +54,8 @@ function resolvedOutcomeLabel(questionOutcome: number) {
 
 export function marketNewRiskBlocker(market: MarketLifecycle, nowSeconds: bigint) {
 	if (market.loadError !== undefined) return blockerCopy.marketDataUnavailable
-	if (market.tradingStatus !== undefined && market.tradingStatus !== 5) {
-		if (market.tradingStatus === 1) return blockerCopy.questionEnded
-		if (market.tradingStatus === 2) return blockerCopy.poolInactive
-		if (market.tradingStatus === 3) return blockerCopy.universeForked
-		if (market.tradingStatus === 4) return resolvedOutcomeLabel(market.questionOutcome)
-	}
+	if (market.tradingStatus === 1) return blockerCopy.questionEnded
+	if (market.tradingStatus === 2) return blockerCopy.universeForked
 	if (market.universeForkTime !== 0n) return blockerCopy.universeForked
 	if (market.systemState !== 0) return blockerCopy.poolInactive
 	if (market.questionOutcome !== 3) return resolvedOutcomeLabel(market.questionOutcome)
@@ -92,7 +89,7 @@ export type LiveBalances = Readonly<{ scope: ShareBalanceScope; yes: bigint; no:
 /** The outcome share balances, in display order. */
 export const OUTCOME_BALANCE_KEYS = ['yes', 'no', 'invalid'] as const
 
-/** Shares whose transfers are locked by migration or spending source-backed recovery rights. */
+/** Shares whose transfers are locked by migration. */
 export function lockedSourceBalance(balances: Pick<LiveBalances, 'invalid' | 'yes' | 'no' | 'sourceLocks'>, outcome: 'INVALID' | 'YES' | 'NO') {
 	let key: 'invalid' | 'yes' | 'no' = 'no'
 	if (outcome === 'INVALID') key = 'invalid'
@@ -111,13 +108,13 @@ export function forkMigrationSettled(balances: Pick<LiveBalances, 'invalid' | 'y
 }
 
 export function shareBalanceScope(market: Pick<LiveMarket, 'pool' | 'shareToken' | 'universeId'>) {
-	const invalidTokenId = market.universeId << 8n
+	const invalidTokenId = getShareId(market.universeId, 0)
 	return {
 		pool: market.pool,
 		shareToken: market.shareToken,
 		invalidTokenId,
-		yesTokenId: invalidTokenId | 1n,
-		noTokenId: invalidTokenId | 2n,
+		yesTokenId: getShareId(market.universeId, 1),
+		noTokenId: getShareId(market.universeId, 2),
 	} as const
 }
 

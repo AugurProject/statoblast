@@ -67,7 +67,10 @@ structure Position where
   commitment : Nat
   retained : Nat
 
-/-- Pending retirements keep their full health denominator. -/
+/-- Queued reductions keep their full health denominator. Evaluate purchases at
+    the price buffered for a 20% fall in REP. The contract also subtracts the
+    queued reductions of unhealthy positions, so with any of those this
+    overstates the remaining capacity. -/
 def active (price multiplier : Nat) : List Position → Nat
   | [] => 0
   | p :: ps =>

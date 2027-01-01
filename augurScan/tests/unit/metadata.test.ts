@@ -14,8 +14,26 @@ const requireTopics = (topics: readonly (Hex | readonly Hex[] | null)[]): readon
 	})
 
 describe('ABI metadata', () => {
-	test('includes the shared capital ledger contract', () => {
-		expect(abiForKind('securityPoolCapitalLedger')).toBeDefined()
+	test('the unclaimed auction position uses per-lot units', () => {
+		const abi = parseAbi(['event UnclaimedAuctionPositionInstalled(address indexed adapter,uint96 indexed positionId,uint256 lots,uint256 repPerLot,uint256 commitmentPerLot)'])
+		const topics = requireTopics(encodeEventTopics({ abi, eventName: 'UnclaimedAuctionPositionInstalled', args: { adapter: account, positionId: 2n } }))
+		const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [3n, 2n * 10n ** 18n, 1_000_000n])
+		const event = decodeLogRecord('securityPoolUnderwriterLedger', topics, data, new Map(), new Map(), account, new Map(), { nativeSymbol: 'ETH', collateral: { decimals: 6, symbol: 'USDC' } })
+		expect(event.displayArguments).toMatchObject({ lots: '3', repPerLot: '2 REP/lot', commitmentPerLot: '1 USDC/lot' })
+	})
+	test('capital events use REP and pool-specific collateral units without changing stored integers', () => {
+		const abi = parseAbi(['event CommitmentAuthorized(address indexed owner,uint96 indexed positionId,uint256 rep,uint256 commitment,uint256 targetHealthFactorBps)'])
+		const topics = requireTopics(encodeEventTopics({ abi, eventName: 'CommitmentAuthorized', args: { owner: account, positionId: 1n } }))
+		for (const collateral of [{ symbol: 'USDC', decimals: 6 }, { symbol: 'WETH', decimals: 18 }, undefined]) {
+			const commitment = 2n * 10n ** BigInt(collateral?.decimals ?? 6)
+			const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [10n ** 18n, commitment, 10000n])
+			const event = decodeLogRecord('securityPoolUnderwriterLedger', topics, data, new Map(), new Map(), account, new Map(), { nativeSymbol: 'ETH', collateral })
+			expect(event.arguments?.['commitment']).toBe(String(commitment))
+			expect(event.displayArguments).toMatchObject({ rep: '1 REP', commitment: collateral ? `2 ${collateral.symbol}` : '2000000 collateral units' })
+		}
+	})
+	test('includes the shared underwriter ledger contract', () => {
+		expect(abiForKind('securityPoolUnderwriterLedger')).toBeDefined()
 	})
 
 	test('decodes wallet REP escalation deposits made through the question ledger', () => {
@@ -34,7 +52,7 @@ describe('ABI metadata', () => {
 	})
 
 	test('formats semantic REP amounts exactly and labels addresses', () => {
-		const abi = parseAbi(['event RepBurned(address indexed burner,uint248 indexed universeId,uint256 amountAttoRep,uint256 universeTheoreticalSupplyAttoRep)'])
+		const abi = parseAbi(['event RepBurned(address indexed burner,uint256 indexed universeId,uint256 amountAttoRep,uint256 universeTheoreticalSupplyAttoRep)'])
 		const topics = encodeEventTopics({ abi, eventName: 'RepBurned', args: { burner: account, universeId: 4n } })
 		const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [4_250_750_000_000_000_000n, 10_000_000_000_000_000_000n])
 		const decoded = decodeLogRecord('zoltar', requireTopics(topics), data, new Map([[account.toLowerCase(), 'Alice']]))
@@ -65,20 +83,22 @@ describe('ABI metadata', () => {
 		const topics = requireTopics(encodeEventTopics({ abi, eventName: 'SettlementRedeemed', args: { collateralStateId: 1n, questionId: 42n } }))
 		const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [2_500_000n, 123n, 1_500_001n])
 		const context = { nativeSymbol: 'ETH', collateral: { symbol: 'USDC', decimals: 6 } }
-		const decoded = decodeLogRecord('securityPoolCollateralLedger', topics, data, new Map(), new Map(), account, new Map(), context)
+		const decoded = decodeLogRecord('securityPoolClaimLedger', topics, data, new Map(), new Map(), account, new Map(), context)
 		expect(decoded.arguments?.['collateralStateId']).toBe('1')
 		expect(decoded.displayArguments).toMatchObject({ rawCash: '1.500001 USDC', outcomeShares: '2.5 shares', wholeUnits: '123' })
-		const unknown = decodeLogRecord('securityPoolCollateralLedger', topics, data, new Map())
+		const unknown = decodeLogRecord('securityPoolClaimLedger', topics, data, new Map())
 		expect(unknown.displayArguments).toMatchObject({ rawCash: '1500001 collateral units', outcomeShares: '2500000 share units' })
 	})
 
 	test('keeps unknown pool collateral in base units while native action values use the network currency', () => {
-		const eventAbi = parseAbi(['event CompleteSetCreated(address indexed creator,uint256 settlementCollateralProvidedAttoEth,uint256 completeSetsMintedAttoShares,uint256 resultingShareTokenSupplyAttoShares,uint256 resultingSettlementCollateralAttoEth)'])
+		const eventAbi = parseAbi(['event CompleteSetCreated(address indexed creator,uint256 settlementProvidedRawCollateral,uint256 completeSetsMintedAttoShares,uint256 resultingShareTokenSupplyAttoShares,uint256 resultingSettlementRawCollateral)'])
 		const topics = requireTopics(encodeEventTopics({ abi: eventAbi, eventName: 'CompleteSetCreated', args: { creator: account } }))
 		const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [2_000_000_000_000_000_000n, 3_000_000_000_000_000_000n, 4_000_000_000_000_000_000n, 5_000_000_000_000_000_000n])
 		const context = { nativeSymbol: 'SepoliaETH' }
 		const decodedEvent = decodeLogRecord('questionLedger', topics, data, new Map(), new Map(), account, new Map(), context)
-		expect(decodedEvent.displayArguments?.['settlementCollateralProvidedAttoEth']).toBe('2000000000000000000 collateral units')
+		expect(decodedEvent.displayArguments?.['settlementProvidedRawCollateral']).toBe('2000000000000000000 collateral units')
+		const unidentified = decodeLogRecord(undefined, topics, data, new Map(), new Map(), account, new Map(), context)
+		expect(unidentified.displayArguments?.['settlementProvidedRawCollateral']).toBe('2000000000000000000 collateral units')
 
 		const openOracleAbi = abiForKind('openOracle')
 		if (openOracleAbi === undefined) throw new Error('OpenOracle ABI missing')
@@ -287,7 +307,7 @@ describe('ABI metadata', () => {
 	})
 
 	test('discovers a child REP contract from a decoded Zoltar event', () => {
-		const abi = parseAbi(['event DeployChild(address deployer,uint248 indexed universeId,uint256 indexed outcomeIndex,uint248 indexed childUniverseId,address childReputationToken,uint256 childUniverseTheoreticalSupplyAttoRep)'])
+		const abi = parseAbi(['event DeployChild(address deployer,uint256 indexed universeId,uint256 indexed outcomeIndex,uint256 indexed childUniverseId,address childReputationToken,uint256 childUniverseTheoreticalSupplyAttoRep)'])
 		const topics = encodeEventTopics({ abi, eventName: 'DeployChild', args: { universeId: 2n, outcomeIndex: 3n, childUniverseId: 7n } })
 		const data = encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint256' }], [account, childToken, 99_000_000_000_000_000_000n])
 		const decoded = decodeLogRecord('zoltar', requireTopics(topics), data, new Map())
@@ -352,7 +372,7 @@ describe('ABI metadata', () => {
 		const transferTopics = requireTopics(encodeEventTopics({ abi: transferAbi, eventName: 'Transfer', args: { from: account, to: childToken } }))
 		expect(decodeLogRecord('reputationToken', transferTopics, '0x', new Map()).status).toBe('failed')
 
-		const checkpointAbi = parseAbi(['event QuestionAccountingCheckpoint(uint8 reason,uint256 settlementCollateralAttoEth,uint256 shareTokenSupplyAttoShares,uint256 lastSettlementSecurityPoolTime)'])
+		const checkpointAbi = parseAbi(['event QuestionAccountingCheckpoint(uint8 reason,uint256 settlementRawCollateral,uint256 shareTokenSupplyAttoShares,uint256 lastSettlementSecurityPoolTime)'])
 		const checkpointTopics = requireTopics(encodeEventTopics({ abi: checkpointAbi, eventName: 'QuestionAccountingCheckpoint' }))
 		const decoded = decodeLogRecord('questionLedger', checkpointTopics, '0x', new Map())
 		expect(decoded.status).toBe('failed')
@@ -408,12 +428,12 @@ describe('deterministic proxy deployment actions', () => {
 	const deployedAddress = getAddress('0x7D6c6809d80965f5eeE276E86A8A0cDF473E5B47')
 
 	test('decodes raw creation bytecode rather than looking for a function selector', () => {
-		const decoded = decodeAction(proxy, initCode, new Map([[deployedAddress.toLowerCase(), 'Deployment Status Oracle']]))
+		const decoded = decodeAction(proxy, initCode, new Map([[deployedAddress.toLowerCase(), 'Deployment Status Reader']]))
 		expect(decoded.status).toBe('decoded')
 		expect(decoded.name).toBe('deploy')
 		expect(decoded.signature).toBeUndefined()
 		expect(decoded.error).toBeUndefined()
-		expect(decoded.summary).toBe('Deploy Deployment Status Oracle via Proxy Deployer')
+		expect(decoded.summary).toBe('Deploy Deployment Status Reader via Proxy Deployer')
 		expect(decoded.arguments?.['deployedContract']).toBe(deployedAddress)
 		expect(decoded.argumentSchema).toContainEqual({ index: 0, name: 'deployedContract', type: 'address' })
 		expect(decoded.referencedAddresses).toEqual([deployedAddress])
@@ -440,7 +460,7 @@ test('retains malformed proxy calldata as failed evidence rather than throwing',
 })
 
 test('pool events use resolved collateral decimals for cash and shares', () => {
-	const abi = parseAbi(['event CompleteSetCreated(address indexed creator,uint256 settlementCollateralProvidedAttoEth,uint256 completeSetsMintedAttoShares,uint256 resultingShareTokenSupplyAttoShares,uint256 resultingSettlementCollateralAttoEth)'])
+	const abi = parseAbi(['event CompleteSetCreated(address indexed creator,uint256 settlementProvidedRawCollateral,uint256 completeSetsMintedAttoShares,uint256 resultingShareTokenSupplyAttoShares,uint256 resultingSettlementRawCollateral)'])
 	const topics = requireTopics(encodeEventTopics({ abi, eventName: 'CompleteSetCreated', args: { creator: account } }))
 	for (const [symbol, decimals] of [
 		['WETH', 18],
@@ -449,7 +469,7 @@ test('pool events use resolved collateral decimals for cash and shares', () => {
 		const amount = 10n ** BigInt(decimals)
 		const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [amount, amount, amount, amount])
 		const decoded = decodeLogRecord('questionLedger', topics, data, new Map(), new Map(), account, new Map(), { nativeSymbol: 'ETH', collateral: { symbol, decimals } })
-		expect(decoded.displayArguments?.['settlementCollateralProvidedAttoEth']).toBe(`1 ${symbol}`)
+		expect(decoded.displayArguments?.['settlementProvidedRawCollateral']).toBe(`1 ${symbol}`)
 		expect(decoded.displayArguments?.['completeSetsMintedAttoShares']).toBe('1 shares')
 	}
 })

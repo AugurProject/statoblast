@@ -35,18 +35,18 @@
 					<tbody>
 						<tr id="zoltarquestiondata">
 							<td><a href="./contracts/zoltarquestiondata.html">ZoltarQuestionData</a></td>
-							<td>Creates immutable, content-addressed scalar or categorical questions and exposes their display metadata.</td>
+							<td>Registers immutable, content-addressed questions and maps constant-sum outcome weights to uint256 answers.</td>
 							<td>1</td>
 						</tr>
 						<tr id="zoltar">
 							<td><a href="./contracts/zoltar.html">Zoltar</a></td>
 							<td>Registers universe forks, charges the <a href="./glossary.html#fork-haircut">fork haircut</a>, and mints branch-specific <a href="./glossary.html#child-rep">child REP</a>.</td>
-							<td>5</td>
+							<td>6</td>
 						</tr>
 						<tr id="reputationtoken">
 							<td><a href="./contracts/reputationtoken.html">ReputationToken</a></td>
-							<td>Implements universe-specific ERC-20 REP, ERC-2612 permits, and ERC-3009 transfers while enforcing the supply ceiling maintained by Zoltar.</td>
-							<td>10</td>
+							<td>Implements universe-specific ERC-20 REP while enforcing the supply ceiling maintained by Zoltar.</td>
+							<td>6</td>
 						</tr>
 						<tr id="securitypoolfactory">
 							<td><a href="./contracts/securitypoolfactory.html">SecurityPoolFactory</a></td>
@@ -56,17 +56,17 @@
 						<tr id="questionledger">
 							<td><a href="./contracts/questionledger.html">QuestionLedger</a></td>
 							<td>Question ledger for one shared security pool, question and universe.</td>
-							<td>15</td>
+							<td>12</td>
 						</tr>
 						<tr id="questionforker">
 							<td><a href="./contracts/questionforker.html">QuestionForker</a></td>
 							<td>Executes question forks and lazy child question preparation using shared security pool state. <a id="child-game-trust-boundary" href="./contracts/questionforker.html#child-game-trust-boundary">Child-game trust boundary</a></td>
-							<td>4</td>
+							<td>3</td>
 						</tr>
 						<tr id="escalationgame">
 							<td><a href="./contracts/escalationgame.html">EscalationGame</a></td>
 							<td>Escrows outcome REP, raises the running resolution cost, detects <a href="./glossary.html#non-decision-threshold">non-decision</a>, and settles local or carried deposits.</td>
-							<td>8</td>
+							<td>6</td>
 						</tr>
 						<tr id="sharedpoolpricefeed">
 							<td><a href="./contracts/sharedpoolpricefeed.html">SharedPoolPriceFeed</a></td>
@@ -76,7 +76,7 @@
 						<tr id="sharetoken">
 							<td><a href="./contracts/sharetoken.html">ShareToken</a></td>
 							<td>Stores universe-aware ERC-1155 <a href="./glossary.html#outcome-share">outcome shares</a> and materializes a holder's persistent source entitlement in selected fork branches.</td>
-							<td>10</td>
+							<td>8</td>
 						</tr>
 					</tbody>
 				</table>

@@ -1,13 +1,14 @@
-import { loadSponsoredOperationReport, type SponsoredReportCursor } from './security-pool-report.ts'
+import { projectedIncomeDelaySeconds } from '#core/security-pool-strategy'
+import { loadReportAccount, loadSponsoredOperationReport } from './security-pool-report.ts'
 import { loadPendingSecurityPoolAuctionExposure } from './security-pool-pending-auction.ts'
-import { loadSecurityPoolCheckpoint, type SecurityPoolHoldingFees } from './security-pool-checkpoint.ts'
+import { loadSecurityPoolCheckpoint, projectHoldingFees, reserveFinalClaimsCall, type SecurityPoolHoldingFees } from './security-pool-checkpoint.ts'
 import { verifySecurityPoolCustody } from './security-pool-identity.ts'
 import { authenticateSecurityPoolAuction, loadSecurityPoolAuctionPosition, securityPoolAuctionPage, type SecurityPoolAuctionTarget, type SecurityPoolTarget } from './security-pool-auction.ts'
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolSelection } from '#config/security-pool-policy'
-import { erc20Abi, securityPoolCapitalLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { getAddress, parseAbiItem, zeroAddress, type Address } from '@zoltar/bot-shared/ethereum'
-import { loadSecurityPoolCapitalSnapshot, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { loadSecurityPoolCapitalSnapshot, type SecurityPoolCapitalSnapshot, type SecurityPoolReporterBudget } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import type { ReadClient } from './read-client.ts'
 import { record } from '@zoltar/bot-shared/infrastructure/json-validation'
 
@@ -25,50 +26,56 @@ const securityPoolMonitorAbi = [
 	parseAbiItem('function factory() view returns (address)'),
 	parseAbiItem('function isSecurityPool(address pool) view returns (bool)'),
 	parseAbiItem('function forkController() view returns (address)'),
-	parseAbiItem('function choices(uint248 universeId,address owner) view returns (uint256 outcome,bool recorded)'),
-	parseAbiItem('function getChildUniverseId(uint248 universeId,uint256 outcome) view returns (uint248)'),
-	parseAbiItem('function originUniverseId() view returns (uint248)'),
+	parseAbiItem('function choices(uint256 universeId,address owner) view returns (uint256 outcome,bool recorded)'),
+	parseAbiItem('function getChildUniverseId(uint256 universeId,uint256 outcome) view returns (uint256)'),
+	parseAbiItem('function originUniverseId() view returns (uint256)'),
 	parseAbiItem('function zoltar() view returns (address)'),
 	parseAbiItem('function securityPool() view returns (address)'),
-	parseAbiItem('function capitalLedger() view returns (address)'),
-	parseAbiItem('function universeId() view returns (uint248)'),
-	parseAbiItem('function acceptedPriceEpoch() view returns (uint256)'),
-	parseAbiItem('function getRepToken(uint248 universeId) view returns (address)'),
+	parseAbiItem('function underwriterLedger() view returns (address)'),
+	parseAbiItem('function universeId() view returns (uint256)'),
+	parseAbiItem('function latestObservationEpoch() view returns (uint64)'),
+	parseAbiItem('function getRepToken(uint256 universeId) view returns (address)'),
 	parseAbiItem('function lastPositionId() view returns (uint96)'),
-	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 ethFees,uint256 remainingCommitment) account)'),
+	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,bool queued,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 feesRawCollateral,uint256 targetCommitment) account)'),
+	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256,uint256,uint256,address,uint256,uint64,uint48)'),
 	parseAbiItem('function liquidationStarted(uint96 id) view returns (uint48)'),
-	parseAbiItem('function liquidationPenaltyPaid(uint96 id) view returns (uint256)'),
-	parseAbiItem('function liquidationElapsed(uint96 id) view returns (uint256)'),
-	parseAbiItem('function previewRetirement(uint96 id,uint256 acceptedPrice,uint256 demand) view returns ((uint8 status,uint96 effectiveCurrentBatch,uint256 healthyCommitment,uint256 spareCommitment,uint256 queuedAheadCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
+	parseAbiItem('function previewReduction(uint96 id,uint256 demand) view returns ((uint8 status,uint256 healthyCommitment,uint256 spareCommitment,uint256 queuedAheadCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
 ] as const
 
-export type SecurityPoolScope = SecurityPoolSelection & { sponsoredReports?: SponsoredReportCursor; nextPositionId: bigint; sweepEnd: bigint; auctionAfterBidId?: bigint; retirementObservations?: { id: bigint; commitment: bigint; batch: bigint; since: bigint }[] }
+export type SecurityPoolScope = SecurityPoolSelection & { nextPositionId: bigint; sweepEnd: bigint; auctionAfterBidId?: bigint; reductionObservations?: { id: bigint; commitment: bigint; since: bigint }[] }
 export type SecurityPoolPosition = {
 	id: bigint
 	auctionTarget?: SecurityPoolAuctionTarget
 	owner: Address
-	batch: bigint
+	queued: boolean
 	rep: bigint
 	commitment: bigint
 	maxHealthyPrice: bigint
-	remainingCommitment: bigint
+	targetCommitment: bigint
+	liquidationTerms?: readonly [bigint, bigint, bigint]
 	liquidationStarted: bigint
-	liquidationPenaltyPaid?: bigint
+	takeoverRewardPaidAttoRep?: bigint
 	liquidationElapsed?: bigint
-	retirementStatus: string
-	stalledRetirement: boolean
+	/** Fee still owed to the sponsor of the report that started this position's reward clock. */
+	reporterBudget?: SecurityPoolReporterBudget
+	reductionStatus: string
+	stalledReduction: boolean
+	/** Pool backing at the conservative price after the claim that a takeover of this auction bid runs first. */
+	poolHealthyRawCollateral?: bigint
 }
 export type SecurityPoolObservation = {
 	selection: SecurityPoolSelection
 	pendingOperationReport?: Awaited<ReturnType<typeof loadSponsoredOperationReport>>
+	/** Read once the signer has sponsored an operations report. */
+	reportAccount?: Awaited<ReturnType<typeof loadReportAccount>>
 	selected: boolean
 	managedPrincipalAttoRep?: bigint
 	pendingAuction?: { address: Address; principal: bigint } | undefined
-	managedCommitmentAttoEth?: bigint
+	managedCommitmentRawCollateral?: bigint
 	chosenChildUniverseId?: bigint
 	approvedUniverse: boolean
 	snapshot: SecurityPoolCapitalSnapshot
-	/** Fees the next ledger call deducts from `snapshot.demandAttoEth`, which stays the stored value. */
+	/** Fees the next ledger call deducts from `snapshot.demandRawCollateral`, which excludes final questions but still includes these fees. */
 	holdingFees: SecurityPoolHoldingFees
 	acceptedPriceEpoch: bigint
 	knownPositionCount: bigint
@@ -100,39 +107,44 @@ export function securityPoolPositionPage(scope: SecurityPoolScope, lastPositionI
 	return { ids, nextScope: { ...scope, nextPositionId: next > end ? 1n : next, sweepEnd: next > end ? 0n : end } }
 }
 
-async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPoolCapitalSnapshot, id: bigint): Promise<SecurityPoolPosition> {
+async function loadSecurityPoolPosition(client: ReadClient, multicallAddress: Address, snapshot: SecurityPoolCapitalSnapshot, id: bigint, finalClaimsPending: boolean): Promise<SecurityPoolPosition> {
 	const blockNumber = snapshot.blockNumber
-	const [rawAccount, started, penaltyPaid, elapsed] = await Promise.all([
+	const quote = { address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'liquidationTerms', args: [id] } as const
+	const [rawAccount, started, terms] = await Promise.all([
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'accountOf', args: [id], blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationStarted', args: [id], blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationPenaltyPaid', args: [id], blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationElapsed', args: [id], blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationStarted', args: [id], blockNumber }),
+		// The allowance depends on demand, and a takeover reserves final claims before it computes the allowance.
+		finalClaimsPending ? client.multicall({ contracts: [reserveFinalClaimsCall(snapshot.underwriterLedger), quote], allowFailure: false, blockNumber, multicallAddress }).then(values => values[1]) : client.readContract({ ...quote, blockNumber }),
 	])
+	if (!Array.isArray(terms) || terms.length !== 9) throw new Error('Invalid liquidation terms')
 	const account = record(rawAccount, 'Security pool position')
-	const owner = address(account['owner'])
-	let retirementStatus = 'No pending reduction'
-	if (uint(account['batch']) !== 0n && uint(account['commitment']) !== 0n) {
-		const raw = await client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'previewRetirement', args: [id, snapshot.conservativePrice, snapshot.demandAttoEth], blockNumber })
-		const preview = record(raw, 'Retirement preview')
+	const queued = account['queued']
+	if (typeof queued !== 'boolean') throw new Error('Invalid position queue state')
+	let reductionStatus = 'No pending reduction'
+	if (queued && uint(account['commitment']) !== 0n) {
+		const raw = await client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'previewReduction', args: [id, snapshot.demandRawCollateral], blockNumber })
+		const preview = record(raw, 'Reduction preview')
 		const status = preview['status']
-		if (typeof status !== 'bigint' && typeof status !== 'number') throw new Error('Invalid retirement preview status')
-		const label = ['No pending reduction', 'Child preparation in progress', 'Demand exceeds healthy capacity', 'Capacity reserved for earlier requests', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot'][Number(status)]
-		if (label === undefined) throw new Error('Invalid retirement preview status')
-		retirementStatus = label
+		if (typeof status !== 'bigint' && typeof status !== 'number') throw new Error('Invalid reduction preview status')
+		const label = ['No pending reduction', 'Pool lacks its safety buffer', 'Capacity reserved for earlier requests', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot'][Number(status)]
+		if (label === undefined) throw new Error('Invalid reduction preview status')
+		reductionStatus = snapshot.importing ? 'Child preparation in progress' : label
 	}
 	return {
-		retirementStatus,
-		stalledRetirement: false,
+		reductionStatus,
+		stalledReduction: false,
 		id,
-		owner,
-		batch: uint(account['batch']),
+		owner: address(account['owner']),
+		queued,
 		rep: uint(account['rep']),
 		commitment: uint(account['commitment']),
 		maxHealthyPrice: uint(account['maxHealthyPrice']),
-		remainingCommitment: uint(account['remainingCommitment']),
+		targetCommitment: uint(account['targetCommitment']),
+		liquidationTerms: [uint(terms[0]), uint(terms[1]), uint(terms[2])],
 		liquidationStarted: uint(started),
-		liquidationPenaltyPaid: uint(penaltyPaid),
-		liquidationElapsed: uint(elapsed),
+		takeoverRewardPaidAttoRep: uint(terms[4]),
+		liquidationElapsed: uint(terms[3]),
+		reporterBudget: { reporter: address(terms[5]), attoRep: uint(terms[6]) },
 	}
 }
 
@@ -149,41 +161,45 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 	const owner = wallet ?? getAddress('0x0000000000000000000000000000000000000001')
 	const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool: scope.address, universeId: scope.universeId, owner, blockNumber })
 	await verifySecurityPoolCustody(client, snapshot, settings.deployment.zoltar)
-	const { claimableAttoEth, holdingFees } = await loadSecurityPoolCheckpoint(client, snapshot, settings.deployment.multicall3)
-	snapshot.accruedFeesAttoEth = claimableAttoEth
+	const { claimableFeesRawCollateral, holdingFees, finalDemandRawCollateral } = await loadSecurityPoolCheckpoint(client, snapshot, settings.deployment.multicall3)
+	const stored = { ...snapshot }
+	// A takeover first releases the demand of final questions, so plan without it.
+	snapshot.demandRawCollateral -= finalDemandRawCollateral
+	const finalClaimsPending = finalDemandRawCollateral > 0n
+	snapshot.accruedFeesRawCollateral = claimableFeesRawCollateral
 	let chosenChildUniverseId: bigint | undefined
-	if (snapshot.exported) {
+	if (snapshot.forkChoiceExported) {
 		const controller = address(await client.readContract({ address: scope.address, abi: securityPoolMonitorAbi, functionName: 'forkController', blockNumber }))
 		const choice = await client.readContract({ address: controller, abi: securityPoolMonitorAbi, functionName: 'choices', args: [scope.universeId, owner], blockNumber })
 		if (!Array.isArray(choice) || choice[1] !== true) throw new Error('Exported managed capital has no authenticated fork choice')
 		chosenChildUniverseId = uint(await client.readContract({ address: settings.deployment.zoltar, abi: securityPoolMonitorAbi, functionName: 'getChildUniverseId', args: [scope.universeId, uint(choice[0])], blockNumber }))
 	}
 	const [authority, indexAuthority, universeId, token, epoch, lastPositionId, walletRep, walletAttoEth] = await Promise.all([
-		client.readContract({ address: snapshot.capitalLedger, abi: securityPoolMonitorAbi, functionName: 'securityPool', blockNumber }),
-		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'capitalLedger', blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: securityPoolMonitorAbi, functionName: 'universeId', blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'securityPool', blockNumber }),
+		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'underwriterLedger', blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'universeId', blockNumber }),
 		client.readContract({ address: settings.deployment.zoltar, abi: securityPoolMonitorAbi, functionName: 'getRepToken', args: [scope.universeId], blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: securityPoolMonitorAbi, functionName: 'acceptedPriceEpoch', blockNumber }),
+		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'latestObservationEpoch', blockNumber }),
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'lastPositionId', blockNumber }),
 		wallet === undefined ? 0n : client.readContract({ address: snapshot.repToken, abi: erc20Abi, functionName: 'balanceOf', args: [wallet], blockNumber }),
 		wallet === undefined ? 0n : client.getBalance({ address: wallet, blockNumber }),
 	])
-	if (address(authority) !== scope.address || address(indexAuthority) !== snapshot.capitalLedger || universeId !== scope.universeId || address(token) !== snapshot.repToken || snapshot.chainId !== settings.network.chainId) throw new Error('Security pool capital identity does not match the approved universe')
+	if (address(authority) !== scope.address || address(indexAuthority) !== snapshot.underwriterLedger || universeId !== scope.universeId || address(token) !== snapshot.repToken || snapshot.chainId !== settings.network.chainId) throw new Error('Security pool capital identity does not match the approved universe')
 	const page = securityPoolPositionPage(scope, uint(lastPositionId), settings.securityPoolPolicy.maximumPositionsPerScan)
-	const cohort = await client.readContract({ address: snapshot.capitalLedger, abi: securityPoolCapitalLedgerAbi, functionName: 'repairAuctionCohort', blockNumber })
+	const auctionPosition = await client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'unclaimedAuctionPosition', blockNumber })
 	const pending = await loadPendingSecurityPoolAuctionExposure(client, snapshot)
 	const positions: SecurityPoolPosition[] = []
 	for (const id of targets ?? page.ids) {
 		if (typeof id !== 'bigint') continue
 		if (id === 0n || id > uint(lastPositionId)) throw new Error('Security pool position is outside the authenticated registry')
-		if (id === cohort[1]) continue
-		const position = await loadSecurityPoolPosition(client, snapshot, id)
+		if (id === auctionPosition[1]) continue
+		const position = await loadSecurityPoolPosition(client, settings.deployment.multicall3, snapshot, id, finalClaimsPending)
 		if (position.owner === zeroAddress) throw new Error('Security pool registry position has no owner')
 		positions.push(position)
 	}
 	let knownAuctionBidCount = 0n
-	if (cohort[2] !== 0n) {
-		const auction = await authenticateSecurityPoolAuction(client, snapshot, getAddress(cohort[0]))
+	if (auctionPosition[2] !== 0n) {
+		const auction = await authenticateSecurityPoolAuction(client, snapshot, getAddress(auctionPosition[0]))
 		knownAuctionBidCount = auction.bidCount
 		const bids = targets === undefined ? await securityPoolAuctionPage(client, auction.address, blockNumber, scope.auctionAfterBidId ?? 0n, auction.bidCount, settings.securityPoolPolicy.maximumPositionsPerScan) : { ids: [], auctionAfterBidId: scope.auctionAfterBidId ?? 0n }
 		page.nextScope.auctionAfterBidId = bids.auctionAfterBidId
@@ -191,36 +207,42 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 		for (const candidate of targets ?? bids.ids.map(bidId => ({ auction: auction.address, bidId }))) {
 			if (typeof candidate === 'bigint') continue
 			if (candidate.auction !== auction.address) throw new Error('Auction target controller changed')
-			const position = await loadSecurityPoolAuctionPosition(client, settings.deployment.multicall3, snapshot, auction, candidate.bidId)
+			const position = await loadSecurityPoolAuctionPosition(client, settings.deployment.multicall3, snapshot, auction, candidate.bidId, finalClaimsPending)
 			if (position === undefined) continue
 			if ('bidder' in candidate && candidate.bidder !== position.owner) throw new Error('Auction target bidder changed')
 			positions.push(position)
 		}
 	}
-	const retirementObservations = new Map((scope.retirementObservations ?? []).map(entry => [entry.id, entry]))
+	const reductionObservations = new Map((scope.reductionObservations ?? []).map(entry => [entry.id, entry]))
 	for (const position of positions) {
 		if (position.auctionTarget !== undefined) continue
-		if (position.batch === 0n || position.commitment === 0n) {
-			retirementObservations.delete(position.id)
+		if (!position.queued || position.commitment === 0n) {
+			reductionObservations.delete(position.id)
 			continue
 		}
-		const previous = retirementObservations.get(position.id)
-		const progress = previous?.commitment === position.commitment && previous.batch === position.batch ? previous : { id: position.id, commitment: position.commitment, batch: position.batch, since: snapshot.timestamp }
-		position.stalledRetirement = snapshot.timestamp - progress.since >= BigInt(settings.securityPoolPolicy.stalledRetirementSeconds)
-		retirementObservations.delete(position.id)
-		retirementObservations.set(position.id, progress)
+		const previous = reductionObservations.get(position.id)
+		const progress = previous?.commitment === position.commitment ? previous : { id: position.id, commitment: position.commitment, since: snapshot.timestamp }
+		position.stalledReduction = snapshot.timestamp - progress.since >= BigInt(settings.securityPoolPolicy.stalledReductionSeconds)
+		reductionObservations.delete(position.id)
+		reductionObservations.set(position.id, progress)
 	}
-	page.nextScope.retirementObservations = [...retirementObservations.values()].slice(-256)
+	page.nextScope.reductionObservations = [...reductionObservations.values()].slice(-256)
+	const horizon = settings.securityPoolPolicy.takeoverIncomeHorizonSeconds
+	if (horizon > 0 && snapshot.economics.annualFeeBps > 0n && snapshot.demandRawCollateral - holdingFees.accruedRawCollateral > snapshot.healthyCommitmentRawCollateral && positions.some(position => position.liquidationStarted > 0n)) {
+		const projection = await projectHoldingFees(client, stored, settings.deployment.multicall3, horizon, projectedIncomeDelaySeconds)
+		if (projection) holdingFees.projection = projection
+	}
+	const hasPriceFeed = snapshot.priceFeed !== zeroAddress
+	const pendingOperationReport = hasPriceFeed ? await loadSponsoredOperationReport(client, snapshot) : undefined
+	const reportAccount = hasPriceFeed ? await loadReportAccount(client, snapshot, settings.deployment.weth) : undefined
 	if ((await client.getBlock({ blockNumber })).hash !== snapshot.blockHash) throw new Error('Security pool snapshot changed during discovery')
-	const reportCursor = { ...(scope.sponsoredReports ?? { nextBlock: 0n, reportIds: [] }) }
-	const pendingOperationReport = snapshot.priceFeed === zeroAddress ? undefined : await loadSponsoredOperationReport(client, snapshot, reportCursor)
-	if (reportCursor.blockHash !== undefined) page.nextScope.sponsoredReports = reportCursor
 	return {
 		...(chosenChildUniverseId === undefined ? {} : { chosenChildUniverseId }),
 		pendingOperationReport,
+		reportAccount,
 		pendingAuction: pending.pendingAuction,
 		managedPrincipalAttoRep: (pendingOperationReport?.reservedRep ?? 0n) + snapshot.ownerPrincipalAttoRep + pending.pendingPrincipal,
-		managedCommitmentAttoEth: snapshot.ownerCommitmentAttoEth + pending.pendingCommitment,
+		managedCommitmentRawCollateral: snapshot.ownerCommitmentRawCollateral + pending.pendingCommitment,
 		selection: { address: scope.address, universeId: scope.universeId },
 		selected: settings.selectedSecurityPools.some(selection => selection.address === scope.address && selection.universeId === scope.universeId),
 		approvedUniverse: settings.approvedUniverses.includes(scope.universeId),

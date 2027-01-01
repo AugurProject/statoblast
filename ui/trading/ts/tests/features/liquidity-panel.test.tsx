@@ -4,16 +4,18 @@ import { installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } 
 import { createFakeBackend } from '@zoltar/ui-core-shared/tests/testUtils/fakeBackend.js'
 import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
 import type { ReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
-import { createWalletClient, custom, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { createPublicClient, createWalletClient, custom, isHex, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { act } from 'preact/test-utils'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
 import { withFakeClock } from '@zoltar/ui-core-shared/tests/testUtils/fakeClock.js'
 import { shareBalanceScope, type LiveBalances, type LiveMarket } from '../../protocol/live.js'
 import { LiveLiquidityControls, type LiveLiquidityServices } from '../../features/LiveLiquidityControls.js'
-import { estimateLiquidity, formatInitialLockPercent, outcomeSharesValueAttoEth } from '../../features/live/liquidityEstimate.js'
+import { estimateLiquidity, formatInitialLockPercent, outcomeSharesValueRawCollateral } from '../../features/live/liquidityEstimate.js'
 import { DEFAULT_TRADE_SETTINGS } from '../../lib/tradeSettings.js'
 import { deploymentConfigurationFixture } from '../support/deploymentConfigurationFixture.js'
+import { feeAccountingRpcResult } from '../support/feeAccountingRpc.js'
 import { etherScaleMarketFixture } from '../support/liveMarketFixture.js'
 import { passthroughWorkflowPanelProps } from '../support/liveWorkflowPanelProps.js'
 
@@ -140,7 +142,7 @@ describe('liquidity panel', () => {
 	})
 
 	test.each([0n, 10n ** 17n])('blocks additions that would mint more than the available capacity (%s)', async capacity => {
-		const market = { ...openMarket, availableMintingCapacityAttoEth: capacity }
+		const market = { ...openMarket, availableMintingCapacityRawCollateral: capacity }
 		const rendered = await renderPanel(market, true, undefined, services, offlineWalletClient())
 		try {
 			await typeAmount('0.2')
@@ -161,13 +163,37 @@ describe('liquidity panel', () => {
 		{ fee: 10n ** 15n, feeText: '0.001 ETH', spentText: '0.49999 ETH' },
 		{ fee: 1_234_567_890_123_456n, feeText: '0.001234567890123456 ETH', spentText: '0.499987654321098765 ETH' },
 	])('preserves quoted fee and spend precision for a 0.5 ETH budget ($feeText)', async ({ fee, feeText, spentText }) => {
-		const market = etherScaleMarketFixture({ mintFees: { minimumPurchaseFeeAttoEth: fee, annualFeeBps: 0n, purchaseFeePeriod: 604_800n, feePrincipalAttoEth: 10n ** 18n } })
+		const market = etherScaleMarketFixture({ mintFees: { minimumPurchaseFeeRawCollateral: fee, annualFeeBps: 0n, purchaseFeePeriod: 604_800n, feePrincipalRawCollateral: 10n ** 18n } })
 		const rendered = await renderPanel(market, false)
 		try {
 			await typeAmount('0.5')
 			const preview = document.querySelector('section[aria-label="Liquidity estimate"]')?.textContent
 			expect(preview).toContain(`Purchase fee${feeText} (`)
 			expect(preview).toContain(`Estimated collateral spent${spentText}`)
+		} finally {
+			await rendered.cleanup()
+		}
+	})
+
+	test('shows the estimated reporting fee of an authoritative mint quote', async () => {
+		const market = etherScaleMarketFixture({ requiresMintQuote: true })
+		const client = createPublicClient({
+			transport: custom({
+				request: async ({ method, params }) => {
+					if (method === 'eth_getBlockByNumber') return { number: '0x1', hash: `0x${'01'.repeat(32)}`, timestamp: '0x1', transactions: [] }
+					const call: unknown = Array.isArray(params) ? params[0] : undefined
+					if (typeof call !== 'object' || call === null || !('data' in call) || typeof call.data !== 'string' || !isHex(call.data)) throw new Error(`Unexpected RPC ${method}`)
+					const result = feeAccountingRpcResult(`0x${call.data.slice(2)}`, market, 1n)
+					if (result === undefined) throw new Error(`Unexpected contract call ${call.data}`)
+					return result
+				},
+			}),
+		})
+		installActiveEnvironmentForTesting({ ...createFakeBackend(), createReadClient: () => client })
+		const rendered = await renderPanel(market, false)
+		try {
+			await typeAmount('0.5')
+			await waitFor(() => expect(document.querySelector('section[aria-label="Liquidity estimate"]')?.textContent).toMatch(/Est\. fee at reporting(≈ )?0\.010* ETH \(2\.00%\)/))
 		} finally {
 			await rendered.cleanup()
 		}
@@ -468,7 +494,7 @@ describe('public liquidity estimate', () => {
 	test('values returned shares at the conditional pool price', () => {
 		// YES trades at 80% and NO at 20%: two YES and eight NO are worth 1.6 + 1.6 ETH.
 		const skewed = etherScaleMarketFixture({ yesReserve: 20n * 10n ** 18n, noReserve: 80n * 10n ** 18n })
-		expect(outcomeSharesValueAttoEth(skewed, 2n * 10n ** 18n, 8n * 10n ** 18n)).toBe(32n * 10n ** 17n)
+		expect(outcomeSharesValueRawCollateral(skewed, 2n * 10n ** 18n, 8n * 10n ** 18n)).toBe(32n * 10n ** 17n)
 	})
 })
 
@@ -484,15 +510,15 @@ test('initial LP lock acceptance survives slippage and permits an explicit large
 	}
 	expect(liquiditySlippageBounds({ ...expectation, maximumInitialLockBps: 100n }, 500n).minimumLiquidity).toBe(99_000n)
 	expect(liquiditySlippageBounds({ ...expectation, maximumInitialLockBps: 5_000n }, 500n).minimumLiquidity).toBe(94_050n)
-	expect(() => minimumInitialCompleteSets(0n, 5_000n)).toThrow()
-	expect(() => minimumInitialCompleteSets(10_001n, 5_000n)).toThrow()
+	expect(() => minimumInitialCompleteSets(0n, 5_000n)).toThrow('Enter a maximum lock above 0% and at most 100%')
+	expect(() => minimumInitialCompleteSets(10_001n, 5_000n)).toThrow('Enter a maximum lock above 0% and at most 100%')
 })
 
 test('initial lock percentages distinguish exact, approximate and sub-display fractions', () => {
 	expect(formatInitialLockPercent(100_000n)).toBe('1%')
 	expect(formatInitialLockPercent(100_001n)).toBe('≈ 0.99999%')
 	expect(formatInitialLockPercent(10n ** 18n)).toBe('<0.000001%')
-	expect(() => formatInitialLockPercent(1_000n)).toThrow()
+	expect(() => formatInitialLockPercent(1_000n)).toThrow('Initial supply must exceed the permanent LP lock')
 })
 
 test('explicit initial-lock acceptance preserves the exact LP minimum despite slippage', () => {

@@ -775,13 +775,13 @@ test('a live System refresh keeps unchanged details untouched and reopens disclo
 				share_token_address: addressB,
 				security_multiplier_bps: '10000',
 				initial_priority_fee_atto_eth_per_gas: '0',
-				settlement_collateral_atto_eth: '0',
+				settlement_raw_collateral: '0',
 				share_token_supply_atto_shares: '0',
 				child_count: '0',
 				snapshot_block: '10',
 			}
 			state.data = { pools: [pool], questions: [], universes: [], catalogVersion: '1' }
-			let history: EntityHistory = { snapshots: [{ block_number: '10', timestamp: '1', settlement_collateral_atto_eth: '0' }], events: [], ammPrices: [], repEthPrices: [], uniswapRepEthPrices: [], openOracleHistory: [], pools: [], forks: [] }
+			let history: EntityHistory = { snapshots: [{ block_number: '10', timestamp: '1', settlement_raw_collateral: '0' }], events: [], ammPrices: [], repCollateralPrices: [], uniswapRepPrices: [], openOracleHistory: [], pools: [], forks: [] }
 			let renders = 0
 			const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] => {
 				const node = document.createElement(tag)
@@ -828,7 +828,7 @@ test('a live System refresh keeps unchanged details untouched and reopens disclo
 			expect(renders).toBe(1)
 			expect(document.querySelector('.chart-data-disclosure')).toBe(chart)
 			expect(document.activeElement).toBe(summary)
-			history = { ...history, snapshots: [...history.snapshots, { block_number: '11', timestamp: '2', settlement_collateral_atto_eth: '1' }] }
+			history = { ...history, snapshots: [...history.snapshots, { block_number: '11', timestamp: '2', settlement_raw_collateral: '1' }] }
 			expect(await route.renderEntityList({ refreshSelected: true, live: true })).toBe(true)
 			expect(renders).toBe(2)
 			expect(document.querySelector('.chart-data-disclosure')).not.toBe(chart)
@@ -853,7 +853,7 @@ test('a live System refresh re-renders an open question once its time window end
 				created_timestamp: '2026-01-01T00:00:00Z',
 				start_time: '1000',
 				end_time: '2000',
-				num_ticks: '0',
+				num_ticks: '1',
 				display_value_min: '0',
 				display_value_max: '0',
 				answer_unit: '',
@@ -864,7 +864,7 @@ test('a live System refresh re-renders an open question once its time window end
 			const state = createSystemRouteState()
 			state.activeType = 'questions'
 			state.data = { pools: [], questions: [question], universes: [], catalogVersion: '1' }
-			const history: EntityHistory = { snapshots: [], events: [], ammPrices: [], repEthPrices: [], uniswapRepEthPrices: [], openOracleHistory: [], pools: [], forks: [] }
+			const history: EntityHistory = { snapshots: [], events: [], ammPrices: [], repCollateralPrices: [], uniswapRepPrices: [], openOracleHistory: [], pools: [], forks: [] }
 			let renders = 0
 			const unused = async () => {
 				throw new Error('Not used by this test')
@@ -1003,6 +1003,17 @@ const createActivityHarness = (pages: Readonly<Record<string, { readonly items: 
 	})
 	return { activity, eventDetail }
 }
+
+test('activity without matching logs shows only the no-match status, and no summary count', async () => {
+	await withBrowser('https://scanner.test/?chainId=1', activityFixture, async () => {
+		const { activity } = createActivityHarness({ '': { items: [] } })
+		lookup('#activity-summary').textContent = '3 logs shown'
+		expect(await activity.loadLogs()).toBe(true)
+		expect(lookup('#feed-state').hidden).toBe(false)
+		expect(lookup('#feed-state').textContent).toBe('No project logs match these filters yet.')
+		expect(lookup('#activity-summary').textContent).toBe('')
+	})
+})
 
 test('a deep-linked log drawer pinned above the feed has a Close control that removes it and clears its link', async () => {
 	const deepLog = activityLog(5)

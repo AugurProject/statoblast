@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { parseAbiItem, toFunctionSelector, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { ESCALATION_TIME_LENGTH } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
+import { ESCALATION_DURATION } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
 import * as contractArtifacts from '../types/contractArtifact'
 import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_escalation_EscalationGame_EscalationGame as gameArtifact } from '../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
@@ -8,8 +8,8 @@ import { approveToken } from '../testSupport/simulator/utils/utilities'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
-// The game's deadline is the last second the forward attrition curve is at or below the
-// median balance. Any deposit of at least the start bond is accepted while the game is open;
+// The game's deadline is the last second the forward attrition curve is at or below
+// binding capital. Any later deposit of at least the start bond is accepted while the game is open;
 // a change of leader buys no extra response time, and no game outlasts its escalation interval.
 describe('escalation game: pure attrition curve', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
@@ -18,7 +18,7 @@ describe('escalation game: pure attrition curve', () => {
 	const NO = 2
 	const pool = () => fixture.poolFor(fixture.base.questionId).questionLedger
 	const gameFor = (address: Address) => fixture.owner().readContract({ abi: poolArtifact.abi, address, functionName: 'escalationGame' })
-	const readGame = <const Name extends 'getFinalQuestionResolution' | 'getQuestionResolution' | 'totalCostAttoRep' | 'getEscalationGameEndDate' | 'startTime' | 'startBondAttoRep' | 'nonDecisionThresholdAttoRep' | 'getBindingCapitalAttoRep' | 'getOutcomeBalancesAttoRep'>(game: Address, functionName: Name) =>
+	const readGame = <const Name extends 'getFinalQuestionResolution' | 'getQuestionResolution' | 'requiredSupportAttoRep' | 'getEscalationGameEndDate' | 'startTime' | 'startBondAttoRep' | 'nonDecisionThresholdAttoRep' | 'getBindingCapitalAttoRep' | 'getOutcomeBalancesAttoRep'>(game: Address, functionName: Name) =>
 		fixture.owner().readContract({ abi: gameArtifact.abi, address: game, functionName })
 	const curveAt = (game: Address, elapsed: bigint) => fixture.owner().readContract({ abi: gameArtifact.abi, address: game, functionName: 'computeIterativeAttritionCostAttoRep', args: [elapsed] })
 	const depositRaw = (sender: WriteClient, outcome: number, amount: bigint) => writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool(), functionName: 'depositWalletRepToEscalationGame', args: [outcome, amount] }))
@@ -32,15 +32,35 @@ describe('escalation game: pure attrition curve', () => {
 		await approveToken(fixture.other(), getRepTokenAddress(fixture.base.genesisUniverse), pool())
 		await approveToken(fixture.owner(), getRepTokenAddress(fixture.base.genesisUniverse), pool())
 	}
-	/** The deadline is the last second the forward curve is at or below the median balance. */
+	/** The deadline is the last second the forward curve is at or below binding capital. */
 	const expectCurveDeadline = async (game: Address) => {
 		const end = await readGame(game, 'getEscalationGameEndDate')
 		const elapsed = end - (await readGame(game, 'startTime'))
-		const median = await readGame(game, 'getBindingCapitalAttoRep')
-		expect(await curveAt(game, elapsed)).toBeLessThanOrEqual(median)
-		expect(await curveAt(game, elapsed + 1n)).toBeGreaterThan(median)
+		const bindingCapital = await readGame(game, 'getBindingCapitalAttoRep')
+		expect(await curveAt(game, elapsed)).toBeLessThanOrEqual(bindingCapital)
+		expect(await curveAt(game, elapsed + 1n)).toBeGreaterThan(bindingCapital)
 		return end
 	}
+
+	test('a 1.3x opening report funds a full day after a last-second first challenge at the standard threshold', async () => {
+		await prepare()
+		const leader = fixture.other()
+		const bond = await leader.readContract({ abi: poolArtifact.abi, address: pool(), functionName: 'initialEscalationGameDepositAttoRep' })
+		const minimum = (bond * 13n + 9n) / 10n
+		await expect(leader.simulateContract({ abi: poolArtifact.abi, address: pool(), functionName: 'depositWalletRepToEscalationGame', args: [YES, minimum - 1n] })).rejects.toThrow('Invalid deposit preview')
+		await depositRaw(leader, YES, minimum)
+		const game = await gameFor(pool())
+		expect(await readGame(game, 'startBondAttoRep')).toBe(bond)
+		expect(await curveAt(game, 86_400n)).toBeLessThanOrEqual(minimum)
+		const end = await readGame(game, 'getEscalationGameEndDate')
+		expect(end).toBe((await latestBlockTimestamp()) + 3n * 86_400n)
+		await fixture.base.mockWindow.setTime(end - 1n)
+		await depositRaw(fixture.owner(), NO, minimum + 1n)
+		expect(await latestBlockTimestamp()).toBe(end)
+		expect(await expectCurveDeadline(game)).toBeGreaterThanOrEqual(end + 86_400n)
+		await depositRaw(leader, YES, bond)
+		expect((await readGame(game, 'getOutcomeBalancesAttoRep'))[YES]).toBe(minimum + bond)
+	})
 
 	test('a start-bond deposit whose cumulative stays below the curve is accepted while the game is open', async () => {
 		await prepare()
@@ -49,9 +69,9 @@ describe('escalation game: pure attrition curve', () => {
 		await depositRaw(fixture.owner(), NO, 900n * unit)
 		const startBond = await readGame(game, 'startBondAttoRep')
 		const end = await expectCurveDeadline(game)
-		// Late in the game the curve has passed the start bond but not the median.
+		// Late in the game the curve has passed the start bond but not binding capital.
 		await fixture.base.mockWindow.setTime(end - 60n)
-		const cost = await readGame(game, 'totalCostAttoRep')
+		const cost = await readGame(game, 'requiredSupportAttoRep')
 		expect(cost).toBeGreaterThan(startBond)
 		await depositRaw(fixture.owner(), INVALID, startBond)
 		expect((await readGame(game, 'getOutcomeBalancesAttoRep'))[INVALID]).toBe(startBond)
@@ -61,7 +81,7 @@ describe('escalation game: pure attrition curve', () => {
 		expect(await readGame(game, 'getQuestionResolution')).toBe(3n)
 	})
 
-	test('a change of leader restarts no response period: the deadline stays the curve crossing of the median', async () => {
+	test('a change of leader restarts no response period: the deadline stays the curve crossing of binding capital', async () => {
 		await prepare()
 		const leader = fixture.other()
 		const challenger = fixture.owner()
@@ -71,18 +91,18 @@ describe('escalation game: pure attrition curve', () => {
 		await depositRaw(challenger, NO, 900n * unit)
 		const firstEnd = await expectCurveDeadline(game)
 
-		// A top-up on the leader leaves the median, and so the deadline, unchanged.
+		// A top-up on the leader leaves binding capital, and so the deadline, unchanged.
 		await depositRaw(leader, YES, 100n * unit)
 		expect(await expectCurveDeadline(game)).toBe(firstEnd)
 
-		// Support on the losing side raises the median and pushes the deadline later. Asking
+		// Support on the losing side raises binding capital and pushes the deadline later. Asking
 		// to tie the leader is trimmed by one attoREP, so Yes still leads.
 		await depositRaw(challenger, NO, 200n * unit)
 		expect((await readGame(game, 'getOutcomeBalancesAttoRep'))[NO]).toBe(1_100n * unit - 1n)
 		const shadowEnd = await expectCurveDeadline(game)
 		expect(shadowEnd).toBeGreaterThan(firstEnd)
 
-		// One start bond in the last open second flips the leader. The new median is the old
+		// One start bond in the last open second flips the leader. The new binding capital is the old
 		// leader's stake, and the deadline is where the curve crosses it, not a fresh period.
 		await fixture.base.mockWindow.setTime(shadowEnd - 1n)
 		await depositRaw(challenger, NO, startBond)
@@ -93,7 +113,7 @@ describe('escalation game: pure attrition curve', () => {
 		const flippedEnd = await expectCurveDeadline(game)
 		expect(flippedEnd).toBeLessThan(flippedAt + 60n)
 
-		// Once the curve passes the median no reply is accepted and the flip is final.
+		// Once the curve passes binding capital no reply is accepted and the flip is final.
 		await fixture.base.mockWindow.setTime(flippedEnd + 1n)
 		await expect(leader.simulateContract({ abi: poolArtifact.abi, address: pool(), functionName: 'depositWalletRepToEscalationGame', args: [YES, 1_000n * unit] })).rejects.toThrow('Invalid deposit preview')
 		expect(await readGame(game, 'getFinalQuestionResolution')).toBe(BigInt(NO))
@@ -103,7 +123,7 @@ describe('escalation game: pure attrition curve', () => {
 		await prepare()
 		const leader = fixture.other()
 		const challenger = fixture.owner()
-		const firstReport = await fixture.owner().readContract({ abi: poolArtifact.abi, address: pool(), functionName: 'initialEscalationGameDepositAttoRep' })
+		const firstReport = 2n * unit
 		await depositRaw(leader, YES, firstReport)
 		const game = await gameFor(pool())
 		const activation = await readGame(game, 'startTime')
@@ -114,13 +134,13 @@ describe('escalation game: pure attrition curve', () => {
 		await depositRaw(leader, YES, stake - firstReport)
 		await depositRaw(challenger, NO, stake)
 		const end = await expectCurveDeadline(game)
-		expect(end).toBeGreaterThan(activation + ESCALATION_TIME_LENGTH - 7n * 86_400n)
+		expect(end).toBeGreaterThan(activation + ESCALATION_DURATION - 7n * 86_400n)
 		await fixture.base.mockWindow.setTime(end - 1n)
 		await depositRaw(challenger, NO, startBond)
 		const flipped = await readGame(game, 'getOutcomeBalancesAttoRep')
 		expect(flipped[NO]).toBeGreaterThan(flipped[YES])
 		const flippedEnd = await expectCurveDeadline(game)
-		expect(flippedEnd).toBeLessThanOrEqual(activation + ESCALATION_TIME_LENGTH)
+		expect(flippedEnd).toBeLessThanOrEqual(activation + ESCALATION_DURATION)
 		await fixture.base.mockWindow.setTime(flippedEnd + 1n)
 		expect(await readGame(game, 'getFinalQuestionResolution')).toBe(BigInt(NO))
 	})
@@ -145,7 +165,7 @@ describe('escalation game: pure attrition curve', () => {
 		for (const signature of removedSelectors) {
 			// Nine zero argument words cover the longest removed signature.
 			const data = `${toFunctionSelector(parseAbiItem(signature))}${'00'.repeat(32 * 9)}` as const
-			await expect(fixture.owner().call({ to: game, data })).rejects.toThrow()
+			await expect(fixture.owner().call({ to: game, data })).rejects.toThrow('execution reverted')
 		}
 		expect(await readGame(game, 'getOutcomeBalancesAttoRep')).toEqual(balances)
 	})

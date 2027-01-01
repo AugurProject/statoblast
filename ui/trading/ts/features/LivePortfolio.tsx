@@ -8,7 +8,7 @@ import { TimestampValue } from '@zoltar/ui-core-shared/components/TimestampValue
 import { LockedCaption, LpHolding, OutcomeHoldingItem } from './OutcomeHolding.js'
 import { settlementAvailability } from '../protocol/settlement.js'
 import * as payoutCopy from '../copy/payout.js'
-import { formatCollateralEth, formatCompleteSetQuantity, formatCompleteSetWithValue, formatOutcomeWithValue, shareOutcome } from '../lib/shareValue.js'
+import { formatShareCollateralValue, formatCompleteSetQuantity, formatCompleteSetWithValue, formatOutcomeWithValue, shareOutcome } from '../lib/shareValue.js'
 import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
 import { DataGrid } from '@zoltar/ui-core-shared/components/DataGrid.js'
 import { EmptyState } from '@zoltar/ui-core-shared/components/EmptyState.js'
@@ -60,7 +60,7 @@ function PortfolioValues({ market, balances, valuation }: { market: LiveMarket; 
 				<div className='portfolio-position-value is-secondary'>
 					<span className='metric-label'>{availability.canRedeemCompleteSets ? payoutCopy.redemptionValue : payoutCopy.backingValue}</span>
 					<strong>{formatCompleteSetQuantity(availability.completeSets, 4, 'nearest', market)}</strong>
-					<small className='payout-caption'>({market.loadError === undefined ? formatCollateralEth(availability.completeSets, market) : payoutCopy.unavailable})</small>
+					<small className='payout-caption'>({market.loadError === undefined ? formatShareCollateralValue(availability.completeSets, market) : payoutCopy.unavailable})</small>
 				</div>
 			)}
 		</div>
@@ -90,8 +90,8 @@ function PortfolioPositionDetails({ market, balances, settings, nowSeconds }: { 
 			{canExit ? (
 				<WorkflowSubsection title={portfolioCopy.insuredExits}>
 					<DataGrid dense>
-						<MetricField label={portfolioCopy.maximumInsuredYesExit}>{formatCollateralEth(maximumYesExit, market, 'down')}</MetricField>
-						<MetricField label={portfolioCopy.maximumInsuredNoExit}>{formatCollateralEth(maximumNoExit, market, 'down')}</MetricField>
+						<MetricField label={portfolioCopy.maximumInsuredYesExit}>{formatShareCollateralValue(maximumYesExit, market, 'down')}</MetricField>
+						<MetricField label={portfolioCopy.maximumInsuredNoExit}>{formatShareCollateralValue(maximumNoExit, market, 'down')}</MetricField>
 					</DataGrid>
 				</WorkflowSubsection>
 			) : undefined}

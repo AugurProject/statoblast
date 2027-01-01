@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import { encodeFunctionData } from '@zoltar/core-shared/evm/ethereum'
-import { createE2E, YES, NO } from '../auditE2EHarness'
+import { createE2E, YES, NO } from '../forkLifecycleHarness'
 import { useSecurityPoolFixture, unit } from './securityPoolFixture'
 
 describe('exact escalation curve crossing (#1535)', () => {
 	const fixture = useSecurityPoolFixture()
 	const e2e = createE2E(fixture)
-	test('cached reads preserve the last-open forward second after each median change and cost less gas', async () => {
+	test('cached reads preserve the last-open forward second after each binding capital change and cost less gas', async () => {
 		await fixture.prepare()
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
 		const pool = fixture.poolFor(fixture.base.questionId).questionLedger

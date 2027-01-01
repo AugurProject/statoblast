@@ -1,21 +1,17 @@
 import { expect, test } from 'bun:test'
 import { sampleClaimPositions } from '../../src/claim-snapshots.ts'
-import { allocatedWinningPayout, ordinaryWinningPayout } from '../../src/claim-payout.ts'
+import { winningPayout } from '../../src/claim-payout.ts'
 
-test('separates retained principal from reward intervals', () => {
-	expect(allocatedWinningPayout({ principal: 81n, rewardAmount: 33n, rewardCumulative: 75n, binding: 100n, winningBalance: 160n })).toEqual({ payout: 94n, burn: 8n })
-})
-
-test('ordinary payout intervals telescope across reward rounding', () => {
-	const base = { principal: 1n, rewardAmount: 1n, rewardCumulative: 0n, binding: 7n, winningBalance: 11n }
+test('payout intervals telescope across reward rounding', () => {
+	const game = { binding: 7n, winningBalance: 11n }
 	let payout = 0n
 	let burn = 0n
-	for (let end = 1n; end <= 11n; end++) {
-		const part = ordinaryWinningPayout({ ...base, rewardCumulative: end })
+	for (let cumulative = 1n; cumulative <= 11n; cumulative++) {
+		const part = winningPayout({ ...game, amount: 1n, cumulative })
 		payout += part.payout
 		burn += part.burn
 	}
-	expect({ payout, burn }).toEqual(ordinaryWinningPayout({ ...base, principal: 11n, rewardAmount: 11n, rewardCumulative: 11n }))
+	expect({ payout, burn }).toEqual(winningPayout({ ...game, amount: 11n, cumulative: 11n }))
 	expect({ payout, burn }).toEqual({ payout: 15n, burn: 2n })
 })
 
@@ -79,7 +75,7 @@ const fixtureRead =
 			case 'getQuestionOutcome':
 				return options.pending ? 3n : 1n
 			case 'getOutcomeState':
-				return { balanceAttoRep: 150n, inheritedUnresolvedTotalAttoRep: 0n, localUnresolvedTotalAttoRep: target === root && outcome === 1 ? 150n : 0n, depositCount: BigInt(deposits.length) }
+				return { balanceAttoRep: 150n, inheritedUnresolvedTotalAttoRep: target === child && outcome === 1 ? 150n : 0n, localUnresolvedTotalAttoRep: target === root && outcome === 1 ? 150n : 0n, depositCount: BigInt(deposits.length) }
 			case 'getDepositCount':
 				return BigInt(deposits.length)
 			case 'getDeposits':
@@ -91,7 +87,7 @@ const fixtureRead =
 		}
 	}
 
-test('lists carried deposits read from the ancestor game with claim coordinates and tagged allocations', async () => {
+test('lists carried deposits read from the ancestor game with their ids and tagged allocations', async () => {
 	const result = await sampleClaimPositions(child, fixtureRead(), state)
 	expect(result.status).toBe('available')
 	expect(result.positions).toHaveLength(3)
@@ -103,8 +99,7 @@ test('lists carried deposits read from the ancestor game with claim coordinates 
 		deposit_id: escalationDepositId(root, 1, 2n).toString(),
 		retained_principal_atto_rep: '50',
 		payout_atto_rep: '70',
-		burn_atto_rep: '13',
-		claim: { originGame: root, depositIndex: '2' },
+		burn_atto_rep: '14',
 	})
 	expect(result.positions.every(position => !('auction_haircut_atto_rep' in position))).toBe(true)
 	expect(result.positions.every(position => !('proof' in position))).toBe(true)
@@ -116,7 +111,6 @@ test('ordinary claim evidence uses telescoping interval payouts', async () => {
 	expect(result.positions.map(position => position['payout_atto_rep'])).toEqual(['70', '70', '70'])
 	expect(result.positions.map(position => position['burn_atto_rep'])).toEqual(['13', '13', '14'])
 	expect(result.positions[2]?.['calculation']).toEqual({ binding_capital_atto_rep: '100', winning_balance_atto_rep: '150' })
-	expect(result.positions.every(position => position['claim'] === undefined)).toBe(true)
 })
 
 test('claim snapshots page ancestor deposit lists past one page', async () => {
@@ -172,8 +166,20 @@ test('ancestry reconstruction accepts 32 games including the sampled game and re
 	await expect(sampleClaimPositions(game(0), read, state, { maxReads: 1, maxGenerations: 33, maxLeaves: 256 })).rejects.toThrow('1-read budget')
 })
 
-test('rejects deposit lists larger than the operator deposit budget', async () => {
-	await expect(sampleClaimPositions(child, fixtureRead(), state, { maxReads: 1024, maxGenerations: 32, maxLeaves: 1 })).rejects.toThrow('1-deposit limit')
+test('truncates deposit lists larger than the operator deposit budget', async () => {
+	const result = await sampleClaimPositions(child, fixtureRead(), state, { maxReads: 1024, maxGenerations: 32, maxLeaves: 1 })
+	expect(result.status).toBe('available')
+	expect(result.truncated).toBe(true)
+	expect(result.positions.map(position => position['deposit_index'])).toEqual(['0'])
+})
+
+test('dust deposits past every limit leave earlier claim evidence available and flagged', async () => {
+	const many = Array.from({ length: 2000 }, (_, index) => ({ depositor: owner, amountAttoRep: 1n, cumulativeAmountAttoRep: BigInt(index + 1) }))
+	const result = await sampleClaimPositions(child, fixtureRead({ rootDeposits: many }), state)
+	expect(result.status).toBe('available')
+	expect(result.truncated).toBe(true)
+	expect(result.positions).toHaveLength(250)
+	expect(result.reads).toBeLessThan(300)
 })
 
 test('carried claims need no ancestor preparation', async () => {
@@ -186,5 +192,66 @@ test('carried claims need no ancestor preparation', async () => {
 		expect(position['retained_principal_atto_rep']).toBe(position['principal_atto_rep'])
 		expect(position['reward_amount_atto_rep']).toBe(position['principal_atto_rep'])
 		expect(position['payout_atto_rep']).toBeDefined()
+	}
+})
+
+/** Deposit lists of the root game per outcome, sampled from the root itself or from its continuation. A final game wins on YES. */
+const dustRead =
+	(counts: readonly [number, number, number], options: { final: boolean }): StateRead =>
+	async (target, _abi, name, args = []) => {
+		const outcome = Number(args[0] ?? 0)
+		const count = target === root ? (counts[outcome] ?? 0) : 0
+		const total = BigInt(counts[outcome] ?? 0)
+		switch (name) {
+			case 'questionLedger':
+				return target === root ? rootPool : childPool
+			case 'sourceGame':
+				return target === child ? root : zero
+			case 'questionForker':
+				return forker
+			case 'getQuestionOutcome':
+				return options.final ? 1n : 3n
+			case 'getOutcomeState':
+				return { balanceAttoRep: total, inheritedUnresolvedTotalAttoRep: target === child && (!options.final || outcome === 1) ? total : 0n, localUnresolvedTotalAttoRep: target === root ? total : 0n, depositCount: BigInt(count) }
+			case 'getDepositCount':
+				return BigInt(count)
+			case 'getDeposits':
+				return Array.from({ length: Number(args[2]) }, (_, index) => ({ depositor: owner, amountAttoRep: 1n, cumulativeAmountAttoRep: BigInt(Number(args[1]) + index + 1) }))
+			case 'isConsumed':
+				return false
+			default:
+				throw new Error(`Unexpected ${name}`)
+		}
+	}
+const positionsPerOutcome = (result: Awaited<ReturnType<typeof sampleClaimPositions>>) => ['0', '1', '2'].map(outcome => result.positions.filter(position => position['outcome'] === outcome).length)
+
+test('losing dust cannot hide the winning deposits of a final game', async () => {
+	for (const dust of [249, 250, 2000]) {
+		const result = await sampleClaimPositions(root, dustRead([dust, 1, 1], { final: true }), state)
+		expect(positionsPerOutcome(result)).toEqual([249, 1, 0])
+		expect(result.positions[0]).toMatchObject({ outcome: '1', status: 'claimable' })
+		expect(result.truncated).toBe(true)
+	}
+})
+
+test('a final continuation lists no carried losing deposits, which hold nothing to claim', async () => {
+	const result = await sampleClaimPositions(child, dustRead([250, 2, 1], { final: true }), state)
+	expect(positionsPerOutcome(result)).toEqual([0, 2, 0])
+	expect(result.truncated).toBe(false)
+})
+
+test('an open game shares its positions between outcomes so dust on one cannot hide the others', async () => {
+	const open = { ...state, finalQuestionResolution: '3' }
+	for (const game of [root, child]) {
+		const dusted = await sampleClaimPositions(game, dustRead([2000, 1, 3], { final: false }), open)
+		expect(positionsPerOutcome(dusted)).toEqual([246, 1, 3])
+		expect(dusted.truncated).toBe(true)
+		const contested = await sampleClaimPositions(game, dustRead([2000, 2000, 2000], { final: false }), open)
+		expect(contested.positions).toHaveLength(250)
+		expect(Math.min(...positionsPerOutcome(contested))).toBe(83)
+		expect(contested.truncated).toBe(true)
+		const complete = await sampleClaimPositions(game, dustRead([100, 100, 50], { final: false }), open)
+		expect(positionsPerOutcome(complete)).toEqual([100, 100, 50])
+		expect(complete.truncated).toBe(false)
 	}
 })

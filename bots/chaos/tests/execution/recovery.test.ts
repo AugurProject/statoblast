@@ -19,7 +19,7 @@ const directories: string[] = []
 const target = getAddress('0x0000000000000000000000000000000000000020')
 const openOracle = getAddress('0x0000000000000000000000000000000000000021')
 const zeroAddress = getAddress('0x0000000000000000000000000000000000000000')
-const migrationRepSplitSignature = 'MigrationRepSplit(address,uint248,uint256,uint248,uint256,uint256)'
+const migrationRepSplitSignature = 'MigrationRepSplit(address,uint256,uint256,uint256,uint256,uint256)'
 const migrationRepSplitTopic = keccak256(toHex(migrationRepSplitSignature))
 const recoveryReceiptBlockHash = `0x${'aa'.repeat(32)}` as const
 const recoveryFinalityBlockHash = `0x${'bb'.repeat(32)}` as const
@@ -239,7 +239,7 @@ function canonicalLifecycleRecoveryPlan(): OperationPlan {
 				...step,
 				evidence: [
 					{
-						abi: 'event MigrationRepSplit(address indexed migrator, uint248 indexed universeId, uint256 outcomeIndex, uint248 indexed childUniverseId, uint256 amountAttoRep, uint256 childMigrationRepAmountAttoRep)',
+						abi: 'event MigrationRepSplit(address indexed migrator, uint256 indexed universeId, uint256 outcomeIndex, uint256 indexed childUniverseId, uint256 amountAttoRep, uint256 childMigrationRepAmountAttoRep)',
 						canonicalLifecycleConfirmation: true,
 						emitter: target,
 						equals: targetAttoRep,
@@ -1006,11 +1006,16 @@ describe('pending chaos transaction recovery decisions', () => {
 		expect(fixture.environment.state.workflows[0]?.status).toBe('waiting-transaction')
 	})
 
-	for (const gasEstimate of ['unavailable', 'malformed', 'zero', 'excessive'] as const) {
+	for (const [gasEstimate, expectedMessage] of [
+		['unavailable', 'gas estimate requires every canonical attesting RPC endpoint'],
+		['malformed', 'invalid eth_estimateGas quantity'],
+		['zero', 'returned a zero gas estimate'],
+		['excessive', 'exact recovery simulation no longer succeeds'],
+	] as const) {
 		test(`blocks canonical-attester recovery gas estimate outcome: ${gasEstimate}`, async () => {
 			const fixture = await forkedRecoveryEnvironment({ thirdGasEstimate: gasEstimate })
 
-			await expect(recoverPendingTransactions(fixture.environment, { resubmit: true })).rejects.toThrow()
+			await expect(recoverPendingTransactions(fixture.environment, { resubmit: true })).rejects.toThrow(expectedMessage)
 
 			for (const methods of fixture.requestedMethods) {
 				expect(methods.filter(method => method === 'eth_call')).toHaveLength(1)
@@ -1120,6 +1125,21 @@ describe('pending chaos transaction recovery decisions', () => {
 			expect(methods).not.toContain('eth_sendRawTransaction')
 		}
 		expect(fixture.environment.state.pendingTransactions[0]?.recoveryBlocker).toBeUndefined()
+		expect(fixture.environment.state.pendingTransactions[0]?.observation).toMatchObject({ head: 99n, kind: 'in-mempool' })
+	})
+
+	test('recovers with an agreeing quorum while a third reader refuses every request', async () => {
+		const fixture = await forkedRecoveryEnvironment({ exactTransactionVisible: true })
+		fixture.setNonces(4n)
+		const refusing = Bun.serve({ port: 0, fetch: () => Response.json({ id: 1, jsonrpc: '2.0', error: { code: -32001, message: 'project disabled' } }) })
+		servers.push(refusing)
+		const connectivity = fixture.environment.settings.connectivity
+		if (connectivity === undefined || refusing.port === undefined) throw new Error('Recovery fixture is missing its RPC readers')
+		connectivity.quorumRpcUrls = [...connectivity.quorumRpcUrls, `http://127.0.0.1:${refusing.port.toString()}`]
+		fixture.environment.pool = createRpcEndpointPool([connectivity.readRpcUrl, ...connectivity.quorumRpcUrls])
+
+		await expect(recoverPendingTransactions(fixture.environment, { resubmit: true })).resolves.toBeTrue()
+
 		expect(fixture.environment.state.pendingTransactions[0]?.observation).toMatchObject({ head: 99n, kind: 'in-mempool' })
 	})
 

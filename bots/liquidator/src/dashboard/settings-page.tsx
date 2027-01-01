@@ -69,7 +69,7 @@ function StrategyPanel() {
 						<div class='field-grid'>
 							<SwitchField id='allow-funded-takeovers' label='Funded takeovers and earnings claims' name='allowFundedTakeovers' />
 							<DecimalField label='Minimum net reward (ETH)' name='minimumNetRewardEth' />
-							<IntegerField label='Takeover income horizon (seconds; 0 disables repairs)' name='takeoverIncomeHorizonSeconds' />
+							<IntegerField label='Takeover income horizon (seconds; 0 excludes future fees)' name='takeoverIncomeHorizonSeconds' />
 							<DecimalField label='Maximum gas cost (ETH)' name='maximumGasCostEth' />
 							<DecimalField label='Wallet ETH reserve' name='walletReserveEth' />
 							<DecimalField label='Wallet REP reserve' name='walletReserveRep' />
@@ -80,8 +80,9 @@ function StrategyPanel() {
 						<div class='field-grid'>
 							<DecimalField label='Principal per security pool (REP)' name='maximumPrincipalRep' />
 							<DecimalField label='Total managed principal (REP)' name='maximumTotalPrincipalRep' />
-							<DecimalField label='Commitment per security pool (ETH)' name='maximumCommitmentEth' />
+							<DecimalField label='Commitment per security pool (WETH)' name='maximumCommitmentCollateral' />
 							<DecimalField label='Own funding per takeover (REP)' name='maximumOwnFundingRep' />
+							<DecimalField label='Price report limit (WETH; 0 disables reports)' name='maximumReportCollateral' />
 							<IntegerField label='Target health (bps)' name='targetHealthFactorBps' />
 						</div>
 						<p id='health-policy-preview' class='policy-preview'>
@@ -92,7 +93,7 @@ function StrategyPanel() {
 						<legend>Scanning</legend>
 						<div class='field-grid'>
 							<IntegerField label='Positions per scan (1–256)' name='maximumPositionsPerScan' />
-							<IntegerField label='Stalled retirement (seconds)' name='stalledRetirementSeconds' />
+							<IntegerField label='Stalled reduction (seconds)' name='stalledReductionSeconds' />
 						</div>
 					</fieldset>
 					<FormActions statusId='strategy-status' submitLabel='Save policy' />

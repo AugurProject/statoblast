@@ -19,7 +19,7 @@ export function OutcomeHolding({ amount, outcome, market, noteRedemption = true,
 /** The list-item class that colours a holding by its outcome. */
 export const OUTCOME_HOLDING_CLASS: Record<ShareOutcome, string | undefined> = { YES: 'portfolio-holding-yes', NO: 'portfolio-holding-no', INVALID: undefined }
 
-/** Source balances stay listed when migration or source-backed recovery locks their transfers. */
+/** Source balances stay listed when migration locks their transfers. */
 export function LockedCaption({ balances, outcome }: { balances: LiveBalances | undefined; outcome: ShareOutcome }) {
 	return balances === undefined || lockedSourceBalance(balances, outcome) === 0n ? undefined : <small className='payout-caption holding-locked'>{marketsCopy.transfersLocked}</small>
 }

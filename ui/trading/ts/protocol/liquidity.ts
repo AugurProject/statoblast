@@ -85,14 +85,14 @@ export async function submitFreshLiquidity(client: WalletClient, configuration: 
 		const minimumNo = retainApprovedMinimum(bounds.minimumNoDeposit, refreshed.expectedNoDeposit, 'NO deposit')
 		return await guardedWrite(async () => {
 			await requireFreshSubmissionWindow(client, quote.market, quote.operation, refreshed.deadline)
-			await requireTokenMintFunding(client, configuration, quote.market, account, refreshed.mintAttoEth, quote.amount)
+			await requireTokenMintFunding(client, configuration, quote.market, account, refreshed.mintRawCollateral, quote.amount)
 			// The router creates the pair if needed and seeds it, or adds at its price if someone initialized it first.
 			return await client.writeContract({
 				abi: router.abi,
 				address: configuration.router,
 				functionName: 'provideLiquidity',
 				account,
-				args: [quote.market.pool, refreshed.mintAttoEth, quote.conditionalYesBps, maximumYes, maximumNo, minimumYes, minimumNo, minimumLiquidity, account, refreshed.deadline, quote.amount],
+				args: [quote.market.pool, refreshed.mintRawCollateral, quote.conditionalYesBps, maximumYes, maximumNo, minimumYes, minimumNo, minimumLiquidity, account, refreshed.deadline, quote.amount],
 				value: routerEthValue(quote.market, quote.amount),
 			})
 		})
@@ -107,18 +107,18 @@ export async function submitFreshLiquidity(client: WalletClient, configuration: 
 		const maximumNo = retainApprovedMaximum(bounds.maximumNoDeposit, refreshed.expectedNoDeposit, 'NO deposit')
 		const block = await latestBlockIdentity(client)
 		const feeMarket = await loadTransactionFeeMarket(client, quote.market, block.blockNumber, block.blockTimestamp)
-		const feeBlocker = liquidityHoldingFeeBlocker(feeMarket, refreshed.mintAttoEth, maximumYes, maximumNo, refreshed.deadline, refreshed.result)
+		const feeBlocker = liquidityHoldingFeeBlocker(feeMarket, refreshed.mintRawCollateral, maximumYes, maximumNo, refreshed.deadline, refreshed.result)
 		if (feeBlocker !== undefined) throw new Error(feeBlocker)
 		return await guardedWrite(async () => {
 			await requireFreshSubmissionWindow(client, quote.market, quote.operation, refreshed.deadline)
-			await requireTokenMintFunding(client, configuration, quote.market, account, refreshed.mintAttoEth, quote.amount)
+			await requireTokenMintFunding(client, configuration, quote.market, account, refreshed.mintRawCollateral, quote.amount)
 			// A zero conditional price only adds liquidity at the pair's price.
 			return await client.writeContract({
 				abi: router.abi,
 				address: configuration.router,
 				functionName: 'provideLiquidity',
 				account,
-				args: [quote.market.pool, refreshed.mintAttoEth, 0n, maximumYes, maximumNo, 0n, 0n, minimumLiquidity, account, refreshed.deadline, quote.amount],
+				args: [quote.market.pool, refreshed.mintRawCollateral, 0n, maximumYes, maximumNo, 0n, 0n, minimumLiquidity, account, refreshed.deadline, quote.amount],
 				value: routerEthValue(quote.market, quote.amount),
 			})
 		})

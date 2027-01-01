@@ -18,73 +18,73 @@
 			</header>
 			<section id="pair-custody">
 				<h2>Pair custody</h2>
-				<p>For the <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/trading/TwoWayConstantProductPair.sol#L105">pair</a>, <code>Y</code> and <code>N</code> are the Yes and No reserves immediately before a call. <code>S</code> is the outstanding supply of liquidity provider (LP) tokens.</p>
+				<p>For the <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/trading/TwoWayConstantProductPair.sol#L85">pair</a>, <code>Y</code> and <code>N</code> are the Yes and No reserves immediately before a call. <code>S</code> is the outstanding supply of liquidity provider (LP) tokens.</p>
 				<dl>
 					<dt id="i-pair-custody"><code>I-PAIR-CUSTODY</code> Live reserves and Invalid balance</dt>
 					<dd>
 						<p><strong>State.</strong> After deployment, the reserves equal the pair’s current Yes and No balances. Its Invalid balance is zero. Yes and No donations to an initialized pair increase its reserves immediately, even before <code>sync</code>.</p>
 						<p><strong>Failure example</strong> — A Yes donation increases the balance from 8 to 9, but the next quote uses 8.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L21">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L544">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L555">Invalid balance test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L21">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L967">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L554">Invalid balance test</a></p>
 					</dd>
 					<dt id="i-lp-transfer"><code>I-LP-TRANSFER</code> Transfer of an LP claim</dt>
 					<dd>
 						<p><strong>Transition.</strong> A successful LP transfer moves the stated amount from sender to recipient without changing <code>S</code>, <code>Y</code> or <code>N</code>. A transfer to oneself preserves the holder’s balance.</p>
 						<p><strong>Failure example</strong> — Transferring 3 units credits the recipient 3 while debiting the owner only 2.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L25">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L630">Test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L25">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L629">Test</a></p>
 					</dd>
 					<dt id="i-lp-deposit"><code>I-LP-DEPOSIT</code> Cost of adding liquidity</dt>
 					<dd>
 						<p><strong>Transition.</strong> For an initialized pair, minting <code>m</code> positive LP units takes exactly <code>⌈m × Y / S⌉</code> Yes and <code>⌈m × N / S⌉</code> No, within the supplied maxima. These rounded contributions preserve <a href="#i-lp-backing">backing per LP token</a>.</p>
 						<p><strong>Failure example</strong> — Minting 1 LP unit against 2,001 Yes and 2,000 LP units takes only 1 Yes instead of 2.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L34">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L313">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L250">Test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L34">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L311">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L250">Test</a></p>
 					</dd>
 					<dt id="i-lp-exit"><code>I-LP-EXIT</code> Proportional withdrawal</dt>
 					<dd>
 						<p><strong>Transition.</strong> Burning <code>b</code> LP units returns <code>⌊b × Y / S⌋</code> Yes and <code>⌊b × N / S⌋</code> No. Neither output exceeds the reserve. One may round to zero if the other is positive and both meet the caller’s minima.</p>
 						<p><strong>Failure example</strong> — Burning 1 of 2,000 LP units returns 2 of 3,000 Yes by rounding up.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L39">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L324">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L648">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L703">Dust exit test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L39">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L322">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L647">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L702">Dust exit test</a></p>
 					</dd>
 				</dl>
 			</section>
 			<section id="router-custody">
 				<h2>Router custody</h2>
-				<p>The <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/trading/TwoWayConstantProductRouter.sol#L341">router</a> relies on exact collateral transfers, accurate balance changes, no unrelated balance changes during the call and one-for-one WETH conversion where used. A finite purchase approval must decrease by the amount spent.</p>
+				<p>The <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/trading/TwoWayConstantProductRouter.sol#L330">router</a> relies on exact collateral transfers, accurate balance changes, no unrelated balance changes during the call and one-for-one WETH conversion where used. A finite purchase approval must decrease by the amount spent.</p>
 				<dl>
 					<dt id="i-router-custody"><code>I-ROUTER-CUSTODY</code> Balances and settlement allowance</dt>
 					<dd>
 						<p><strong>Transition.</strong> Compare balances before the incoming shares or ETH with balances after payout and refund. The router preserves its Invalid, Yes, No, collateral and native ETH balances. A purchase leaves zero collateral allowance to settlement when the token consumes the approval in full. Other calls leave that allowance unchanged. The pair’s share operator approval may persist.</p>
 						<p><strong>Failure example</strong> — A router that starts with 4 collateral units finishes with only 3, even though no new residue remains.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L53">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/audit4TradingRouterCollateralResidue.test.ts#L55">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L564">Existing balances test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L53">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/tradingRouterCollateralResidue.test.ts#L58">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L563">Existing balances test</a></p>
 					</dd>
 					<dt id="i-router-budget"><code>I-ROUTER-BUDGET</code> Purchase budget</dt>
 					<dd>
 						<p><strong>Transition.</strong> For position entry or liquidity provision, spend equals positive purchase cash plus the quoted fee and cannot exceed the budget. Token funding pulls only that spend. Native funding requires a WETH pool and the full budget in ETH. The router wraps the spend and refunds all excess ETH to the caller.</p>
 						<p><strong>Failure example</strong> — A budget of 12 and a spend of 9 produce a refund of only 2.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L58">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L71">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L1094">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L1134">Native refund test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L58">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L71">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L1007">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L1047">Native refund test</a></p>
 					</dd>
 					<dt id="i-redeem-payout"><code>I-REDEEM-PAYOUT</code> Redemption proceeds</dt>
 					<dd>
-						<p><strong>Transition.</strong> For a transferred exit or complete-set redemption, the router forwards the positive increase in its collateral balance to the payout recipient. That increase must reach <code>minEthOut</code> in raw collateral units. WETH pays out as ETH. Other collateral pays out in the original token.</p>
+						<p><strong>Transition.</strong> For a transferred exit or complete-set redemption, the router forwards the positive increase in its collateral balance to the payout recipient. That increase must reach <code>minRawCollateralOut</code> in raw collateral units. WETH pays out as ETH. Other collateral pays out in the original token.</p>
 						<p><strong>Failure example</strong> — A balance that rises from 4 to 11 satisfies a minimum of 8 only if the router wrongly counts old funds.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L66">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/realCore.integration.test.ts#L141">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L151">Zero payout test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L66">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/realCore.integration.test.ts#L142">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L151">Zero payout test</a></p>
 					</dd>
 				</dl>
 			</section>
 			<section id="swaps">
 				<h2>Swaps</h2>
-				<p>The <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/trading/TwoWayConstantProductPair.sol#L200">swap</a> uses the reserves at execution, including earlier donations. The pair uses the same fixed fee in both directions.</p>
+				<p>The <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/trading/TwoWayConstantProductPair.sol#L178">swap</a> uses the reserves at execution, including earlier donations. The pair uses the same fixed fee in both directions.</p>
 				<dl>
 					<dt id="i-swap-limits"><code>I-SWAP-LIMITS</code> Quote and slippage limits</dt>
 					<dd>
 						<p><strong>Transition.</strong> An exact-input swap takes the requested amount and delivers the quoted output, at least the caller’s minimum. An exact-output swap delivers the requested amount and charges the quoted input, at most the caller’s maximum. A limit violation reverts the call.</p>
 						<p><strong>Failure example</strong> — A trader caps input at 10 and the pair charges 11.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L95">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L598">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L613">Exact output test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L95">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L597">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L612">Exact output test</a></p>
 					</dd>
 					<dt id="i-swap-product"><code>I-SWAP-PRODUCT</code> Reserve product</dt>
 					<dd>
 						<p><strong>Transition.</strong> After either swap, <code>Y × N</code> is at least its value immediately before the swap. The <a href="#i-swap-limits">quote and slippage limits</a> imply this bound for the traded amounts. Additional donations can only raise the final reserves.</p>
 						<p><strong>Failure example</strong> — Reserves move from 10 and 10 to 11 and 9, reducing the product from 100 to 99.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L91">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L161">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L577">Test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L91">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L159">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L576">Test</a></p>
 					</dd>
 				</dl>
 			</section>
@@ -93,15 +93,15 @@
 				<dl>
 					<dt id="i-trading-window"><code>I-TRADING-WINDOW</code> Opening and trading</dt>
 					<dd>
-						<p><strong>Transition.</strong> At the pair’s <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/trading/TwoWayConstantProductPair.sol#L259">lifecycle check</a>, initialization, additions and both swap forms require an operational ledger, an unforked universe, no resolved outcome and a timestamp strictly before question end. A temporary pause blocks these operations while it lasts. Ended questions, final outcomes and forked universes stay closed.</p>
+						<p><strong>Transition.</strong> At the pair’s <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/trading/TwoWayConstantProductPair.sol#L237">lifecycle check</a>, initialization, additions and both swap forms require an unforked universe and a timestamp strictly before question end. Ended questions and forked universes stay closed.</p>
 						<p><strong>Failure example</strong> — The pair accepts a swap exactly at the question’s end time.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L108">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L386">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/realCore.integration.test.ts#L130">Fork test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L106">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L954">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/realCore.integration.test.ts#L131">Fork test</a></p>
 					</dd>
 					<dt id="i-exit-window"><code>I-EXIT-WINDOW</code> Removal after closure</dt>
 					<dd>
 						<p><strong>Conditional liveness.</strong> Changing only the market phase cannot disable a valid proportional LP withdrawal. The owner still needs enough LP tokens, a valid deadline, acceptable outputs and a recipient that accepts the shares. This describes call eligibility. Inclusion and a later redemption for collateral are separate claims.</p>
 						<p><strong>Failure example</strong> — An otherwise valid withdrawal reverts solely because the universe forked.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L113">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L763">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/audit4TradingRouterCollateralResidue.test.ts#L113">Fork withdrawal test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L111">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L117">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L754">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/tradingRouterCollateralResidue.test.ts#L168">Fork withdrawal test</a></p>
 					</dd>
 				</dl>
 			</section>
@@ -113,31 +113,31 @@
 					<dd>
 						<p><strong>Derived.</strong> For a target strictly between zero and the output reserve, the exact-output quote is the smallest gross input whose forward quote reaches the target. A zero input or an output rounded to zero cannot qualify. At zero fee with reserves 1 and 4, paying 1 buys 2 even when the target is only 1.</p>
 						<p><strong>Failure example</strong> — The exact-output quote asks for 2 when 1 already reaches the target.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L123">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L133">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/tradingArithmetic.test.ts#L81">Test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L121">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L131">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/tradingArithmetic.test.ts#L82">Test</a></p>
 					</dd>
 					<dt id="i-trade-split"><code>I-TRADE-SPLIT</code> Splitting a trade</dt>
 					<dd>
 						<p><strong>Derived.</strong> Two same-direction exact-input swaps deliver at most the output of one swap with the combined input. The second leg uses the first leg’s updated reserves, including the fee.</p>
 						<p><strong>Failure example</strong> — Splitting the input yields 6 shares when the combined quote is 5.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L176">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L213">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/tradingArithmetic.test.ts#L29">Test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L174">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L211">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/tradingArithmetic.test.ts#L29">Test</a></p>
 					</dd>
 					<dt id="i-reverse-trade"><code>I-REVERSE-TRADE</code> Immediate reverse trade</dt>
 					<dd>
 						<p><strong>Derived.</strong> Swapping all the output of an exact-input trade straight back through the same pair returns at most the initial input. Both legs preserve the <a href="#i-swap-product">reserve product</a>. Equality is possible.</p>
 						<p><strong>Failure example</strong> — An immediate round trip starts with 5 shares and returns 6.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L180">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L200">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/tradingArithmetic.test.ts#L29">Test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L178">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L198">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/tradingArithmetic.test.ts#L29">Test</a></p>
 					</dd>
 					<dt id="i-price-symmetry"><code>I-PRICE-SYMMETRY</code> Directional price symmetry</dt>
 					<dd>
-						<p><strong>Derived.</strong> For nonnegative reserves with a positive sum, the two spot prices rounded down in basis points sum to 10,000 if the exact price is integral in basis points, and 9,999 otherwise. Scaling both reserves by the same positive integer preserves both prices when the inputs fit.</p>
+						<p><strong>Derived.</strong> For nonnegative reserves with a positive sum that fits in 256 bits, the two spot prices rounded down in basis points sum to 10,000 if the exact price is integral in basis points, and 9,999 otherwise. Scaling both reserves by the same positive integer preserves both prices when the scaled sum fits.</p>
 						<p><strong>Failure example</strong> — A 1-to-2 reserve ratio displays prices of 3,333 and 6,667, rounding one side up.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L240">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L249">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/tradingArithmetic.test.ts#L61">Test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L238">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L247">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/tradingArithmetic.test.ts#L61">Test</a></p>
 					</dd>
 					<dt id="i-initial-price"><code>I-INITIAL-PRICE</code> Initial price rounding</dt>
 					<dd>
 						<p><strong>Derived.</strong> For a successful initial quote, replacing a requested Yes price of <code>p</code> basis points with <code>10,000 − p</code> exchanges the two share amounts. Below 5,000 the displayed Yes price is at most the request. Above 5,000 it is at least the request. At 5,000 it is exact.</p>
 						<p><strong>Failure example</strong> — A request for 4,000 basis points produces a displayed price of 4,001.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L295">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L383">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/tradingArithmetic.test.ts#L61">Test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L293">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L381">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/tradingArithmetic.test.ts#L61">Test</a></p>
 					</dd>
 				</dl>
 			</section>
@@ -148,31 +148,31 @@
 					<dd>
 						<p><strong>Derived.</strong> After a swap, addition, withdrawal or ordinary donation to an initialized pair, <code>Y′ × N′ × S² ≥ Y × N × S′²</code>, where primes denote final values. On <a href="#i-lp-deposit">addition</a> or <a href="#i-lp-exit">withdrawal</a>, each reserve per LP unit separately stays level or increases. Swaps preserve supply and the <a href="#i-swap-product">product bound</a>.</p>
 						<p><strong>Failure example</strong> — Doubling LP supply while increasing each reserve by only half dilutes the original holders.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L300">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L306">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditTradingMathFuzz.test.ts#L270">Test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L298">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L304">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditTradingMathFuzz.test.ts#L263">Test</a></p>
 					</dd>
 					<dt id="i-locked-liquidity"><code>I-LOCKED-LIQUIDITY</code> Permanently locked liquidity</dt>
 					<dd>
 						<p><strong>State.</strong> After initialization, at least 1,000 LP units remain at the <a href="./units-and-rounding.html#initial-lock">lock address</a>, assuming no one can transfer or authorize spending from that address. Other transfers to it may increase the balance. Burning all circulating LP units cannot reset the pair.</p>
 						<p><strong>Failure example</strong> — The last circulating LP withdrawal reduces total supply to zero and lets another user initialize the pair again.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L333">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L285">Test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L331">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L299">Test</a></p>
 					</dd>
 					<dt id="i-entry-shares"><code>I-ENTRY-SHARES</code> Directional entry</dt>
 					<dd>
 						<p><strong>Transition.</strong> When the router observes <code>m</code> newly minted complete sets, it sells exactly <code>m</code> opposite shares. The recipient gets <code>m</code> Invalid shares and <code>m + swapOut</code> long shares, meeting the caller’s minimum. The mint can differ from the purchase cash.</p>
 						<p><strong>Failure example</strong> — Paying 10 for 8 sets gives the recipient 10 Invalid shares by consuming 2 from the router’s prior balance.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L336">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/realCore.integration.test.ts#L84">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L785">Mint scale test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L334">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/realCore.integration.test.ts#L85">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L765">Mint scale test</a></p>
 					</dd>
 					<dt id="i-exit-shares"><code>I-EXIT-SHARES</code> Directional exit</dt>
 					<dd>
 						<p><strong>Transition.</strong> To redeem <code>m</code> sets, the router consumes <code>m</code> Invalid shares and <code>m + quoteExactOutput(m)</code> long shares. It returns all excess long shares to the refund recipient. The <a href="#i-redeem-payout">payout minimum</a> applies to redemption proceeds.</p>
 						<p><strong>Failure example</strong> — An exit needs 8 long shares, receives 10 and refunds only 1.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L339">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/realCore.integration.test.ts#L141">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L167">Callback test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L337">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/realCore.integration.test.ts#L142">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L167">Callback test</a></p>
 					</dd>
 					<dt id="i-initial-supply"><code>I-INITIAL-SUPPLY</code> Predeployment shares and initial supply</dt>
 					<dd>
 						<p><strong>Transition.</strong> The constructor moves all three canonical share balances from the predicted pair address to the sink. Initialization sets LP supply to the smaller of the two supplied reserves, which must exceed 1,000. It mints 1,000 units to the lock and returns the remaining mint amount for the recipient. If the recipient is the lock, it receives both mints.</p>
 						<p><strong>Failure example</strong> — A predeployment donation increases the initial LP mint despite unchanged deposits.</p>
-						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L343">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L349">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L201">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L668">Lock recipient test</a></p>
+						<p><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L341">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Trading.lean#L347">Model proof</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L201">Test</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/trading/pairRouter.integration.test.ts#L667">Lock recipient test</a></p>
 					</dd>
 				</dl>
 			</section>

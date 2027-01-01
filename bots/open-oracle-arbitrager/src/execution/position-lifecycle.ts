@@ -9,6 +9,7 @@ import {
 	finalizeSubmittedLifecycleAttempt,
 	guardedExecutionStep,
 	guardedTransactionSubmission,
+	isExecutionPausedError,
 	journaledSubmission,
 	lifecycleAllowanceMismatch,
 	lifecycleAttemptNeedsRecovery,
@@ -47,7 +48,7 @@ export async function processPositionLifecycle(
 	blockNumber: bigint,
 	persistPosition: (position: PositionRecord) => Promise<void>,
 	track: TrackTransaction,
-	isPaused: () => boolean = () => false,
+	isStopRequested: () => boolean = () => false,
 	onSettlementStatus?: (overdue: boolean) => void,
 ) {
 	const account = wallet.account
@@ -279,9 +280,18 @@ export async function processPositionLifecycle(
 		replacementResidualTokenAmount: residualTokenAmount === 0n ? undefined : residualTokenAmount.toString(),
 		status: 'withdrawing' as const,
 	} satisfies PositionRecord
-	if (config.submission.mode === 'public') {
+	let journaled = false
+	const journalLifecycle = async () => {
 		await persistPosition(lifecyclePosition)
-		const submission = await submitContractTransaction(client, wallet, config, signed, { estimatedNetProfitEth: undefined, kind: lifecycleCall.kind, reportId: activePosition.reportId }, isPaused, track)
+		journaled = true
+	}
+	// The stop signal is only raised before the send, so a journaled attempt it interrupts was never broadcast and must not await recovery.
+	const restoreUnsentPosition = async (error: unknown): Promise<never> => {
+		if (journaled && isExecutionPausedError(error)) await persistPosition(activePosition)
+		throw error
+	}
+	if (config.submission.mode === 'public') {
+		const submission = await submitContractTransaction(client, wallet, config, signed, { estimatedNetProfitEth: undefined, kind: lifecycleCall.kind, reportId: activePosition.reportId }, isStopRequested, track, { beforeSubmit: () => {}, persistPending: journalLifecycle }).catch(restoreUnsentPosition)
 		const { receipt } = await waitForTrackedTransaction(
 			client,
 			wallet,
@@ -293,7 +303,7 @@ export async function processPositionLifecycle(
 					...lifecyclePosition,
 					lifecycleTransactionHashes: [replacement.transaction.hash],
 				}),
-			isPaused,
+			isStopRequested,
 		)
 		const observedPosition = {
 			...lifecyclePosition,
@@ -319,7 +329,7 @@ export async function processPositionLifecycle(
 		transactions: [signed.serializedTransaction],
 	})
 	await guardedTransactionSubmission(
-		isPaused,
+		isStopRequested,
 		async () => {
 			if ((await currentBlockNumberWithQuorum(readClients, config, 'lifecycle submission head')) !== blockNumber) throw new Error('Position lifecycle bundle quote expired before submission')
 			const canonicalHash = await canonicalBlockHashWithQuorum(readClients, [config.connectivity.readRpcUrl, ...config.quorumRpcUrls], 'lifecycle submission', blockNumber, config.rpcQuorum)
@@ -327,7 +337,7 @@ export async function processPositionLifecycle(
 		},
 		() =>
 			journaledSubmission(
-				() => persistPosition(lifecyclePosition),
+				journalLifecycle,
 				() =>
 					submitConfiguredSignedBundle(config.submission, {
 						address: account.address,
@@ -336,11 +346,11 @@ export async function processPositionLifecycle(
 						targetBlockNumber,
 						transactions: [signed.serializedTransaction],
 					}),
-				() => guardedExecutionStep(isPaused, async () => {}),
+				() => guardedExecutionStep(isStopRequested, async () => {}),
 			),
-	)
-	await waitForTargetBlock(client, isPaused, config.pollMilliseconds, targetBlockNumber)
-	await guardedExecutionStep(isPaused, async () => {})
+	).catch(restoreUnsentPosition)
+	await waitForTargetBlock(client, isStopRequested, config.pollMilliseconds, targetBlockNumber)
+	await guardedExecutionStep(isStopRequested, async () => {})
 	try {
 		await finalizeSubmittedLifecycleAttempt(lifecyclePosition, pending => recoverPendingLifecycleWithQuorum(readClients, config, pending, targetBlockNumber), persistPosition)
 	} catch (error) {

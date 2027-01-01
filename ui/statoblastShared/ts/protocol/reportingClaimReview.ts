@@ -34,14 +34,12 @@ export async function readWinningClaimReview(client: Pick<WriteClient, 'account'
 		if (winner === 'none') throw new Error(copy.questionFinalizationRequired)
 		if (winner !== outcome) throw new Error(copy.claimWinningOutcomeRequired)
 
-		const [wallet, winningSide, bindingCapitalAttoRep, continuation, nonDecision, ...entries] = await readRequiredMulticall(
+		const [wallet, winningSide, bindingCapitalAttoRep, ...entries] = await readRequiredMulticall(
 			client,
 			[
 				{ address: repToken, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [owner] },
 				{ address: gameAddress, abi: game.abi, functionName: 'getOutcomeState', args: [getReportingOutcomeValue(outcome)] },
 				{ address: gameAddress, abi: game.abi, functionName: 'getBindingCapitalAttoRep' },
-				{ address: gameAddress, abi: game.abi, functionName: 'forkContinuation' },
-				{ address: gameAddress, abi: game.abi, functionName: 'hasReachedNonDecision' },
 				...indexes.map(index => reportingDepositRead(gameAddress, outcome, index, 1n)),
 			],
 			blockNumber,
@@ -63,7 +61,6 @@ export async function readWinningClaimReview(client: Pick<WriteClient, 'account'
 				depositAmountAttoRep: deposit.amountAttoRep,
 				cumulativeAmountAttoRep: deposit.cumulativeAmountAttoRep,
 				winningOutcomeBalanceAttoRep: winningSide.balanceAttoRep,
-				ordinarySettlement: !continuation && !nonDecision,
 			})
 		}
 		return { wallet, payout }

@@ -9,7 +9,7 @@ import { boundCloneInitCode } from '../../testSupport/boundClones'
 import { getQuestionLedgerImplementationAddress, questionLedgerCloneBindings } from '../../testSupport/evm/questionLedgerAddressDerivation'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
-import { BRANCH_GAS, createE2E, NO, WEEK, YES } from '../auditE2EHarness'
+import { BRANCH_GAS, createE2E, NO, WEEK, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf, settlementOf } from '../../testSupport/securityPoolModules'
 
@@ -34,7 +34,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const e2e = createE2E(fixture)
 
-	test('a live repair auction reserves its exposure and a lazy child universe prepares its unprepared branch', async () => {
+	test('a live repair auction sells all absent REP and a lazy child universe prepares its unprepared branch', async () => {
 		const { base } = fixture
 		const owner = fixture.owner()
 		const U0 = base.genesisUniverse
@@ -44,28 +44,27 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const fork0 = await e2e.forkOn(owner, U0, base.questionId)
 		const coordinator = await e2e.coordinator()
-		// Nobody chooses a branch, so all frozen backing becomes repair-auction inventory for the Yes child.
+		// Nobody chooses a branch, so all collateral stays locked and all absent REP becomes
+		// the Yes child's repair-auction inventory.
 		const yes = await e2e.startBranch(U0, YES)
-		const yesBranch = await owner.readContract({ ...coordinator, functionName: 'branches', args: [yes] })
+		const yesBranch = await owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [yes] })
 		const repairAuction = { abi: repairAuctionArtifact.abi, address: yesBranch.repairAuction }
 		expect(repairAuction.address).not.toBe(zeroAddress)
 		const targetLots = await owner.readContract({ ...repairAuction, functionName: 'targetLots' })
-		const lot = await owner.readContract({ ...repairAuction, functionName: 'lotAttoEth' })
+		const lot = await owner.readContract({ ...repairAuction, functionName: 'lotRawCollateral' })
 		const inventory = await owner.readContract({ ...repairAuction, functionName: 'inventoryAttoRep' })
 		expect(inventory).toBe(K)
-		expect(targetLots * lot).toBeGreaterThan(0n)
-		const [exposureCommitment, exposureRep] = await owner.readContract({ ...coordinator, functionName: 'repairAuctionExposure', args: [yes] })
-		expect(exposureCommitment).toBe(yesBranch[3] + targetLots * lot)
-		expect(exposureRep).toBe(inventory)
+		expect(await e2e.rep(yes, coordinator.address)).toBe(inventory)
+		expect(targetLots * lot).toBe(10n * unit)
 		// The No branch was never prepared by the coordinator. After the activation window,
 		// creating the child universe and materializing the question there prepares, starts and activates it.
 		const no = getChildUniverseId(U0, NO)
-		expect((await owner.readContract({ ...coordinator, functionName: 'branches', args: [no] })).prepared).toBe(false)
+		expect((await owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [no] })).stage).toBe(0n)
 		expect(await owner.readContract({ ...e2e.zoltar(), functionName: 'getRepToken', args: [no] })).toBe(zeroAddress)
 		await base.mockWindow.setTime(fork0 + 9n * WEEK)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.zoltar(), functionName: 'ensureChild', args: [U0, BigInt(NO)] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.forker(), functionName: 'materialize', args: [source, no, false], gas: BRANCH_GAS }))
-		expect((await owner.readContract({ ...coordinator, functionName: 'branches', args: [no] })).slice(5, 7)).toEqual([true, true])
+		expect((await owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [no] })).stage).toBe(3n)
 		expect(await owner.readContract({ ...coordinator, functionName: 'isReady', args: [no] })).toBe(true)
 		const child = await e2e.poolOf(base.questionId, no)
 		expect(await owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'systemState' })).toBe(OPERATIONAL)
@@ -88,7 +87,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		// A plain native fork on the question fixes Yes in the child without any reporter escrow.
 		const fork0 = await e2e.forkOn(owner, U0, q)
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		// Nobody materializes the question in A before A forks on an unrelated question.
 		await e2e.migrateWalletRep(r6, U0, 700n * K, [YES])
 		await base.mockWindow.setTime(fork0 + 10n * WEEK)
@@ -101,14 +100,11 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		const [claim, frozenStateId] = await e2e.collateralStateQuestion(A, q)
 		expect(claim.outcomeSupplyAttoShares).toBeGreaterThan(0n)
 		expect(frozenStateId).not.toBe(0n)
-		await writeContractAndWait(r6, () => r6.writeContract({ ...e2e.forker(), functionName: 'prepare', args: [source, A], gas: BRANCH_GAS }))
+		// Its claim is already final there, so the ledger activates even though the caller does not require it.
+		await writeContractAndWait(r6, () => r6.writeContract({ ...e2e.forker(), functionName: 'materialize', args: [source, A, false], gas: BRANCH_GAS }))
 		const child = await e2e.poolOf(q, A)
-		const resolved = () => owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'isEscalationResolved' })
 		expect(await owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'hasInheritedForkOutcome' })).toBe(true)
-		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [child] })).toBe(NONE)
-		expect(await resolved()).toBe(false)
-		await writeContractAndWait(r6, () => r6.writeContract({ ...e2e.forker(), functionName: 'materialize', args: [source, A, true], gas: BRANCH_GAS }))
-		expect(await resolved()).toBe(true)
+		expect(await owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'isEscalationResolved' })).toBe(true)
 		expect(await owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'systemState' })).toBe(OPERATIONAL)
 		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [child] })).toBe(BigInt(YES))
 		expect(await owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'escalationGame' })).toBe(zeroAddress)
@@ -123,19 +119,17 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 			securityPool: zeroAddress,
 			parent: zeroAddress,
 			shareToken: zeroAddress,
-			priceFeed: zeroAddress,
 			repToken: getRepTokenAddress(base.genesisUniverse),
 			universeId: base.genesisUniverse,
 			questionId: base.questionId,
-			statoblastSecurityMultiplierBps: base.statoblastSecurityMultiplierBps,
 		})
 		const ledger = { abi: poolArtifact.abi, address: await deployContract(owner, boundCloneInitCode(implementation, bindings)) }
 		await expect(owner.simulateContract({ ...ledger, functionName: 'initialize' })).rejects.toThrow('Only security pool factory')
 		expect(await owner.readContract({ ...ledger, functionName: 'systemState' })).toBe(OPERATIONAL)
 		expect(await owner.readContract({ ...ledger, functionName: 'securityPool' })).toBe(zeroAddress)
 		// Capacity and collateralized entry points call the security pool, which has no code here.
-		await expect(owner.readContract({ ...ledger, functionName: 'additionalMintCapacityAttoEth' })).rejects.toThrow()
-		await expect(owner.simulateContract({ ...ledger, functionName: 'applyCompleteSetMint', args: [unit, unit, { outcomeSupplyAttoShares: unit, questionCash: unit, poolTime: 0n }] })).rejects.toThrow()
+		await expect(owner.readContract({ ...ledger, functionName: 'additionalMintCapacityRawCollateral' })).rejects.toThrow(/^execution reverted$/)
+		await expect(owner.simulateContract({ ...ledger, functionName: 'applyCompleteSetMint', args: [unit, unit, { outcomeSupplyAttoShares: unit, questionCash: unit, poolTime: 0n }] })).rejects.toThrow('Not initialized')
 	})
 
 	test('a foreign question ledger clone bound to a real pool, share token and REP never operates', async () => {
@@ -150,11 +144,9 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 			securityPool: fixture.securityPool,
 			parent: zeroAddress,
 			shareToken: canonical.shareToken,
-			priceFeed: canonical.priceFeed,
 			repToken: getRepTokenAddress(U0),
 			universeId: U0,
 			questionId: base.questionId,
-			statoblastSecurityMultiplierBps: base.statoblastSecurityMultiplierBps,
 		})
 		const clone = await deployContract(owner, boundCloneInitCode(implementation, bindings))
 		const ledger = { abi: poolArtifact.abi, address: clone }
@@ -170,7 +162,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		await expect(owner.simulateContract({ abi: pairFactoryArtifact.abi, address: pairFactory, functionName: 'createPair', args: [clone] })).rejects.toThrow('Noncanonical question ledger')
 		await e2e.forkOn(owner, U0, await e2e.unrelatedQuestion('Foreign ledger clone fork'))
 		// The forker finds no security pool registered for the clone; the clone also refuses the forker itself.
-		await expect(owner.simulateContract({ ...e2e.forker(), functionName: 'initiateQuestionLedgerFork', args: [clone] })).rejects.toThrow()
+		await expect(owner.simulateContract({ ...e2e.forker(), functionName: 'initiateQuestionLedgerFork', args: [clone] })).rejects.toThrow(/^execution reverted$/)
 		await expect(owner.simulateContract({ ...ledger, account: getInfraContractAddresses().questionForker, functionName: 'activateForkMode' })).rejects.toThrow('Not initialized')
 		expect(await owner.readContract({ ...ledger, functionName: 'systemState' })).toBe(OPERATIONAL)
 	})
@@ -194,12 +186,12 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		await fixture.mint(10n * unit)
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		await e2e.forkOn(owner, U0, q)
-		// The branch fixes Yes when prepared. Without reporter escrow its reporter copy has no deadline, and its collateral ledger only exists once it activates.
+		// The branch fixes Yes when prepared. Without reporter escrow its reporter copy has no deadline, and its claim ledger only exists once it activates.
 		const yes = await e2e.startBranch(U0, YES)
 		const [isFixed, fixedOutcome] = await owner.readContract({ ...(await forkCoordinatorOf(owner, e2e.securityPool().address)), functionName: 'inheritedFixedOutcome', args: [yes, q] })
 		expect(isFixed).toBe(true)
 		expect(fixedOutcome).toBe(BigInt(YES))
-		expect((await e2e.ledgerQuestion(yes, q))[0].finalAfter).toBe(0n)
+		expect((await e2e.ledgerQuestion(yes, q)).state.finalAfter).toBe(0n)
 		expect(await e2e.collateralStateId(yes)).toBe(0n)
 		// Canonical ledgers cannot exist before activation, but getQuestionOutcome accepts any pool.
 		// One contract answers as an operational pool without a game and as its own factory.
@@ -215,7 +207,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		await base.mockWindow.request({ method: 'anvil_setCode', params: [spoof, code] })
 		// Without either inherited deadline the cutoff is the branch anchor, and an unready branch
 		// clock stays at its anchor, so the fixed outcome is not yet final.
-		const anchor = await owner.readContract({ ...(await forkCoordinatorOf(owner, e2e.securityPool().address)), functionName: 'securityPoolTimeForNative', args: [yes, 0] })
+		const anchor = await owner.readContract({ ...(await forkCoordinatorOf(owner, e2e.securityPool().address)), functionName: 'forkSecurityPoolTime', args: [U0] })
 		expect(await owner.readContract({ ...(await forkCoordinatorOf(owner, e2e.securityPool().address)), functionName: 'securityPoolTime', args: [yes] })).toBe(anchor)
 		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [spoof] })).toBe(NONE)
 		await base.mockWindow.setTime((await base.mockWindow.getTime()) + 4n * DAY)

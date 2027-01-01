@@ -47,8 +47,8 @@ export async function readContractCollateral(address: Address, kind: string, rea
 		return getAddress(value)
 	}
 	const poolKinds = ['questionLedger', 'ammPair']
-	const securityPoolKinds = ['securityPoolReporterLedger', 'securityPoolCollateralLedger', 'securityPoolSettlement', 'securityPoolCapitalLedger', 'securityPoolForkCoordinator']
-	const tokenKinds = ['securityPool', 'sharedPoolPriceFeed', 'securityPoolSettlement', 'securityPoolRepairAuction']
+	const securityPoolKinds = ['securityPoolReporterLedger', 'securityPoolClaimLedger', 'securityPoolCollateralCustody', 'securityPoolUnderwriterLedger', 'securityPoolForkCoordinator']
+	const tokenKinds = ['securityPool', 'sharedPoolPriceFeed', 'securityPoolCollateralCustody', 'securityPoolRepairAuction']
 	if (![...poolKinds, ...securityPoolKinds, ...tokenKinds].includes(kind)) return undefined
 	try {
 		let source = address
@@ -57,7 +57,7 @@ export async function readContractCollateral(address: Address, kind: string, rea
 			const factory = await readAddress(source, 'securityPoolFactory')
 			source = await readAddress(factory, 'securityPoolOf', [source])
 		} else if (securityPoolKinds.includes(kind)) {
-			source = await readAddress(source, kind === 'securityPoolCollateralLedger' ? 'settlementAuthority' : 'securityPool')
+			source = await readAddress(source, kind === 'securityPoolClaimLedger' ? 'settlementAuthority' : 'securityPool')
 		}
 		return { unit: await readCollateralMetadata(await readAddress(source, 'collateralToken'), read) }
 	} catch (error) {

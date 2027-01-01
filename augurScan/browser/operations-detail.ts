@@ -221,7 +221,7 @@ export const renderOperationsDetail = (deps: OperationsDetailDeps, response: Ope
 		addPanel(
 			'evidence',
 			operationsPanel('Escalation payouts', rows, claims['status'] === 'available' ? 'No unconsumed deposits at this tagged block.' : `Payout evidence unavailable: ${String(claims['reason'] ?? 'Awaiting claim sampling')}`, {
-				label: `Tagged REP payouts to the depositor’s wallet. Refresh after settlement.${claims['truncated'] === true ? ' First 250 positions shown.' : ''}`,
+				label: `Tagged REP payouts to the depositor’s wallet. Refresh after settlement.${claims['truncated'] === true ? ' Some positions are not shown.' : ''}`,
 			}),
 		)
 	}
@@ -426,7 +426,9 @@ export const renderOperationsDetail = (deps: OperationsDetailDeps, response: Ope
 	if (demand.length > 0) {
 		// Levels arrive in fill order: the lowest REP-per-lot minimum fills first.
 		const demandLots = (lots: unknown, amount: unknown): string => (typeof amount === 'string' ? `${operationCounted(lots, 'lot')} (${exactUnit(amount, auctionUnit.decimals, auctionUnit.symbol)})` : operationCounted(lots, 'lot'))
-		const demandRows = demand.map(point => operationRow(`Minimum ${exactUnit(String(point['minimumAttoRepPerLot'] ?? '0'), 18, 'REP')} per lot`, `${demandLots(point['lots'], point['amountAttoEth'])} · cumulative ${demandLots(point['cumulativeLots'], point['cumulativeDemandAttoEth'])}`, undefined, undefined))
+		const demandRows = demand.map(point =>
+			operationRow(`Minimum ${exactUnit(String(point['minimumAttoRepPerLot'] ?? '0'), 18, 'REP')} per lot`, `${demandLots(point['lots'], point['amountRawCollateral'])} · cumulative ${demandLots(point['cumulativeLots'], point['cumulativeDemandRawCollateral'])}`, undefined, undefined),
+		)
 		addPanel('history', operationsPanel('Demand curve data', demandRows, 'No bids match this view.'))
 	}
 	const branches = operationRecords(data['branches'])
@@ -499,7 +501,7 @@ export const renderOperationsDetail = (deps: OperationsDetailDeps, response: Ope
 	const evidenceHasMore = evidencePage['hasMore'] === true && typeof evidencePage['nextCursor'] === 'string'
 	if (operationsDetailEvidencePanelVisible(route.kind, evidenceItems.length, evidenceHasMore, renderContext.focusLoadMore)) {
 		const evidenceTitles: Partial<Record<OperationsDetailRoute['kind'], string>> = { report: 'Report rounds', capital: 'Capital and liquidation events' }
-		// A take-over or cure names positions of one universe ledger; the chain does not tie it to a question pool.
+		// A take-over or removal of unbacked commitment names positions of one universe ledger; the chain does not tie it to a question pool.
 		const evidencePanel = operationsPanel(
 			evidenceTitles[route.kind] ?? 'Lifecycle timeline',
 			detailEvidenceRowsFor(route.kind, evidenceItems, route.kind === 'trading' ? collateralUnit(isPlainRecord(data['summary']) ? data['summary'] : {}) : auctionCollateral),

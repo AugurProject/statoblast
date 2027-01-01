@@ -11,9 +11,9 @@ function snapshot() {
 	const observation = securityPoolObservation()
 	const position = observation.positions[0]
 	if (position === undefined) throw new Error('Fixture position missing')
-	position.stalledRetirement = true
-	position.retirementStatus = 'Capacity reserved for earlier requests'
-	observation.positions.push({ ...position, id: 9n, auctionTarget: { auction: observation.selection.address, bidId: 9n, bidder: position.owner }, retirementStatus: 'No pending reduction', stalledRetirement: false })
+	position.stalledReduction = true
+	position.reductionStatus = 'Capacity reserved for earlier requests'
+	observation.positions.push({ ...position, id: 9n, auctionTarget: { auction: observation.selection.address, bidId: 9n, bidder: position.owner }, reductionStatus: 'No pending reduction', stalledReduction: false })
 	observation.knownAuctionBidCount = 512n
 	observation.nextScope.auctionAfterBidId = 33n
 	state.securityPools = [observation]
@@ -26,7 +26,7 @@ test('security pool dashboard response validates nested observations and owner e
 	expect(() => decodeSnapshot({ ...value, securityPools: [{ ...value.securityPools[0], positions: [{ id: '1', distressed: 'yes' }] }] })).toThrow('invalid state snapshot')
 })
 
-test('security pool panel shows explicit automation and retirement blockers, empty and stale states', async () => {
+test('security pool panel shows explicit automation and reduction blockers, empty and stale states', async () => {
 	const window = new Window()
 	const previous = Reflect.get(globalThis, 'document')
 	try {
@@ -49,7 +49,7 @@ test('security pool panel shows explicit automation and retirement blockers, emp
 		renderSecurityPools(twoSecurityPools)
 		expect(disclosure.open).toBe(true)
 		expect(window.document.body.textContent).not.toContain('Execution reserve')
-		expect(window.document.body.textContent).toContain('Retirement stalled: Capacity reserved for earlier requests')
+		expect(window.document.body.textContent).toContain('Reduction stalled: Capacity reserved for earlier requests')
 		expect(window.document.body.textContent).toContain('Automation disabled')
 		expect(window.document.body.textContent).toContain('Independent REP price')
 		expect(window.document.body.textContent).toContain('Auction bid 9 · bidder position after claim')

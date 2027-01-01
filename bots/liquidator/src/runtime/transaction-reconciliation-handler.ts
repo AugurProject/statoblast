@@ -60,10 +60,10 @@ export function reconcileTransaction(runtime: Pick<LiquidatorRuntime, 'settings'
 		const replacement = await verifyFinalizedReplacement(intent, request.replacementHash, PRIVATE_INTENT_FINALITY_BLOCKS, {
 			canonicalBlockHash: async blockNumber => await canonicalBlockHash(runtime.settings, blockNumber, runtime.readPool),
 			currentHeads: async () => {
-				const settled = await Promise.allSettled(endpoints.map(async endpoint => await createPublicClient({ chain: runtime.chain, transport: runtime.readPool.transportFor(endpoint) }).getBlockNumber()))
-				const heads = availableSettledValues(settled)
+				const settled = await Promise.allSettled(endpoints.map(async endpoint => ({ endpoint, head: await createPublicClient({ chain: runtime.chain, transport: runtime.readPool.transportFor(endpoint) }).getBlockNumber() })))
+				const heads = availableSettledValues(settled, { requirement: runtime.settings.connectivity.rpcQuorum, endpointOf: observation => observation.endpoint })
 				if (heads.length < runtime.settings.connectivity.rpcQuorum) throw new ConnectivityDegradedError('Replacement reconciliation does not satisfy the configured RPC quorum requirement')
-				return heads
+				return heads.map(observation => observation.head)
 			},
 			replacement: async () => replacementEvidence,
 		})

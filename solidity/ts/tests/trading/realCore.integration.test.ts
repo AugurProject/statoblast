@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { loadLiveMarket } from '../../../../ui/trading/ts/protocol/live.js'
 import { encodeReceiveBasedRedeemRequest } from '../../../../ui/trading/ts/protocol/authorization.js'
 import { encodeReceiveRequest } from '@zoltar/trading-shared/trading/receiveRequest'
@@ -26,11 +27,11 @@ const NO_DEADLINE = 2n ** 64n
 type TradingContracts = Awaited<ReturnType<typeof compileArtifactsForTests>>
 // Enough shares to exceed the 1,000-unit LP lock. Fee-bearing purchases are covered separately.
 const unit = 1_000_000n
-const attoEthToAttoSharesAbi = [{ type: 'function', name: 'attoEthToAttoShares', stateMutability: 'view', inputs: [{ name: 'amountAttoEth', type: 'uint256' }], outputs: [{ type: 'uint256' }] }] as const satisfies Abi
-const attoSharesToAttoEthAbi = [{ type: 'function', name: 'attoSharesToAttoEth', stateMutability: 'view', inputs: [{ name: 'amountAttoShares', type: 'uint256' }], outputs: [{ type: 'uint256' }] }] as const satisfies Abi
+const rawCollateralToAttoSharesAbi = [{ type: 'function', name: 'rawCollateralToAttoShares', stateMutability: 'view', inputs: [{ name: 'amountAttoEth', type: 'uint256' }], outputs: [{ type: 'uint256' }] }] as const satisfies Abi
+const attoSharesToRawCollateralAbi = [{ type: 'function', name: 'attoSharesToRawCollateral', stateMutability: 'view', inputs: [{ name: 'amountAttoShares', type: 'uint256' }], outputs: [{ type: 'uint256' }] }] as const satisfies Abi
 
 describe('trading against authoritative Zoltar contracts', () => {
-	const securityPool = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeAttoEth: 0n })
+	const securityPool = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: 0n })
 	const fixture = securityPool.base
 	const native = () => securityPool.poolFor(fixture.questionId)
 	let account: Address
@@ -44,13 +45,13 @@ describe('trading against authoritative Zoltar contracts', () => {
 	const deploy = async (artifact: Readonly<{ abi: Abi; evm: Readonly<{ bytecode: Readonly<{ object: string }> }> }>, args: readonly unknown[] = []) => await deployContract(fixture.client, encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}`, args }))
 
 	async function shareBalance(owner: Address, outcome: 0n | 1n | 2n) {
-		return await fixture.client.readContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: native().shareToken, functionName: 'balanceOf', args: [owner, outcome] })
+		return await fixture.client.readContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: native().shareToken, functionName: 'balanceOf', args: [owner, getShareId(fixture.genesisUniverse, outcome)] })
 	}
 
 	async function loadPoolAccounting() {
 		const address = native().questionLedger
 		const accounting = await loadCentralSecurityPoolQuestion(fixture.client, address, await fixture.client.getBlockNumber())
-		return { shareTokenSupplyAttoShares: accounting.shareTokenSupplyAttoShares, mintingCapacityCeilingAttoEth: accounting.mintingCapacityAttoEth, accounting }
+		return { shareTokenSupplyAttoShares: accounting.shareTokenSupplyAttoShares, mintingCapacityCeilingRawCollateral: accounting.mintingCapacityRawCollateral, accounting }
 	}
 
 	beforeAll(async () => {
@@ -86,14 +87,14 @@ describe('trading against authoritative Zoltar contracts', () => {
 		await writeContractAndWait(fixture.client, () => fixture.client.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [native().questionLedger, unit, 7_000n, maxUint256, maxUint256, 0n, 0n, 1n, account, deadline, unit], value: unit }))
 		const poolSettings = await loadPoolAccounting()
 		expect(poolSettings.shareTokenSupplyAttoShares).toBeGreaterThan(0n)
-		expect(poolSettings.accounting.settlementCollateralAttoEth).toBe(unit)
-		expect(poolSettings.accounting.totalUnderwritingLimitAttoEth).toBeGreaterThan(0n)
-		expect(poolSettings.accounting.healthyUnderwritingLimitAttoEth).toBeGreaterThan(0n)
-		expect(poolSettings.mintingCapacityCeilingAttoEth).toBeGreaterThan(0n)
-		expect(poolSettings.mintingCapacityCeilingAttoEth - poolSettings.accounting.settlementCollateralAttoEth).toBeGreaterThan(0n)
+		expect(poolSettings.accounting.settlementRawCollateral).toBe(unit)
+		expect(poolSettings.accounting.totalUnderwritingLimitRawCollateral).toBeGreaterThan(0n)
+		expect(poolSettings.accounting.healthyUnderwritingLimitRawCollateral).toBeGreaterThan(0n)
+		expect(poolSettings.mintingCapacityCeilingRawCollateral).toBeGreaterThan(0n)
+		expect(poolSettings.mintingCapacityCeilingRawCollateral - poolSettings.accounting.settlementRawCollateral).toBeGreaterThan(0n)
 		expect(await shareBalance(pair, 0n)).toBe(0n)
 		const invalidBefore = await shareBalance(account, 0n)
-		const expectedMint = await fixture.client.readContract({ abi: attoEthToAttoSharesAbi, address: native().questionLedger, functionName: 'attoEthToAttoShares', args: [unit] })
+		const expectedMint = await fixture.client.readContract({ abi: rawCollateralToAttoSharesAbi, address: native().questionLedger, functionName: 'rawCollateralToAttoShares', args: [unit] })
 		await writeContractAndWait(fixture.client, () => fixture.client.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'enterPosition', args: [pair, unit, 1, 1n, account, deadline, unit], value: unit }))
 		expect((await shareBalance(account, 0n)) - invalidBefore).toBe(expectedMint)
 		expect(await shareBalance(pair, 0n)).toBe(0n)
@@ -161,7 +162,7 @@ describe('trading against authoritative Zoltar contracts', () => {
 		expect(await fixture.client.readContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'isApprovedForAll', args: [account, router] })).toBe(false)
 
 		const universeId = fixture.genesisUniverse
-		const ids = [universeId << 8n, (universeId << 8n) | 1n, (universeId << 8n) | 2n] as const
+		const ids = [getShareId(universeId, 0), getShareId(universeId, 1), getShareId(universeId, 2)] as const
 		// A round trip pays two AMM fees, so exiting the full entry amount would
 		// require more long shares than the account received. Exit half and send
 		// the full balance as the bound to also exercise the refund path.
@@ -172,15 +173,33 @@ describe('trading against authoritative Zoltar contracts', () => {
 		expect(await fixture.client.readContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'canonicalQuestionLedgerByUniverse', args: [universeId] })).toBe(native().questionLedger)
 		expect(await shareBalance(account, 0n)).toBeGreaterThanOrEqual(exitAmount)
 		expect(await shareBalance(account, 1n)).toBeGreaterThanOrEqual(entry.result.totalLongShares)
-		const exactExitEth = await fixture.client.readContract({ abi: attoSharesToAttoEthAbi, address: native().questionLedger, functionName: 'attoSharesToAttoEth', args: [exitAmount] })
+		const exactExitEth = await fixture.client.readContract({ abi: attoSharesToRawCollateralAbi, address: native().questionLedger, functionName: 'attoSharesToRawCollateral', args: [exitAmount] })
 		const acceptedMinimumEth = exactExitEth
 		expect(acceptedMinimumEth).toBeGreaterThan(0n)
 		const longCost = await fixture.client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'quoteExactOutput', args: [true, exitAmount] })
 		const refundRecipient = addressString(TEST_ADDRESSES[2])
 		const refundBefore = await shareBalance(refundRecipient, 1n)
 		const exitData = (minimumEth: bigint) => encodeReceiveRequest([3, 0, native().questionLedger, pair, 1, exitAmount, entry.result.totalLongShares, minimumEth, account, refundRecipient, deadline])
-		const balancesBeforeSlippage = await Promise.all([shareBalance(account, 0n), shareBalance(account, 1n), shareBalance(account, 2n)])
-		await expect(fixture.client.writeContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'safeBatchTransferFrom', args: [account, router, [ids[0], ids[1]], [exitAmount, entry.result.totalLongShares], exitData(exactExitEth + 1n)] })).rejects.toThrow()
+		const balancesBeforeSlippage = await balances()
+		const operator = refundRecipient
+		await writeContractAndWait(fixture.client, () => fixture.client.writeContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'setApprovalForAll', args: [operator, true] }))
+		const wrapped = 'ERC1155: receiver rejected tokens during batch-transfer acceptance check'
+		const exitIds = [ids[0], ids[1]]
+		const request = exitData(acceptedMinimumEth)
+		for (const [sender, amount] of [
+			[operator, entry.result.totalLongShares],
+			[account, entry.result.totalLongShares - 1n],
+		] as const) {
+			await expect(fixture.client.simulateContract({ abi: shareTokenAbi, address: shareTokenAddress, account: sender, functionName: 'safeBatchTransferFrom', args: [account, router, exitIds, [exitAmount, amount], request] })).rejects.toThrow(wrapped)
+			expect(await balances()).toEqual(balancesBeforeSlippage)
+			expect(await shareBalance(router, 0n)).toBe(0n)
+			expect(await shareBalance(router, 1n)).toBe(0n)
+		}
+		await expect(fixture.client.simulateContract({ abi: routerArtifact.abi, address: router, account: shareTokenAddress, functionName: 'onERC1155BatchReceived', args: [operator, account, exitIds, [exitAmount, entry.result.totalLongShares], request] })).rejects.toThrow('Transfer must be owner initiated')
+		await writeContractAndWait(fixture.client, () => fixture.client.writeContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'setApprovalForAll', args: [operator, false] }))
+		await expect(fixture.client.writeContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'safeBatchTransferFrom', args: [account, router, [ids[0], ids[1]], [exitAmount, entry.result.totalLongShares], exitData(exactExitEth + 1n)] })).rejects.toThrow(
+			'ERC1155: receiver rejected tokens during batch-transfer acceptance check',
+		)
 		expect(await Promise.all([shareBalance(account, 0n), shareBalance(account, 1n), shareBalance(account, 2n)])).toEqual(balancesBeforeSlippage)
 		await writeContractAndWait(fixture.client, () => fixture.client.writeContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'safeBatchTransferFrom', args: [account, router, [ids[0], ids[1]], [exitAmount, entry.result.totalLongShares], exitData(acceptedMinimumEth)] }))
 		expect((await shareBalance(refundRecipient, 1n)) - refundBefore).toBe(entry.result.totalLongShares - exitAmount - longCost)
@@ -188,8 +207,8 @@ describe('trading against authoritative Zoltar contracts', () => {
 		for (const outcome of [0n, 1n, 2n] as const) expect(await shareBalance(router, outcome)).toBe(0n)
 
 		await securityPool.mint(unit, fixture.questionId, { sender: fixture.client })
-		const redeemAmount = await fixture.client.readContract({ abi: attoEthToAttoSharesAbi, address: native().questionLedger, functionName: 'attoEthToAttoShares', args: [unit] })
-		const redeemEth = await fixture.client.readContract({ abi: attoSharesToAttoEthAbi, address: native().questionLedger, functionName: 'attoSharesToAttoEth', args: [redeemAmount] })
+		const redeemAmount = await fixture.client.readContract({ abi: rawCollateralToAttoSharesAbi, address: native().questionLedger, functionName: 'rawCollateralToAttoShares', args: [unit] })
+		const redeemEth = await fixture.client.readContract({ abi: attoSharesToRawCollateralAbi, address: native().questionLedger, functionName: 'attoSharesToRawCollateral', args: [redeemAmount] })
 		const recipient = addressString(TEST_ADDRESSES[1])
 		const recipientEthBefore = await fixture.client.getBalance({ address: recipient })
 		const supplies = () => Promise.all(ids.map(id => shareTokenSupply(fixture.client, shareTokenAddress, id)))

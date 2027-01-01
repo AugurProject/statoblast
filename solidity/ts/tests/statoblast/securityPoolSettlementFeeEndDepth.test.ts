@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as artifact } from '../../types/contractArtifact'
-import { deployCollateralLedger } from '../../testSupport/boundClones'
+import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as artifact } from '../../types/contractArtifact'
+import { deployClaimLedger } from '../../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
-import { createCollateralStateWithFees } from './collateralLedgerFees'
+import { createCollateralStateWithFees } from './claimLedgerFees'
 
 // Daily bucket numbers fit in 17 bits before the absolute fee-end ceiling.
 const GRANULARITY = 86_400n
@@ -29,12 +29,12 @@ describe('Statoblast: fee-stream end keys have a bounded depth', () => {
 	const target = () => ({ abi: artifact.abi, address, gas: CAP })
 	const mint = (questionId: bigint, cash: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'mint', args: [1n, questionId, cash, 0] }))
 	const redeem = (questionId: bigint, shares: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'redeem', args: [1n, questionId, shares, 0] }))
-	const stream = (questionId: bigint, rateAttoEthPerSecond: bigint, end: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, questionId, rateAttoEthPerSecond * UNIT_SCALE, Number(end), 0] }))
+	const stream = (questionId: bigint, rateRawCollateralPerSecond: bigint, end: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, questionId, rateRawCollateralPerSecond * UNIT_SCALE, Number(end), 0] }))
 	const deployLedgerWithFees = async (granularity: bigint) => {
-		address = await deployCollateralLedger(client, client.account.address, 1n, Number(granularity))
+		address = await deployClaimLedger(client, client.account.address, 1n, Number(granularity))
 		await createCollateralStateWithFees(client, address, 0)
 	}
-	const question = async (questionId: bigint) => (await client.readContract({ abi: artifact.abi, address, functionName: 'question', args: [1n, questionId] }))[0]
+	const question = async (questionId: bigint) => (await client.readContract({ abi: artifact.abi, address, functionName: 'question', args: [1n, questionId] })).state
 	const feeEnd = async (questionId: bigint) => BigInt((await question(questionId)).feeEnd)
 
 	// Gas of the fee-map work in a complete-set redemption: the redemption's own rate change and a
@@ -86,7 +86,7 @@ describe('Statoblast: fee-stream end keys have a bounded depth', () => {
 		await stream(2n, 3n, 2n * GRANULARITY - 1n)
 		await getAnvilWindowEthereum().advanceTime(2n * GRANULARITY)
 		const checkpoint = (timestamp: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [1n, Number(timestamp)] }))
-		const accrued = async () => (await client.readContract({ ...target(), functionName: 'totals', args: [1n] }))[2]
+		const accrued = async () => (await client.readContract({ ...target(), functionName: 'totals', args: [1n] })).escrowedFees
 		await checkpoint(GRANULARITY - 1n)
 		expect(await accrued()).toBe(5n * (GRANULARITY - 1n))
 		await checkpoint(GRANULARITY)

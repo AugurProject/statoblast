@@ -100,13 +100,11 @@ def «I-SWAP-LIMITS» (x y fee requested limit debit delivery : Nat) (exactOut :
 structure Window where
   now : Nat
   ends : Nat
-  resolved : Bool
   forked : Bool
-  operational : Bool
 
 /-- Observations at the lifecycle guard of a successful opening, addition or swap. -/
 def «I-TRADING-WINDOW» (w : Window) : Prop :=
-  w.now < w.ends ∧ w.resolved = false ∧ w.forked = false ∧ w.operational = true
+  w.now < w.ends ∧ w.forked = false
 
 /-- For fixed balances, allowances, deadlines, slippage, recipient behavior
 and execution conditions, changing only the market phase cannot disable removal. -/
@@ -116,9 +114,9 @@ def «I-EXIT-WINDOW» (canRemove : Window → Bool) : Prop :=
 theorem closure_independent {otherGuards : Bool} (passes : otherGuards = true) :
     «I-EXIT-WINDOW» (fun _ => otherGuards) := fun _ => passes
 
-theorem activity_would_block_exit : ¬ «I-EXIT-WINDOW» Window.operational := by
+theorem fork_check_would_block_exit : ¬ «I-EXIT-WINDOW» (fun w => !w.forked) := by
   intro h
-  exact Bool.false_ne_true (h ⟨1, 2, false, false, false⟩)
+  exact Bool.false_ne_true (h ⟨1, 2, true⟩)
 
 def «I-MIN-INPUT» (x y fee q : Nat) : Prop :=
   ∀ a, q ≤ forward x y fee a ↔ backward x y fee q ≤ a

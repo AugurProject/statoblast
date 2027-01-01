@@ -138,6 +138,10 @@
 			"bun": "./ts/protocol/helpers.ts",
 			"default": "./js/protocol/helpers.js"
 		},
+		"./protocol/outcomeLabels.js": {
+			"bun": "./ts/protocol/outcomeLabels.ts",
+			"default": "./js/protocol/outcomeLabels.js"
+		},
 		"./protocol/tokenActions.js": {
 			"bun": "./ts/protocol/tokenActions.ts",
 			"default": "./js/protocol/tokenActions.js"
@@ -181,6 +185,10 @@
 		"./features/appShell/lib/deploymentTab.js": {
 			"bun": "./ts/features/appShell/lib/deploymentTab.ts",
 			"default": "./js/features/appShell/lib/deploymentTab.js"
+		},
+		"./features/universes/components/DistributionPicker.js": {
+			"bun": "./ts/features/universes/components/DistributionPicker.tsx",
+			"default": "./js/features/universes/components/DistributionPicker.js"
 		},
 		"./features/universes/components/ForkTargetPicker.js": {
 			"bun": "./ts/features/universes/components/ForkTargetPicker.tsx",

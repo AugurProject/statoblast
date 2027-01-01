@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { demoAmmPriceHistory, demoDenseUniswapRepEthPriceHistory, demoRepEthPriceHistory, demoUniswapRepEthPriceHistory } from '../browser/demo-fixtures.ts'
+import { demoAmmPriceHistory, demoDenseUniswapRepPriceHistory, demoRepCollateralPriceHistory, demoUniswapRepPriceHistory } from '../browser/demo-fixtures.ts'
 
 test('derives every conditional demo price from its exact AMM reserves', () => {
 	for (const price of demoAmmPriceHistory(Date.parse('2026-08-12T00:00:00.000Z'))) {
@@ -12,7 +12,7 @@ test('derives every conditional demo price from its exact AMM reserves', () => {
 })
 
 test('provides distinct V2, V3, and V4 REP price observations', () => {
-	const prices = demoUniswapRepEthPriceHistory(Date.parse('2026-08-12T00:00:00.000Z'))
+	const prices = demoUniswapRepPriceHistory(Date.parse('2026-08-12T00:00:00.000Z'))
 	expect(new Set(prices.map(({ venue }) => venue))).toEqual(new Set(['v2', 'v3', 'v4']))
 	expect(prices.filter(({ venue }) => venue === 'v4').every(({ quote_symbol }) => quote_symbol === 'ETH')).toBeTrue()
 	expect(prices.filter(({ venue }) => venue !== 'v4').every(({ quote_symbol }) => quote_symbol === 'WETH' || quote_symbol === 'USDC')).toBeTrue()
@@ -21,12 +21,12 @@ test('provides distinct V2, V3, and V4 REP price observations', () => {
 })
 
 test('provides eight distinct Uniswap markets for dense visual QA', () => {
-	const prices = demoDenseUniswapRepEthPriceHistory(Date.parse('2026-08-12T00:00:00.000Z'))
+	const prices = demoDenseUniswapRepPriceHistory(Date.parse('2026-08-12T00:00:00.000Z'))
 	expect(new Set(prices.map(({ market_id }) => market_id))).toHaveLength(8)
 })
 
-test('records every demo REP/ETH price as an accepted settlement', () => {
-	const prices = demoRepEthPriceHistory(Date.parse('2026-08-12T00:00:00.000Z'))
+test('records every demo REP/collateral price as an accepted settlement', () => {
+	const prices = demoRepCollateralPriceHistory(Date.parse('2026-08-12T00:00:00.000Z'))
 	for (const price of prices) {
 		expect(price.event_name).toBe('PriceReported')
 		expect(price.report_id).not.toBeNull()

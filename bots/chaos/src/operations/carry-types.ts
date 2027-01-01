@@ -9,7 +9,7 @@ export interface ForkedCarryWithdrawalSnapshot {
 	pool: Address
 	game: Address
 	sourceGame: Address
-	/** The ancestor game that accepted the deposit; the claim names it with `depositIndex`. */
+	/** The ancestor game that accepted the deposit; `depositId` names it together with `depositIndex`. */
 	originGame: Address
 	outcome: 0 | 1 | 2
 	depositor: Address

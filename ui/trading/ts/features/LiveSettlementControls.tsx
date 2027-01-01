@@ -6,7 +6,7 @@ import type { PublicClient } from '@zoltar/core-shared/evm/ethereum'
 import { formatCurrencyInputBalance } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { tryParseNonNegativeDecimalInput } from '@zoltar/ui-core-shared/forms/decimal.js'
 import { getAmountInputErrorMessage, validateAmountInput } from '@zoltar/ui-core-shared/forms/amountInput.js'
-import { attoSharesToCollateralAttoEth, collateralAttoEthToAttoShares, formatCollateralEth, formatCompleteSetQuantity, formatOutcomeWithValue } from '../lib/shareValue.js'
+import { attoSharesToRawCollateral, rawCollateralToAttoShares, formatShareCollateralValue, formatCompleteSetQuantity, formatOutcomeWithValue } from '../lib/shareValue.js'
 import { formatSlippagePercent } from '../lib/tradeSettings.js'
 import * as settingsCopy from '../copy/tradeSettings.js'
 import { TransactionReview } from '@zoltar/ui-core-shared/components/TransactionReview.js'
@@ -68,11 +68,11 @@ export function LiveSettlementControls({ balances, balanceError, networkMismatch
 	const availability = settlementAvailability(market, balances)
 	const asset = collateralAsset(market)
 	const inputDecimals = asset.decimals
-	const redeemableAttoEth = balanceState === 'ready' && balances !== undefined ? attoSharesToCollateralAttoEth(availability.completeSets, market) : undefined
-	const amount = maxSelected && redeemableAttoEth !== undefined ? formatCurrencyInputBalance(redeemableAttoEth, inputDecimals) : typedAmount
+	const redeemableRawCollateral = balanceState === 'ready' && balances !== undefined ? attoSharesToRawCollateral(availability.completeSets, market) : undefined
+	const amount = maxSelected && redeemableRawCollateral !== undefined ? formatCurrencyInputBalance(redeemableRawCollateral, inputDecimals) : typedAmount
 	const parsedInputAmount = tryParseNonNegativeDecimalInput(amount, inputDecimals)
-	let parsedAmount = parsedInputAmount === undefined ? parsedInputAmount : collateralAttoEthToAttoShares(parsedInputAmount, market)
-	if (parsedInputAmount !== undefined && parsedInputAmount > 0n && parsedInputAmount === redeemableAttoEth) parsedAmount = availability.completeSets
+	let parsedAmount = parsedInputAmount === undefined ? parsedInputAmount : rawCollateralToAttoShares(parsedInputAmount, market)
+	if (parsedInputAmount !== undefined && parsedInputAmount > 0n && parsedInputAmount === redeemableRawCollateral) parsedAmount = availability.completeSets
 	const amountFormatError = operation === 'redeem-complete-set' ? getAmountInputErrorMessage(validateAmountInput(amount, { decimals: inputDecimals }), { decimals: inputDecimals }) : undefined
 	const targetOutcomeIndexes = useMemo(() => selectedForkTargets.map(target => target.outcomeIndex), [selectedForkTargets])
 	const targetOutcomeKey = targetOutcomeIndexes.map(target => target.toString()).join(',')
@@ -188,7 +188,7 @@ export function LiveSettlementControls({ balances, balanceError, networkMismatch
 	]
 	// Shown before the action once there is a balance to mint and a selected child universe.
 	const migrationBalance = operation === 'migrate-shares' && balanceState === 'ready' && sourceBalance !== undefined && sourceBalance > 0n && selectedForkTargets.length > 0 ? formatOutcomeWithValue(sourceBalance, sourceOutcome, market, 4, 'nearest', { noteRedemption: false }) : undefined
-	const completeSetHint = redeemableAttoEth === undefined ? undefined : settlementCopy.completeSetsHeld(formatCompleteSetQuantity(availability.completeSets, 4, 'down', market), formatCollateralEth(availability.completeSets, market, 'down'))
+	const completeSetHint = redeemableRawCollateral === undefined ? undefined : settlementCopy.completeSetsHeld(formatCompleteSetQuantity(availability.completeSets, 4, 'down', market), formatShareCollateralValue(availability.completeSets, market, 'down'))
 	return (
 		<div className='settlement-controls'>
 			<OperationSwitcher ariaLabel={settlementCopy.operationLabel} value={operation} onChange={selectOperation} options={operationOptions} />
@@ -209,7 +209,7 @@ export function LiveSettlementControls({ balances, balanceError, networkMismatch
 									adornment={asset.symbol}
 									hint={completeSetHint}
 									action={
-										redeemableAttoEth === undefined || redeemableAttoEth === 0n ? undefined : (
+										redeemableRawCollateral === undefined || redeemableRawCollateral === 0n ? undefined : (
 											<button
 												type='button'
 												className='secondary'
@@ -303,7 +303,7 @@ export function LiveSettlementControls({ balances, balanceError, networkMismatch
 			<QuotedTransactionPanel phase={state} actionLabel={actionLabel} availability={actionAvailability} transactionHash={transaction.transactionHash} receiptWarning={transaction.receiptWarning} error={transaction.error} walletStep={walletStep} onSubmit={() => void submitCurrent()}>
 				{approval?.operation === 'redeem-complete-set' ? (
 					<section className='trade-estimate' aria-label={settlementCopy.estimateHeading}>
-						<TransactionReview variant='inline' primary={[{ label: settlementCopy.youReceive, value: formatCollateralAmount(approval.expectedAttoEth, market) }]} details={[{ label: settlementCopy.minimumReceived, value: formatCollateralAmount(approval.minimumAttoEth, market, 4, 'down') }]} />
+						<TransactionReview variant='inline' primary={[{ label: settlementCopy.youReceive, value: formatCollateralAmount(approval.expectedRawCollateral, market) }]} details={[{ label: settlementCopy.minimumReceived, value: formatCollateralAmount(approval.minimumRawCollateral, market, 4, 'down') }]} />
 						<UserMessage
 							className='detail trade-estimate-note'
 							detail={

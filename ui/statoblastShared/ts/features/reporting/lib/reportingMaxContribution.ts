@@ -27,7 +27,7 @@ export function getReportingMaxContribution({
 	if (remainingCapacity <= 0n) return { amountAttoRep: undefined, reason: reportingCopy.selectedSideCapacityEmpty }
 	if (details.status === 'not-started') {
 		const cappedAmount = availableReportingRep < remainingCapacity ? availableReportingRep : remainingCapacity
-		if (cappedAmount < details.startBondAttoRep) return { amountAttoRep: undefined, reason: reportingCopy.selectedSideBelowMinimumReason }
+		if (previewReportingContribution(details, selectedOutcome, cappedAmount).reason !== undefined) return { amountAttoRep: undefined, reason: reportingCopy.selectedSideBelowMinimumReason }
 		return { amountAttoRep: cappedAmount, reason: undefined }
 	}
 	const selectedSide = details.sides.find(side => side.key === selectedOutcome)
@@ -40,6 +40,6 @@ export function getReportingMaxContribution({
 	const forkTriggerAmount = getReportingForkTriggerAmount(details, selectedOutcome)
 	const stopsBelowFork = forkTriggerAmount !== undefined && cappedAmount >= forkTriggerAmount && !forkConfirmed
 	if (stopsBelowFork) cappedAmount = forkTriggerAmount - 1n
-	if (cappedAmount < details.startBondAttoRep) return { amountAttoRep: undefined, reason: stopsBelowFork ? reportingCopy.maxBelowForkReason : reportingCopy.selectedSideBelowMinimumReason }
+	if (cappedAmount <= 0n) return { amountAttoRep: undefined, reason: reportingCopy.maxBelowForkReason }
 	return { amountAttoRep: cappedAmount, reason: undefined, stopsBelowFork }
 }

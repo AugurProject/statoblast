@@ -78,15 +78,15 @@
 		{
 			"path": "reference/contracts/reputationtoken.html",
 			"title": "ReputationToken",
-			"summary": "Read surface and the ERC-20, ERC-2612 permit, and ERC-3009 authorization entrypoints.",
+			"summary": "Read surface and the ERC-20, minting and burning entrypoints.",
 			"section": "reference",
 			"topic": "Contracts",
-			"keywords": ["REP", "ERC-20", "permit", "supply"]
+			"keywords": ["REP", "ERC-20", "supply"]
 		},
 		{
 			"path": "reference/contracts/securitypoolfactory.html",
 			"title": "SecurityPoolFactory",
-			"summary": "Pool deployment, module authority, provider commitments, retirement and liquidation bounds.",
+			"summary": "Pool deployment, module authority, provider commitments, commitment reduction and liquidation bounds.",
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["factory", "deployment", "registration", "CREATE2"]
@@ -110,7 +110,7 @@
 		{
 			"path": "reference/contracts/escalationgame.html",
 			"title": "EscalationGame",
-			"summary": "Read surface and the start, deposit, withdrawal, proof-based claim, fork-carry, and fallback-routed entrypoints, with accounting examples.",
+			"summary": "Read surface and the start, deposit, claim, and settlement entrypoints, with accounting examples.",
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["escalation", "dispute", "deposit", "non-decision"]
@@ -126,7 +126,7 @@
 		{
 			"path": "reference/contracts/sharetoken.html",
 			"title": "ShareToken",
-			"summary": "ERC-1155 transfers, approvals, migration, source recovery rights and complete sets.",
+			"summary": "ERC-1155 transfers, approvals, migration and complete sets.",
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["shares", "ERC-1155", "migrate", "outcome"]
@@ -165,7 +165,7 @@
 		},
 		{
 			"path": "reference/deployment-status.html",
-			"title": "Deployment status oracle",
+			"title": "Deployment status reader",
 			"summary": "Deployment progress bitmask semantics, per-network bit mappings, and the 256-step limit.",
 			"section": "reference",
 			"topic": "Contracts",
@@ -321,7 +321,7 @@
 			"summary": "Withdraw an LP position as raw Yes and No in any lifecycle phase.",
 			"section": "how-to",
 			"topic": "Trading",
-			"keywords": ["Trading", "liquidity", "removeLiquidity", "permit"]
+			"keywords": ["Trading", "liquidity", "removeLiquidity"]
 		},
 		{
 			"path": "how-to/trading-handle-resolution.html",
@@ -369,7 +369,7 @@
 			"summary": "Authorization, custody, assumptions, known risks, and vulnerability reporting.",
 			"section": "reference",
 			"topic": "Trading",
-			"keywords": ["Trading", "security", "permit", "reentrancy", "reporting"]
+			"keywords": ["Trading", "security", "reentrancy", "reporting"]
 		},
 		{
 			"path": "reference/trading/contracts.html",
@@ -385,7 +385,7 @@
 			"summary": "Router entrypoints, custody guarantees, and approval-free share operations.",
 			"section": "reference",
 			"topic": "Trading",
-			"keywords": ["Trading", "router", "enterPosition", "receive request", "permit"]
+			"keywords": ["Trading", "router", "enterPosition", "receive request"]
 		},
 		{
 			"path": "reference/trading/events.html",

@@ -16,6 +16,7 @@ import { getInfraContractAddresses } from '../../testSupport/simulator/utils/con
 import { addRepToMigrationBalance, splitMigrationRep, forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { simulateDepositClaims, submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 describe('Statoblast: reject materializing a question that finalized before an unrelated fork', () => {
 	const fixture = useSecurityPoolFixture({})
@@ -40,7 +41,7 @@ describe('Statoblast: reject materializing a question that finalized before an u
 		await base.mockWindow.setTime(end - 1n)
 		await forkUniverse(owner, base.genesisUniverse, getQuestionId(unrelated, base.outcomes))
 		expect((await getUniverseData(owner, base.genesisUniverse)).forkTime).toBe(end)
-		await expect(owner.simulateContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] })).rejects.toThrow('Question not final')
+		await expect(simulateDepositClaims(owner, sourcePool(), 1, [0n])).rejects.toThrow('Question not final')
 	})
 
 	test.each([true, false])('game finalized in the parent before an unrelated fork (disputed: %s)', async disputed => {
@@ -78,18 +79,18 @@ describe('Statoblast: reject materializing a question that finalized before an u
 		const child = getChildUniverseId(base.genesisUniverse, 1)
 		await base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...c, functionName: 'startBranch', args: [base.genesisUniverse, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...c, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...c, functionName: 'activateBranch', args: [child] }))
 
 		for (const requireActivation of [false, true]) {
 			await expect(writeContractAndWait(owner, () => owner.writeContract({ ...forker(), functionName: 'materialize', args: [sourcePool(), child, requireActivation] }))).rejects.toThrow('Question finalized in source universe')
 			await expect(owner.readContract({ ...p(), functionName: 'getQuestionLedger', args: [base.questionId, child] })).rejects.toThrow('Question pool unavailable')
 		}
 
-		await expect(trader.simulateContract({ ...shares(), functionName: 'migrate', args: [base.genesisUniverse * 256n + 1n, [1n]] })).rejects.toThrow('ShareToken question finalized before fork')
+		await expect(trader.simulateContract({ ...shares(), functionName: 'migrate', args: [base.genesisUniverse, 1, [1n]] })).rejects.toThrow('ShareToken question finalized before fork')
 		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		const rep = getRepTokenAddress(base.genesisUniverse)
 		const repBefore = await getERC20Balance(owner, rep, owner.account.address)
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] }))
+		await writeContractAndWait(owner, () => submitDepositClaims(owner, sourcePool(), 1, [0n]))
 		expect((await getERC20Balance(owner, rep, owner.account.address)) - repBefore).toBe(disputed ? 142n * unit : 100n * unit)
 	})
 })

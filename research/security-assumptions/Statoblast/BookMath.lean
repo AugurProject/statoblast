@@ -1,7 +1,7 @@
 import Std
 
 /-! Arithmetic projection of SecurityPoolSettlementMath and the price branches
-    in SecurityPoolSettlementBook._priceRedemption. Use Nat on inputs for which
+    in SecurityPoolClaimLedger._priceRedemption. Use Nat on inputs for which
     the contract's size, backing and source guards are satisfied. -/
 namespace Statoblast.BookMath
 

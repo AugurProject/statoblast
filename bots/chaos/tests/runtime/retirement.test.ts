@@ -98,7 +98,7 @@ function evaluation(operation: OperationPlan): EvaluatedOperation {
 describe('Drain & Retire state', () => {
 	test('requires profile- and recipient-bound confirmation', () => {
 		const retirement = initialRetirementState()
-		expect(() => requestRetirement(retirement, 'profile:test', address(99), DEFAULT_RETIREMENT_POLICIES, 'DRAIN', address(1))).toThrow()
+		expect(() => requestRetirement(retirement, 'profile:test', address(99), DEFAULT_RETIREMENT_POLICIES, 'DRAIN', address(1))).toThrow('Retirement recipient must be the durable signer')
 		expect(retirement.status).toBe('inactive')
 	})
 
@@ -123,7 +123,7 @@ describe('Drain & Retire state', () => {
 		expect(retirement.status).toBe('inactive')
 		retirement.status = 'draining'
 		retirement.finalSweepStartedAt = now
-		expect(() => cancelRetirement(retirement, 'CANCEL DRAIN')).toThrow()
+		expect(() => cancelRetirement(retirement, 'CANCEL DRAIN')).toThrow('Retirement can no longer be cancelled safely')
 	})
 
 	test('computes position identity from owner and tick coordinates', () => {
@@ -136,7 +136,7 @@ describe('Drain & Retire state', () => {
 		const registered = registerV3Position(retirement, { creationWorkflowId: 'legacy:receipt', fee: 3_000, owner: address(1), pool: address(20), profileId: 'profile:test', tickLower: -120, tickUpper: 120, token0: address(21), token1: address(22) }, now)
 		expect(registered.status).toBe('pending-confirmation')
 		expect('liquidity' in registered).toBeFalse()
-		expect(() => registerV3Position(retirement, { creationWorkflowId: 'legacy:receipt', fee: 3_000, owner: address(1), pool: address(20), profileId: 'profile:test', tickLower: -120, tickUpper: 120, token0: address(21), token1: address(22) }, now)).toThrow()
+		expect(() => registerV3Position(retirement, { creationWorkflowId: 'legacy:receipt', fee: 3_000, owner: address(1), pool: address(20), profileId: 'profile:test', tickLower: -120, tickUpper: 120, token0: address(21), token1: address(22) }, now)).toThrow('This Uniswap V3 position is already registered')
 	})
 })
 
@@ -267,7 +267,7 @@ describe('Drain & Retire planning', () => {
 		expect(allowed('retirement.unknown', DEFAULT_RETIREMENT_POLICIES)).toBeFalse()
 		expect(allowed('trading.shares.migrate', DEFAULT_RETIREMENT_POLICIES)).toBeFalse()
 		expect(allowed('trading.shares.migrate', { ...DEFAULT_RETIREMENT_POLICIES, migrateExistingClaims: true })).toBeTrue()
-		expect(allowed('trading.position.exit', { ...DEFAULT_RETIREMENT_POLICIES, exitUnmatchedShares: true, maximumExitLossBps: 0 }, { maximumLong: 10n.toString(), minimumEthAttoEth: 10n.toString() })).toBeTrue()
+		expect(allowed('trading.position.exit', { ...DEFAULT_RETIREMENT_POLICIES, exitUnmatchedShares: true, maximumExitLossBps: 0 }, { maximumLong: 10n.toString(), minimumRawCollateral: 10n.toString() })).toBeTrue()
 	})
 
 	test('does not select an edited OpenOracle withdrawal to another wallet', () => {
@@ -466,8 +466,8 @@ describe('Drain & Retire planning', () => {
 
 	test('enforces the configured unmatched-share loss against guaranteed output', () => {
 		const exit = plan('trading.position.exit')
-		const minimumEthAttoEth = 970n
-		exit.metadata = { maximumLong: '1000', minimumEthAttoEth: minimumEthAttoEth.toString() }
+		const minimumRawCollateral = 970n
+		exit.metadata = { maximumLong: '1000', minimumRawCollateral: minimumRawCollateral.toString() }
 		const policies = { ...DEFAULT_RETIREMENT_POLICIES, exitUnmatchedShares: true }
 		expect(retirementPlanFromEvaluations([evaluation(exit)], { ...policies, maximumExitLossBps: 250 })).toBeUndefined()
 		expect(retirementPlanFromEvaluations([evaluation(exit)], { ...policies, maximumExitLossBps: 300 })).toBe(exit)
@@ -489,8 +489,8 @@ describe('Drain & Retire planning', () => {
 		if (pool === undefined || shares === undefined) throw new Error('Missing winning-share fixture')
 		pool.questionOutcome = 1
 		pool.shareTokenSupplyAttoShares = '100'
-		pool.settlementCollateralAttoEth = storedCash
-		pool.projectedSettlementCollateralAttoEth = projectedCash
+		pool.settlementRawCollateral = storedCash
+		pool.projectedSettlementRawCollateral = projectedCash
 		snapshot.wallet.shares = [{ ...shares, invalid: '0', yes: '1', no: '0', isApprovedForAll: {} }]
 		const result = assessRetirement({ blockHash: hash(1), blockNumber: 1n, canonicalScanComplete: true, evaluations: [], retirement: request(), snapshot, state: initialDurableState(31337), v3: [] })
 		expect(result.proof.claimableAssets).toBe(claimableAssets)
@@ -970,18 +970,18 @@ test('a locally rejected sweep dispatch leaves retirement cancellable', async ()
 
 test('rejects obsolete retirement overrides without completion evidence', () => {
 	const retirement = request()
-	expect(() => parseRetirementState({ ...retirement, profileReplacementOverride: { acceptedAt: now, reason: 'Old development override', targetProfileId: 'other' } }, address(1))).toThrow()
+	expect(() => parseRetirementState({ ...retirement, profileReplacementOverride: { acceptedAt: now, reason: 'Old development override', targetProfileId: 'other' } }, address(1))).toThrow('retirement.profileReplacementOverride is missing completionBlockHash')
 })
 
 test('#1685 pending pledged retirement blocks completion until principal is recovered', () => {
 	const snapshot = drainedWalletSnapshotFixture()
-	const capital = { ...capitalFixture(snapshot), withdrawableAttoRep: 0n.toString(), feesAttoEth: 0n.toString(), retirementPending: true, retirementReady: false }
+	const capital = { ...capitalFixture(snapshot), withdrawableAttoRep: 0n.toString(), feesRawCollateral: 0n.toString(), reductionPending: true, reductionReady: false }
 	snapshot.securityPoolCapital = [capital]
 	const parameters = { blockHash: hash(100), blockNumber: 100n, canonicalScanComplete: true, evaluations: [], retirement: request(), snapshot, state: initialDurableState(snapshot.chainId), v3: [] }
 	expect(assessRetirement(parameters).status).toBe('waiting')
-	capital.retirementReady = true
+	capital.reductionReady = true
 	expect(assessRetirement(parameters).status).toBe('waiting')
-	capital.retirementPending = false
+	capital.reductionPending = false
 	capital.pledgedAttoRep = 0n.toString()
 	capital.withdrawableAttoRep = capital.principalAttoRep
 	expect(assessRetirement(parameters).status).not.toBe('drained')

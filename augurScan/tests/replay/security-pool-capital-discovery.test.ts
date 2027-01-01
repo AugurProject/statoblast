@@ -13,7 +13,7 @@ const streams = getAddress('0x5555555555555555555555555555555555555555')
 test('universe preparation discovers capital and indexes deposits from the same receipt', async () => {
 	const { database, indexer, hash, tx, header, position } = discoveredReceiptReplay()
 	const logs: Log[] = [
-		{ ...position, address: securityPool, logIndex: 0n, topics: [keccak256(stringToHex('UniversePrepared(uint248,address)')), toHex(2n, { size: 32 })], data: encodeAbiParameters([{ type: 'address' }], [capital]) },
+		{ ...position, address: securityPool, logIndex: 0n, topics: [keccak256(stringToHex('UniversePrepared(uint256,address)')), toHex(2n, { size: 32 })], data: encodeAbiParameters([{ type: 'address' }], [capital]) },
 		{ ...position, address: capital, logIndex: 1n, topics: [keccak256(stringToHex('PrincipalDeposited(address,uint256)')), toHex(BigInt(owner), { size: 32 })], data: encodeAbiParameters([{ type: 'uint256' }], [100n]) },
 	]
 	const mocks = [
@@ -21,9 +21,9 @@ test('universe preparation discovers capital and indexes deposits from the same 
 		spyOn(indexer.providers.client, 'getTransactionReceipt').mockResolvedValue({ transactionHash: tx, blockHash: hash, blockNumber: 10n, transactionIndex: 0n, from: owner, to: securityPool, gasUsed: 1_000_000n, cumulativeGasUsed: 1_000_000n, status: 'success', logs }),
 		spyOn(indexer.providers.client, 'readContract').mockImplementation(async request => {
 			expect(request.blockNumber).toBe(10n)
-			const addresses: Readonly<Record<string, string>> = { capitalLedger: capital, commitmentIndex: index, feeStreams: streams, securityPool }
+			const addresses: Readonly<Record<string, string>> = { underwriterLedger: capital, commitmentIndex: index, feeStreams: streams, securityPool }
 			const address = addresses[request.functionName] ?? securityPool
-			return decodeFunctionResult({ abi: request.abi, functionName: request.functionName, data: request.functionName === 'universeId' ? encodeAbiParameters([{ type: 'uint248' }], [2n]) : encodeAbiParameters([{ type: 'address' }], [address]) })
+			return decodeFunctionResult({ abi: request.abi, functionName: request.functionName, data: request.functionName === 'universeId' ? encodeAbiParameters([{ type: 'uint256' }], [2n]) : encodeAbiParameters([{ type: 'address' }], [address]) })
 		}),
 	]
 	try {
@@ -41,7 +41,7 @@ test('universe preparation discovers capital and indexes deposits from the same 
 			async addresses => logs.filter(log => addresses.includes(log.address)),
 			async () => header,
 		)
-		expect(result.contracts.get(capital.toLowerCase())?.kind).toBe('securityPoolCapitalLedger')
+		expect(result.contracts.get(capital.toLowerCase())?.kind).toBe('securityPoolUnderwriterLedger')
 		// The ledger's accounting components are registered with it, from reads tagged with the same block.
 		expect(result.contracts.get(index.toLowerCase())).toMatchObject({ kind: 'securityPoolCommitmentIndex', discoveryBlock: 10n })
 		expect(result.contracts.get(streams.toLowerCase())).toMatchObject({ kind: 'securityPoolCapitalFeeStreams', discoveryBlock: 10n })

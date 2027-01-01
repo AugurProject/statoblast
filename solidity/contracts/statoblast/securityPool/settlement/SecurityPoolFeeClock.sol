@@ -5,7 +5,7 @@ import { SecurityPoolSettlementState, ClaimUnits, PoolTime, FeeTime } from './Se
 import { SecurityPoolPersistentMap } from '../commitments/SecurityPoolPersistentMap.sol';
 import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.sol';
 
-/// @dev Two views of the same charge. The collateral ledger burns the sum of stream weights
+/// @dev Two views of the same charge. The claim ledger burns the sum of stream weights
 /// once per funded interval. Each question catches up lazily from the history
 /// of funded seconds. Neither calculation transfers collateral or moves time.
 ///
@@ -15,9 +15,9 @@ import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.
 /// but the calendar keeps advancing. Expired streams cannot charge on resume.
 ///
 /// Example with an initial offset of zero. A cash shortfall pauses fees at 110.
-/// Funding returns at 120. A fork seals at 130. The child resumes with fee time 200
-/// at pool time 130. A stream running from 100 to 205 earns 10 + 10 + 5 seconds
-/// through pool time 135. A finality deadline of 135 still waits until 136.
+/// A fork seals at 130. A fully funded child resumes with fee time 200 at pool
+/// time 130. A stream running from 100 to 205 earns 10 + 5 seconds through
+/// pool time 135. A finality deadline of 135 still waits until 136.
 ///
 /// Checkpoint before changing any rate or funding mode. That leaves exactly
 /// one mode and one schedule to integrate between the old and new checkpoints.
@@ -32,7 +32,7 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 	/// The production daily cadence has at most 17 branch levels.
 	uint48 public immutable feeEndGranularity;
 
-	/// @dev One implementation serves every collateral ledger clone; `endGranularity` is shared by all of them.
+	/// @dev One implementation serves every claim ledger clone; `endGranularity` is shared by all of them.
 	constructor(uint48 endGranularity) {
 		require(endGranularity != 0 && endGranularity <= FEE_END_LIMIT >> 1, 'Invalid fee end granularity');
 		feeEndGranularity = endGranularity;
@@ -98,7 +98,7 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 	function _fundedSeconds(UniverseCollateralState storage collateralState, FeeTime timestamp) private view returns (uint256) {
 		uint48 nativeTimestamp = FeeTime.unwrap(timestamp);
 		uint64 modeId = uint64(tree.floor(collateralState.feeModeRoot, nativeTimestamp));
-		// Creation seeds the history; inherited histories and monotonic clocks keep both callers within it.
+		// Before the first entry the zero mode applies: not funded, with no funded seconds.
 		FeeMode storage mode = feeModes[modeId];
 		return mode.fundedSeconds + (mode.funded ? nativeTimestamp - mode.nativeTimestamp : 0);
 	}
@@ -106,7 +106,7 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 	function _setFeeMode(UniverseCollateralState storage collateralState, bool funded) internal {
 		FeeTime nowFeeTime = _feeTimestamp(collateralState);
 		uint48 feeClockTimestamp = FeeTime.unwrap(nowFeeTime);
-		uint256 elapsed = collateralState.feeModeRoot == 0 ? 0 : _fundedSeconds(collateralState, nowFeeTime);
+		uint256 elapsed = _fundedSeconds(collateralState, nowFeeTime);
 		feeModes[++lastFeeModeId] = FeeMode(elapsed, feeClockTimestamp, funded);
 		collateralState.feeModeRoot = tree.set(collateralState.feeModeRoot, feeClockTimestamp, lastFeeModeId);
 	}

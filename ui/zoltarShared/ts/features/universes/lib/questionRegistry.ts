@@ -1,5 +1,5 @@
 import { normalizeQuestionId } from '@zoltar/ui-core-shared/lib/questionId.js'
-import type { MarketDetails, MarketDetailsPage } from '@zoltar/ui-core-shared/types/contracts.js'
+import type { MarketDetails, MarketDetailsPage, RegistryQuestion } from '@zoltar/ui-core-shared/types/contracts.js'
 
 export type LoadedQuestionRegistry = {
 	questionCount: bigint | undefined
@@ -7,16 +7,20 @@ export type LoadedQuestionRegistry = {
 	questions: MarketDetails[]
 }
 
-function getQuestionKey(question: MarketDetails) {
+export function isReadableQuestion(question: RegistryQuestion): question is MarketDetails {
+	return !('unreadable' in question)
+}
+
+function getQuestionKey(question: Pick<MarketDetails, 'questionId'>) {
 	return normalizeQuestionId(question.questionId) ?? question.questionId.toLowerCase()
 }
 
-function replaceQuestion(questions: MarketDetails[], question: MarketDetails) {
+function replaceQuestion(questions: RegistryQuestion[], question: MarketDetails) {
 	const questionKey = getQuestionKey(question)
 	return questions.map(existingQuestion => (getQuestionKey(existingQuestion) === questionKey ? question : existingQuestion))
 }
 
-function includesQuestion(questions: readonly MarketDetails[], question: MarketDetails) {
+function includesQuestion(questions: readonly RegistryQuestion[], question: MarketDetails) {
 	const questionKey = getQuestionKey(question)
 	return questions.some(existingQuestion => getQuestionKey(existingQuestion) === questionKey)
 }
@@ -28,12 +32,22 @@ export function mergeQuestionLists(existingQuestions: MarketDetails[], nextQuest
 	return [...questionsById.values()]
 }
 
-/** Replaces identities owned by a refreshed registry page while preserving other loaded pages. */
+/** The registry's readable questions in order. A question that has become unreadable keeps the details loaded earlier. */
+export function replaceQuestionList(existingQuestions: readonly MarketDetails[], registryQuestions: readonly RegistryQuestion[]) {
+	const existingByKey = new Map(existingQuestions.map(question => [getQuestionKey(question), question]))
+	return registryQuestions.flatMap(question => {
+		const details = isReadableQuestion(question) ? question : existingByKey.get(getQuestionKey(question))
+		return details === undefined ? [] : [details]
+	})
+}
+
+/** Replaces identities owned by a refreshed registry page while preserving other loaded pages and details the page could not read again. */
 export function reconcileQuestionPage(existingQuestions: MarketDetails[], previousPage: MarketDetailsPage | undefined, nextPage: MarketDetailsPage) {
 	const replaced = previousPage?.pageIndex === nextPage.pageIndex && previousPage.pageSize === nextPage.pageSize ? new Set(previousPage.questions.map(getQuestionKey)) : new Set<string>()
+	const unreadable = new Set(nextPage.questions.filter(question => !isReadableQuestion(question)).map(getQuestionKey))
 	return mergeQuestionLists(
-		existingQuestions.filter(question => !replaced.has(getQuestionKey(question))),
-		nextPage.questions,
+		existingQuestions.filter(question => !replaced.has(getQuestionKey(question)) || unreadable.has(getQuestionKey(question))),
+		nextPage.questions.filter(isReadableQuestion),
 	)
 }
 
@@ -55,7 +69,7 @@ export function insertCreatedQuestion(registry: LoadedQuestionRegistry, createdQ
 	return { questionCount, questionPage: { ...page, questionCount, questions: pageQuestions }, questions }
 }
 
-export function buildQuestionPageFromQuestions(questions: MarketDetails[], currentPage: MarketDetailsPage): MarketDetailsPage {
+export function buildQuestionPageFromQuestions(questions: RegistryQuestion[], currentPage: MarketDetailsPage): MarketDetailsPage {
 	const questionCount = BigInt(questions.length)
 	const startIndex = currentPage.pageIndex * currentPage.pageSize
 	return {

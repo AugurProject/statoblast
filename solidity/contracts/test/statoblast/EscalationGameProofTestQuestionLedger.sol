@@ -13,7 +13,7 @@ import { SecurityPoolReporterLedger } from '../../statoblast/securityPool/report
 /// that custody path real while letting tests drive the ledger and the inherited carry directly.
 contract EscalationGameProofTestQuestionLedger {
 	Zoltar public immutable zoltar;
-	uint248 public immutable universeId;
+	uint256 public immutable universeId;
 	EscalationGame public escalationGame;
 	// Reporter custody for the one bound game; REP is held by this contract.
 	uint256 private reporterBalanceAttoRep;
@@ -25,7 +25,7 @@ contract EscalationGameProofTestQuestionLedger {
 	/// @notice Stand-in source game start time a continuation started from this ledger copies.
 	uint256 public startTime = 1_000_000_000;
 
-	constructor(Zoltar zoltarAddress, uint248 configuredUniverseId) {
+	constructor(Zoltar zoltarAddress, uint256 configuredUniverseId) {
 		zoltar = zoltarAddress;
 		universeId = configuredUniverseId;
 		zoltarAddress.getRepToken(configuredUniverseId).approve(address(zoltarAddress), type(uint256).max);
@@ -80,6 +80,10 @@ contract EscalationGameProofTestQuestionLedger {
 		return address(this);
 	}
 
+	function factory() external view returns (address) {
+		return address(this);
+	}
+
 	function securityPoolOf(address) external view virtual returns (address) {
 		return address(this);
 	}
@@ -93,12 +97,14 @@ contract EscalationGameProofTestQuestionLedger {
 		return address(this);
 	}
 
-	function settlement() external pure returns (address) {
+	function collateralCustody() external pure returns (address) {
 		return address(0);
 	}
 
-	/// @dev Native time, stopped at the universe's native fork; a continuation's clock pauses until resume.
-	function securityPoolTime(uint248) external view virtual returns (uint48) {
+	/// @dev This isolated game fixture has no branch activation. It resumes at startTime + continuationElapsed,
+	/// without the coordinator’s first-active-second increment. A fixed answer therefore matures one second
+	/// after resume here. Real branches mature it at activation and run independently of game installation.
+	function securityPoolTime(uint256) external view virtual returns (uint48) {
 		uint256 forkTime = zoltar.getForkTime(universeId);
 		uint256 wall = forkTime == 0 || forkTime > block.timestamp ? block.timestamp : forkTime;
 		if (!_isContinuation()) return uint48(wall);
@@ -107,7 +113,7 @@ contract EscalationGameProofTestQuestionLedger {
 		return uint48(base + wall - resumedAt);
 	}
 
-	function nativeTimeForSecurityPoolTime(uint248, uint48 timestamp) external view virtual returns (uint48) {
+	function nativeTimeForSecurityPoolTime(uint256, uint48 timestamp) external view virtual returns (uint48) {
 		if (!_isContinuation()) return timestamp;
 		uint256 base = _resumeClock();
 		uint256 resumed = resumedAt == 0 ? block.timestamp : resumedAt;
@@ -115,7 +121,7 @@ contract EscalationGameProofTestQuestionLedger {
 	}
 
 	/// @dev A fork-fixed question is final from the branch anchor, which this clock places at resume.
-	function fixedQuestionFinalAfter(uint248, uint256) external view virtual returns (uint48) {
+	function fixedQuestionFinalAfter(uint256, uint256) external view virtual returns (uint48) {
 		return uint48(_resumeClock());
 	}
 
@@ -137,7 +143,7 @@ contract EscalationGameProofTestQuestionLedger {
 	}
 
 	// Reporter custody.
-	function question(uint248, uint256) external pure returns (SecurityPoolReporterLedger.Question memory, bool) {}
+	function question(uint256, uint256) external pure returns (SecurityPoolReporterLedger.Question memory, bool) {}
 
 	function balanceOfGame(address game) external view returns (uint256) {
 		return game == address(escalationGame) ? reporterBalanceAttoRep : 0;
@@ -151,7 +157,13 @@ contract EscalationGameProofTestQuestionLedger {
 	function transferFromGame(address game, address recipient, uint256 amountAttoRep) external {
 		require(msg.sender == game && game == address(escalationGame), 'Only test game');
 		reporterBalanceAttoRep -= amountAttoRep;
-		if (recipient != address(this)) require(repToken().transfer(recipient, amountAttoRep), 'Transfer failed');
+		require(repToken().transfer(recipient, amountAttoRep), 'Transfer failed');
+	}
+
+	function burnFromGame(address game, uint256 amountAttoRep) external {
+		require(msg.sender == game && game == address(escalationGame), 'Only test game');
+		reporterBalanceAttoRep -= amountAttoRep;
+		zoltar.burnRep(universeId, amountAttoRep);
 	}
 
 	function scheduleFinality(address game, uint48) external view {
@@ -165,18 +177,10 @@ contract EscalationGameProofTestQuestionLedger {
 	}
 
 	// Question ledger callbacks.
-	function burnEscalationWinnerHaircut(uint256 amount) external {
-		require(msg.sender == address(escalationGame), 'Only game');
-		zoltar.burnRep(universeId, amount);
-	}
-
-	function refreshSecurityPoolFees() external view {
-		require(msg.sender == address(escalationGame), 'Only game');
-	}
 
 	function depositOnOutcome(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amount) external returns (uint256, uint256) {
 		(uint256 acceptedAmount, uint256 resultingCumulativeAmount) = escalationGame.previewDepositOnOutcome(outcome, amount);
-		require(repToken().transferFrom(msg.sender, address(escalationGame), acceptedAmount), 'Transfer failed');
+		require(repToken().transferFrom(msg.sender, this.reporters(), acceptedAmount), 'Transfer failed');
 		uint256 depositId = escalationGame.recordDepositFromQuestionLedger(depositor, outcome, acceptedAmount, resultingCumulativeAmount);
 		return (acceptedAmount, depositId);
 	}
@@ -227,15 +231,7 @@ contract EscalationGameProofTestQuestionLedger {
 		fundReporterBalance(carryTotals[0] + carryTotals[1] + carryTotals[2]);
 	}
 
-	function claimCarriedDeposit(address originGame, BinaryOutcomes.BinaryOutcome outcome, uint256 depositIndex) external returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
-		return escalationGame.claimCarriedDeposit(originGame, outcome, depositIndex);
-	}
-
-	function claimLocalDeposit(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) external returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
-		return escalationGame.claimLocalDeposit(depositIndex, outcome);
-	}
-
-	function sweepResidualRepToQuestionLedger() external {
-		escalationGame.sweepResidualRepToQuestionLedger();
+	function settleGame() external returns (uint256 burnedAttoRep) {
+		return escalationGame.settleGame();
 	}
 }

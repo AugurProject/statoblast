@@ -24,7 +24,7 @@ function createStep(id: DeploymentStatus['id'], label: string, deployed: boolean
 }
 
 function createProps(): DeploymentRouteContentProps {
-	const deploymentStatuses: DeploymentStatus[] = [createStep('proxyDeployer', 'Proxy Deployer', true), createStep('deploymentStatusOracle', 'DeploymentStatusOracle', true, ['proxyDeployer']), createStep('multicall3', 'Multicall3', true, ['proxyDeployer']), createStep('zoltarQuestionData', 'ZoltarQuestionData', false)]
+	const deploymentStatuses: DeploymentStatus[] = [createStep('proxyDeployer', 'Proxy Deployer', true), createStep('deploymentStatusReader', 'DeploymentStatusReader', true, ['proxyDeployer']), createStep('multicall3', 'Multicall3', true, ['proxyDeployer']), createStep('zoltarQuestionData', 'ZoltarQuestionData', false)]
 
 	return {
 		accountAddress: zeroAddress,
@@ -47,18 +47,10 @@ function createProps(): DeploymentRouteContentProps {
 
 installTestRouting()
 describe('DeploymentRouteContent', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('shows current deployment guidance and progressively discloses all contracts', async () => {
-		const renderedComponent = await renderIntoDocument(h(DeploymentRouteContent, createProps()))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(h(DeploymentRouteContent, createProps())))
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.queryByText('Deployment Readiness')).toBeNull()
@@ -78,35 +70,36 @@ describe('DeploymentRouteContent', () => {
 	})
 
 	test('disables deploy-next and blocked per-step actions until prerequisites are satisfied', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(DeploymentRouteContent, {
-				...createProps(),
-				accountAddress: undefined,
-				deploymentStatuses: [createStep('proxyDeployer', 'Proxy Deployer', true), createStep('zoltarQuestionData', 'ZoltarQuestionData', false, ['deploymentStatusOracle'])],
-				deploymentSections: [{ title: 'Zoltar', steps: [createStep('zoltarQuestionData', 'ZoltarQuestionData', false, ['deploymentStatusOracle'])] }],
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(DeploymentRouteContent, {
+					...createProps(),
+					accountAddress: undefined,
+					deploymentStatuses: [createStep('proxyDeployer', 'Proxy Deployer', true), createStep('zoltarQuestionData', 'ZoltarQuestionData', false, ['deploymentStatusReader'])],
+					deploymentSections: [{ title: 'Zoltar', steps: [createStep('zoltarQuestionData', 'ZoltarQuestionData', false, ['deploymentStatusReader'])] }],
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		expectTransactionButtonDisabled(document.body, 'Deploy next contract', 'Connect wallet to continue.')
 		expectTransactionButtonDisabled(document.body, 'Deploy ZoltarQuestionData', 'Connect a wallet before deploying this contract.')
 	})
 
 	test('enables deploy-next when a deterministic step is ready to deploy', async () => {
-		const renderedComponent = await renderIntoDocument(h(DeploymentRouteContent, createProps()))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(h(DeploymentRouteContent, createProps())))
 
 		expectTransactionButtonEnabled(document.body, 'Deploy next contract')
 	})
 
 	test('disables all deployment actions while the deployment snapshot is unavailable', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(DeploymentRouteContent, {
-				...createProps(),
-				deploymentStateReady: false,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(DeploymentRouteContent, {
+					...createProps(),
+					deploymentStateReady: false,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		expectTransactionButtonDisabled(document.body, 'Deploy next contract', 'Deployment status is unavailable.')
 		expectTransactionButtonDisabled(document.body, 'Deploy ZoltarQuestionData', 'Deployment status is unavailable.')
@@ -122,25 +115,25 @@ describe('DeploymentRouteContent', () => {
 	})
 
 	test('shows deployment loading status once while the snapshot loads', async () => {
-		const renderedComponent = await renderIntoDocument(h(DeploymentRouteContent, { ...createProps(), deploymentStateReady: false, isLoadingDeploymentStatuses: true }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(h(DeploymentRouteContent, { ...createProps(), deploymentStateReady: false, isLoadingDeploymentStatuses: true })))
 		const loadingLabels = document.body.textContent?.match(/Loading deployment status…/g) ?? []
 		expect(loadingLabels).toHaveLength(1)
 	})
 
 	test('shows a completed deployment load failure with retry instead of a loading state', async () => {
 		let retryCalls = 0
-		const renderedComponent = await renderIntoDocument(
-			h(DeploymentRouteContent, {
-				...createProps(),
-				deploymentStateReady: false,
-				deploymentStatusError: 'Deployment RPC unavailable',
-				onRetryDeploymentStatus: () => {
-					retryCalls += 1
-				},
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(DeploymentRouteContent, {
+					...createProps(),
+					deploymentStateReady: false,
+					deploymentStatusError: 'Deployment RPC unavailable',
+					onRetryDeploymentStatus: () => {
+						retryCalls += 1
+					},
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByRole('alert').textContent).toContain('Deployment RPC unavailable')
@@ -153,17 +146,18 @@ describe('DeploymentRouteContent', () => {
 		window.location.hash = '#/deploy?simulate=1&simScenario=deployed&simState=slow&universe=7'
 		const props = createProps()
 		const deploymentStatuses = props.deploymentStatuses.map(step => ({ ...step, deployed: true }))
-		const renderedComponent = await renderIntoDocument(
-			h(DeploymentRouteContent, {
-				...props,
-				deploymentStatuses,
-				deploymentSections: [
-					{ title: 'Utilities', steps: deploymentStatuses.slice(0, 3) },
-					{ title: 'Zoltar', steps: deploymentStatuses.slice(3) },
-				],
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(DeploymentRouteContent, {
+					...props,
+					deploymentStatuses,
+					deploymentSections: [
+						{ title: 'Utilities', steps: deploymentStatuses.slice(0, 3) },
+						{ title: 'Zoltar', steps: deploymentStatuses.slice(3) },
+					],
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.queryByRole('button', { name: 'Deploy next contract' })).toBeNull()
@@ -174,8 +168,7 @@ describe('DeploymentRouteContent', () => {
 	test('labels a custom deployment-complete destination with the label the app supplies', async () => {
 		const props = createProps()
 		const deploymentStatuses = props.deploymentStatuses.map(step => ({ ...step, deployed: true }))
-		const renderedComponent = await renderIntoDocument(h(DeploymentRouteContent, { ...props, deploymentCompleteHref: '#/pools', deploymentCompleteLabel: 'Browse pools', deploymentStatuses, deploymentSections: [{ title: 'Utilities', steps: deploymentStatuses }] }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(h(DeploymentRouteContent, { ...props, deploymentCompleteHref: '#/pools', deploymentCompleteLabel: 'Browse pools', deploymentStatuses, deploymentSections: [{ title: 'Utilities', steps: deploymentStatuses }] })))
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.queryByRole('link', { name: 'Browse questions' })).toBeNull()

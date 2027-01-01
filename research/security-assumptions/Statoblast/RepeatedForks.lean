@@ -44,7 +44,9 @@ theorem across_generations :
     let q := parentShare p 8 10
     p = 80 ∧ q = 64 ∧ 75 ≤ p ∧ q < 75 := by decide
 
-/-- A fixed scenario. A step consumes the sealed cash of the prior book.
+/-- A fixed scenario. `chosen` and `total` are pledged REP. A branch carries at
+    least this share and more only when other owners abstain.
+    A step consumes the sealed cash of the prior book.
     Derive the inputs anew if changing the cash changes any other coordinate. -/
 structure Edge where
   chosen : Nat

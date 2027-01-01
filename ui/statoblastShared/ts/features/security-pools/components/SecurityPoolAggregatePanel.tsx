@@ -3,7 +3,7 @@ import * as pageCopy from '../../../copy/securityPoolPage.js'
 import * as collateralCopy from '../../../copy/collateral.js'
 import { useId } from 'preact/hooks'
 import { formatCurrencyBalanceWithUnit, formatDuration, formatRoundedCurrencyBalance, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
-import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps, securityPoolReporterFeeBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { MetricGrid } from '@zoltar/ui-core-shared/components/MetricGrid.js'
@@ -13,9 +13,10 @@ import { TokenApprovalControl } from '@zoltar/ui-core-shared/components/TokenApp
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { ActionLauncherButton } from '@zoltar/ui-core-shared/components/ActionLauncherButton.js'
 import { SecurityPoolButton, SecurityPoolInput, type SecurityPoolActions } from './SecurityPoolControls.js'
-import { SecurityPoolRetirementPreview } from './SecurityPoolRetirementPreview.js'
+import { SecurityPoolStressPanel } from './SecurityPoolStress.js'
+import { SecurityPoolReductionPreview } from './SecurityPoolReductionPreview.js'
 import type { useSecurityPoolAggregate } from '../hooks/useSecurityPoolAggregate.js'
-import { maximumSecurityPoolCommitment, requiredSecurityPoolCollateral } from '../lib/capital.js'
+import { maximumSecurityPoolCommitment, requiredSecurityPoolCollateral, withdrawableAfterChange } from '../lib/capital.js'
 import * as copy from '../../../copy/securityPoolCapital.js'
 import * as common from '@zoltar/ui-core-shared/copy/common.js'
 
@@ -35,27 +36,38 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 		)
 	const fieldsLoading = model.loading && snapshot === undefined
 	const capitalId = useId()
+	const stress = snapshot !== undefined && !snapshot.frozen && !snapshot.importing && snapshot.forkTime === 0n && (
+		<SecurityPoolStressPanel
+			key={`${snapshot.chainId}:${snapshot.securityPool}:${snapshot.universeId}:${snapshot.underwriterLedger}:${snapshot.owner}`}
+			snapshot={snapshot}
+			own={positionMode === 'own' && model.pendingReduction === undefined && snapshot.admission.mode !== 'custom'}
+			current={snapshot.priceValid && !priceDeadlineChecking && !model.showingPreviousSnapshot}
+		/>
+	)
 	if (positionMode === 'none') {
 		return (
 			<SectionBlock title={pageCopy.poolTabLabels.capital}>
 				<UserMessage detail={pageCopy.connectToSeePosition} />
+				{stress}
 			</SectionBlock>
 		)
 	}
 	const positionTitle = positionMode === 'other' ? pageCopy.position : pageCopy.yourPosition
 	const currentPosition = model.activePosition
-	const queuedReduction = model.pendingRetirement
+	const queuedReduction = model.pendingReduction
 	const queued = queuedReduction !== undefined
 	const collateral = (value: bigint | undefined) => <CurrencyValue value={value} suffix={snapshot?.collateral.symbol ?? collateralCopy.fallback} units={snapshot?.collateral.decimals ?? 0} />
 	const rep = (value: bigint | undefined) => <CurrencyValue value={value} suffix={common.rep} />
-	const backing = snapshot === undefined ? 0n : requiredSecurityPoolCollateral({ ...snapshot, ownerAccount: { ...snapshot.ownerAccount, targetHealthFactorBps: minimumSecurityPoolHealthFactorBps } }, snapshot.ownerCommitmentAttoEth)
+	const backing = snapshot === undefined ? 0n : requiredSecurityPoolCollateral({ ...snapshot, ownerAccount: { ...snapshot.ownerAccount, targetHealthFactorBps: minimumSecurityPoolHealthFactorBps } }, snapshot.ownerCommitmentRawCollateral)
 	const fullBacking = Number(minimumSecurityPoolHealthFactorBps) / 100
 	const health = priceDeadlineChecking || currentPosition === undefined || backing === 0n || snapshot?.priceValid !== true ? undefined : Number((currentPosition.rep * 10_000n) / backing) / 100
 	const target = Number(snapshot?.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps) / 100
 	const gaugeMax = Math.max(200, target)
 	const liquidation = snapshot === undefined || snapshot.conservativePrice === 0n ? undefined : Number((snapshot.liquidationPrice * 10_000n) / snapshot.conservativePrice) / 100
 	const liquidationDuration = snapshot?.liquidationDuration === undefined ? undefined : formatDuration(snapshot.liquidationDuration)
-	const liquidationNotice = liquidation === undefined || liquidationDuration === undefined ? copy.liquidationHint(liquidationDuration) : copy.takeoverThresholdNotice(liquidation.toLocaleString('en-US', { maximumFractionDigits: 2 }), liquidationDuration)
+	const accruedOnly = snapshot?.owner !== undefined && snapshot.claimableEarnings === undefined
+	const reporterShare = String(Number(securityPoolReporterFeeBps) / 100)
+	const liquidationNotice = liquidation === undefined || liquidationDuration === undefined ? copy.liquidationHint(reporterShare, liquidationDuration) : copy.takeoverThresholdNotice(liquidation.toLocaleString('en-US', { maximumFractionDigits: 2 }), reporterShare, liquidationDuration)
 	const priceCurrent = snapshot?.priceValid === true && !priceDeadlineChecking
 	const disabled = priceDeadlineChecking || actions.busy !== undefined || fieldsLoading || model.showingPreviousSnapshot
 	const disabledReason = actions.busy !== undefined ? copy.actionPending : copy.readUnavailable
@@ -64,42 +76,47 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 	else if (model.targetCapacity === undefined) targetCapacityReason = copy.targetUnavailable
 	const sections = [
 		{ id: 'deposit', label: copy.deposit, value: rep(snapshot?.ownerPrincipalAttoRep) },
-		{ id: 'commitment', label: pageCopy.commitmentSection, value: collateral(snapshot?.ownerCommitmentAttoEth) },
+		{ id: 'commitment', label: pageCopy.commitmentSection, value: collateral(snapshot?.ownerCommitmentRawCollateral) },
 		{ id: 'withdraw', label: copy.withdraw, value: rep(snapshot?.withdrawableAttoRep) },
-		{ id: 'earnings', label: copy.earnings, value: collateral(snapshot?.claimableEarnings?.attoEth ?? snapshot?.accruedFeesAttoEth) },
+		{ id: 'earnings', label: accruedOnly ? copy.accruedOnly : copy.earnings, value: collateral(snapshot?.claimableEarnings?.feesRawCollateral ?? snapshot?.accruedFeesRawCollateral) },
 	]
 	let releaseLabel = copy.releaseReduction
-	if (model.serveReason === copy.waitingForFreeCapacity) releaseLabel = copy.waitingForFreeCapacity
-	else if (actions.lastFailedAction === 'serveSecurityPoolRetirement') releaseLabel = copy.retryRelease
-	else if (snapshot !== undefined && queuedReduction !== undefined) releaseLabel = copy.releaseKeeping(formatCurrencyBalanceWithUnit(queuedReduction.remainingCommitment, snapshot.collateral.symbol, snapshot.collateral.decimals))
-	const waitingReasonId = model.serveReason === copy.waitingForFreeCapacity ? `${capitalId}-waiting` : undefined
-	const previewCommitment = model.commitmentAttoEth ?? snapshot?.ownerCommitmentAttoEth
+	if (model.serveReason === undefined && actions.lastFailedAction === 'serveSecurityPoolReduction') releaseLabel = copy.retryRelease
+	else if (snapshot !== undefined && queuedReduction !== undefined) releaseLabel = copy.releaseKeeping(formatCurrencyBalanceWithUnit(queuedReduction.targetCommitment, snapshot.collateral.symbol, snapshot.collateral.decimals))
+	const previewStatus = queuedReduction?.reductionPreview?.status
+	const waitingReasonId = previewStatus !== undefined && model.serveReason === copy.reductionPreviewStatus[previewStatus] ? `${capitalId}-waiting` : undefined
+	const previewCommitment = model.commitmentRawCollateral ?? snapshot?.ownerCommitmentRawCollateral
 	const previewTarget = model.healthBps
-	const increasing = !queued && snapshot !== undefined && model.commitmentAttoEth !== undefined && model.commitmentAttoEth > snapshot.ownerCommitmentAttoEth
+	const increasing = !queued && snapshot !== undefined && model.commitmentRawCollateral !== undefined && model.commitmentRawCollateral > snapshot.ownerCommitmentRawCollateral
 	const reducing = model.reducing && currentPosition !== undefined
 	const addRep = !reducing && model.healthDepositAmount.trim() !== '' && model.healthDepositAttoRep !== 0n
 	const targetChanged = !reducing && model.healthBps !== (snapshot?.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps)
 	const previewPrincipal = (snapshot?.ownerPrincipalAttoRep ?? 0n) + (model.healthDepositAttoRep ?? 0n)
 	const previewReady = priceCurrent && snapshot !== undefined && previewCommitment !== undefined && previewTarget !== undefined && previewTarget >= minimumSecurityPoolHealthFactorBps && previewTarget < 1n << 256n
-	const previewRep = previewReady ? requiredSecurityPoolCollateral(snapshot, previewCommitment, model.proofPrice, previewTarget) : undefined
+	const previewRep = previewReady ? requiredSecurityPoolCollateral(snapshot, previewCommitment, previewTarget) : undefined
 	const commitmentShortfall = increasing && previewRep !== undefined && previewRep > previewPrincipal ? previewRep - previewPrincipal : undefined
 	const defaultCommitmentHint = snapshot === undefined ? undefined : copy.newCommitmentHint(snapshot.collateral.symbol, currentPosition !== undefined && !increasing)
 	const commitmentHint = commitmentShortfall === undefined ? defaultCommitmentHint : copy.commitmentShortfall(formatCurrencyBalanceWithUnit(commitmentShortfall, common.rep))
 	const targetShortfallHint = commitmentShortfall !== undefined || model.targetShortfall === undefined || model.targetShortfall === 0n ? undefined : copy.repToReachTarget(formatCurrencyBalanceWithUnit(model.targetShortfall, common.rep))
 	let estimatedWithdrawal: bigint | undefined
-	if (previewRep !== undefined) estimatedWithdrawal = previewPrincipal > previewRep ? previewPrincipal - previewRep : 0n
-	const currentRep = priceCurrent && snapshot !== undefined ? requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentAttoEth) : undefined
+	const changing = increasing || targetChanged || addRep
+	if (previewReady && previewRep !== undefined) {
+		estimatedWithdrawal = changing ? withdrawableAfterChange(snapshot, previewCommitment, previewPrincipal, previewRep) : snapshot.withdrawableAttoRep
+	}
+	const currentRep = priceCurrent && snapshot !== undefined ? requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral) : undefined
 	const currentMaximum = priceCurrent && snapshot !== undefined ? maximumSecurityPoolCommitment(snapshot, snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps) : undefined
-	const previewMaximum = previewReady ? maximumSecurityPoolCommitment({ ...snapshot, ownerPrincipalAttoRep: previewPrincipal }, previewTarget, model.proofPrice) : undefined
+	const previewMaximum = previewReady ? maximumSecurityPoolCommitment({ ...snapshot, ownerPrincipalAttoRep: previewPrincipal }, previewTarget) : undefined
 	const previewRows = reducing
-		? [{ label: copy.commitment, before: collateral(snapshot?.ownerCommitmentAttoEth), after: collateral(previewCommitment) }]
+		? [{ label: copy.commitment, before: collateral(snapshot?.ownerCommitmentRawCollateral), after: collateral(previewCommitment) }]
 		: [
 				{ label: copy.savedHealth, before: `${target}%`, after: previewTarget === undefined ? undefined : `${formatUnits(previewTarget, 2)}%` },
-				{ label: copy.commitment, before: collateral(snapshot?.ownerCommitmentAttoEth), after: collateral(previewCommitment) },
+				{ label: copy.commitment, before: collateral(snapshot?.ownerCommitmentRawCollateral), after: collateral(previewCommitment) },
 				{ label: copy.previewBacking, before: rep(currentRep), after: rep(previewRep) },
-				{ label: copy.withdrawableRep, before: rep(snapshot?.withdrawableAttoRep), after: rep(estimatedWithdrawal) },
+				{ label: copy.withdrawableRep, before: rep(snapshot?.withdrawableAttoRep), after: changing && estimatedWithdrawal !== undefined && estimatedWithdrawal > 0n && estimatedWithdrawal < 10n ** 14n ? copy.smallWithdrawal : rep(estimatedWithdrawal) },
 				{ label: copy.previewMaximum, before: collateral(currentMaximum), after: collateral(previewMaximum) },
 			]
+	const opportunity = model.opportunity
+	const collateralText = (amount: bigint) => formatCurrencyBalanceWithUnit(amount, snapshot?.collateral.symbol ?? collateralCopy.fallback, snapshot?.collateral.decimals ?? 0)
 	const depositApproval = (
 		<TokenApprovalControl
 			actionLabel={copy.deposit}
@@ -116,7 +133,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 			pending={actions.busy === 'approveSecurityPoolRep'}
 			pendingLabel={copy.approving}
 			requiredAmount={model.depositAttoRep}
-			resetKey={`${snapshot?.capitalLedger}:${snapshot?.owner}:${model.depositAmount}`}
+			resetKey={`${snapshot?.underwriterLedger}:${snapshot?.owner}:${model.depositAmount}`}
 			tokenSymbol={common.rep}
 			tokenUnits={18}
 		/>
@@ -140,7 +157,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 			pending={actions.busy === 'approveSecurityPoolHealthRep'}
 			pendingLabel={copy.approving}
 			requiredAmount={model.healthDepositAttoRep}
-			resetKey={`${snapshot?.capitalLedger}:${snapshot?.owner}:${model.healthDepositAmount}`}
+			resetKey={`${snapshot?.underwriterLedger}:${snapshot?.owner}:${model.healthDepositAmount}`}
 			tokenSymbol={common.rep}
 			tokenUnits={18}
 		/>
@@ -168,6 +185,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 			</nav>
 			<SectionBlock className='statoblast-capital-position' title={positionTitle}>
 				{snapshot !== undefined && snapshot.unclaimedRepairAuctionBids > 0n && <UserMessage tone='warning' detail={copy.unclaimedAuctionBidsDetail(snapshot.unclaimedRepairAuctionBids)} />}
+				{currentPosition !== undefined && currentPosition.liquidationStarted !== 0n && <UserMessage tone='warning' detail={copy.auctionInProgress} />}
 				<div className='statoblast-health-gauge'>
 					<strong>{health === undefined ? pageCopy.healthUnavailable : pageCopy.formatHealth(health.toLocaleString('en-US', { maximumFractionDigits: 1 }))}</strong>
 					{health !== undefined && (
@@ -190,7 +208,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						<CurrencyValue value={snapshot?.ownerPrincipalAttoRep} suffix={common.rep} />
 					</MetricField>
 					<MetricField label={copy.commitment} loading={fieldsLoading}>
-						<CurrencyValue value={snapshot?.ownerCommitmentAttoEth} suffix={snapshot?.collateral.symbol ?? collateralCopy.fallback} units={snapshot?.collateral.decimals ?? 0} />
+						<CurrencyValue value={snapshot?.ownerCommitmentRawCollateral} suffix={snapshot?.collateral.symbol ?? collateralCopy.fallback} units={snapshot?.collateral.decimals ?? 0} />
 					</MetricField>
 					<MetricField label={copy.savedHealth} loading={fieldsLoading}>
 						{snapshot === undefined ? undefined : `${formatUnits(snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, 2)}%`}
@@ -199,25 +217,35 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 			</SectionBlock>
 			<SectionBlock headingId={`${capitalId}-deposit`} title={copy.deposit} description={actionDescription(copy.idleDepositHint)}>
 				<SecurityPoolInput label={copy.repAmount} value={model.depositAmount} onChange={model.setDepositAmount} disabled={disabled} hint={snapshot !== undefined ? copy.walletBalanceHint(formatCurrencyBalanceWithUnit(snapshot.walletAttoRep, common.rep)) : undefined} numeric />
+				{model.depositNotice !== undefined && <UserMessage tone='warning' detail={model.depositNotice} />}
 				<ol className='statoblast-capital-actions'>
 					<li>{depositApproval}</li>
 					<li>{depositAction}</li>
 				</ol>
 			</SectionBlock>
 			<SectionBlock headingId={`${capitalId}-commitment`} title={pageCopy.commitmentSection} description={oldActionData}>
+				{positionMode === 'own' && snapshot !== undefined && opportunity !== undefined && priceCurrent && (
+					<UserMessage
+						title={copy.backingShortage(collateralText(opportunity.shortageRawCollateral))}
+						detail={<p>{copy.backingSummary(collateralText(snapshot.healthyCommitmentRawCollateral), collateralText(snapshot.demandRawCollateral))}</p>}
+						actionHint={
+							<>
+								{copy.suggestedTotal(collateralText(opportunity.suggestedCommitmentRawCollateral), opportunity.suggestedCommitmentRawCollateral > snapshot.ownerCommitmentRawCollateral + opportunity.shortageRawCollateral)}
+								{opportunity.requiresFundedReport && ` ${copy.largerReportRequired}`}
+							</>
+						}
+						actions={<ActionLauncherButton tone='secondary' idleLabel={copy.useSuggestedTotal} pendingLabel={copy.useSuggestedTotal} availability={{ disabled, reason: disabled ? disabledReason : undefined }} onClick={model.useSuggestedCommitment} />}
+					/>
+				)}
+				{stress}
 				{snapshot !== undefined && queuedReduction !== undefined && (
 					<div>
-						<SecurityPoolRetirementPreview snapshot={snapshot} position={queuedReduction} />
+						<SecurityPoolReductionPreview snapshot={snapshot} position={queuedReduction} reasonId={waitingReasonId} />
 						<UserMessage detail={copy.reductionLiquidationRisk} />
-						{waitingReasonId !== undefined && (
-							<span className='visually-hidden' id={waitingReasonId}>
-								{copy.waitingForFreeCapacity}
-							</span>
-						)}
-						<SecurityPoolButton model={actions} action='serveSecurityPoolRetirement' label={releaseLabel} pendingLabel={copy.serving} reason={model.serveReason} sharedReasonId={actions.busy === undefined ? waitingReasonId : undefined} onClick={model.serve} />
+						<SecurityPoolButton model={actions} action='serveSecurityPoolReduction' label={releaseLabel} pendingLabel={copy.serving} reason={model.serveReason} sharedReasonId={actions.busy === undefined ? waitingReasonId : undefined} onClick={model.serve} />
 					</div>
 				)}
-				{!queued && !reducing && <UserMessage tone='warning' detail={liquidationNotice} />}
+				{!queued && !reducing && <UserMessage tone='warning' detail={snapshot !== undefined && liquidationDuration === undefined ? `${copy.durationUnavailable} ${liquidationNotice}` : liquidationNotice} />}
 				{!reducing && (
 					<details>
 						<summary>{copy.howTargetWorks}</summary>
@@ -229,7 +257,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						{!queued && <SecurityPoolInput label={copy.newCommitment} hint={commitmentHint} value={model.commitmentAmount} onChange={model.setCommitmentAmount} disabled={disabled} numeric />}
 						{snapshot !== undefined && !queued && (
 							<div className='statoblast-capital-presets'>
-								<button type='button' className='secondary' disabled={disabled} onClick={() => model.setCommitmentAmount(formatUnits(snapshot.ownerCommitmentAttoEth, snapshot.collateral.decimals))}>
+								<button type='button' className='secondary' disabled={disabled} onClick={() => model.setCommitmentAmount(formatUnits(snapshot.ownerCommitmentRawCollateral, snapshot.collateral.decimals))}>
 									{copy.currentCommitmentPreset}
 								</button>
 								<ActionLauncherButton tone='secondary' idleLabel={common.max} pendingLabel={common.max} availability={{ disabled: targetCapacityReason !== undefined, reason: targetCapacityReason }} onClick={model.useTargetCapacity} />
@@ -239,13 +267,8 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 							<>
 								<SecurityPoolInput label={copy.health} value={model.healthPercent} onChange={model.setHealthPercent} disabled={disabled} numeric />
 								<SecurityPoolInput label={copy.optionalHealthDeposit} hint={targetShortfallHint} value={model.healthDepositAmount} onChange={model.setHealthDepositAmount} disabled={disabled} numeric />
+								{model.healthDepositNotice !== undefined && <UserMessage tone='warning' detail={model.healthDepositNotice} />}
 							</>
-						)}
-						{!queued && !reducing && (
-							<details>
-								<summary>{copy.olderPriceReport}</summary>
-								<SecurityPoolInput label={copy.reportId} hint={copy.reportHint} value={model.reportInput} onChange={model.setReportInput} disabled={disabled} />
-							</details>
 						)}
 					</div>
 					{snapshot !== undefined && !queued && (
@@ -270,6 +293,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						</table>
 					)}
 				</div>
+				{snapshot !== undefined && previewCommitment !== undefined && previewCommitment >= snapshot.economics.minimumCommitmentRawCollateral && previewCommitment < 2n * snapshot.economics.minimumCommitmentRawCollateral && <UserMessage tone='warning' detail={copy.smallCommitmentRisk} />}
 				{reducing && <UserMessage detail={copy.reductionHint} />}
 				{(addRep || targetChanged || increasing || reducing) && (
 					<ol className='statoblast-capital-actions'>
@@ -290,7 +314,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						)}
 						{reducing && (
 							<li>
-								<SecurityPoolButton model={actions} action={`retireSecurityPool-${currentPosition.id}`} label={copy.requestReduction} pendingLabel={copy.retiring} reason={model.positionReasons(currentPosition.id).retire} onClick={() => model.retire(currentPosition.id)} />
+								<SecurityPoolButton model={actions} action={`reduceSecurityPool-${currentPosition.id}`} label={copy.requestReduction} pendingLabel={copy.reducingCommitment} reason={model.positionReasons(currentPosition.id).reduceCommitment} onClick={() => model.reduceCommitment(currentPosition.id)} />
 							</li>
 						)}
 					</ol>
@@ -316,10 +340,11 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 			</SectionBlock>
 			<SectionBlock headingId={`${capitalId}-earnings`} title={copy.earnings} description={actionDescription(snapshot !== undefined ? copy.formatFeeVesting(formatDuration(snapshot.economics.purchaseFeePeriod), formatDuration(snapshot.economics.resolutionFeePeriod)) : copy.earningsHint)}>
 				<MetricGrid>
-					<MetricField label={copy.ethEarnings} loading={fieldsLoading}>
-						<CurrencyValue value={snapshot?.claimableEarnings?.attoEth ?? snapshot?.accruedFeesAttoEth} suffix={snapshot?.collateral.symbol ?? collateralCopy.fallback} units={snapshot?.collateral.decimals ?? 0} />
+					<MetricField label={accruedOnly ? copy.accruedOnly : copy.ethEarnings} loading={fieldsLoading}>
+						<CurrencyValue value={snapshot?.claimableEarnings?.feesRawCollateral ?? snapshot?.accruedFeesRawCollateral} suffix={snapshot?.collateral.symbol ?? collateralCopy.fallback} units={snapshot?.collateral.decimals ?? 0} />
 					</MetricField>
 				</MetricGrid>
+				{snapshot !== undefined && snapshot.claimableEarnings === undefined && <UserMessage tone='warning' announcement='polite' detail={copy.creditedOnly} />}
 				<SecurityPoolButton model={actions} action='claimSecurityPoolEarnings' label={copy.claim} pendingLabel={copy.claiming} reason={model.claimReason} onClick={model.claim} />
 			</SectionBlock>
 		</div>

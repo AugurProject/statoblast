@@ -10,8 +10,9 @@ open External
 /-- History contains only successful admissions in one universe. -/
 def «I-ONE-FORK» (history : List (Nat × Nat)) := history.length ≤ 1
 
-def «I-FORK-QUESTION» (eligible hasToken forked : Bool) (created endTime now : Nat) :=
-  eligible = true ↔ hasToken = true ∧ forked = false ∧ 0 < created ∧ endTime ≤ now
+/-- `maxAnswer` is the question's largest valid answer, zero while unregistered. -/
+def «I-FORK-QUESTION» (eligible hasToken forked : Bool) (maxAnswer endTime now : Nat) :=
+  eligible = true ↔ hasToken = true ∧ forked = false ∧ 0 < maxAnswer ∧ endTime ≤ now
 
 structure Admission where
   opening : Nat
@@ -63,11 +64,11 @@ theorem live_from_ledger {l : GenesisSupply.Ledger} {v2 gross counted : Nat}
   (GenesisSupply.recorded path read cap funded).2.1
 
 def «I-CHILD-ID» (hashAbi : Nat → Nat → Nat) (parent outcome child : Nat) :=
-  child = hashAbi parent outcome % 2^248
+  child = hashAbi parent outcome
 
-theorem truncation_can_alias :
-    let f := fun (_ : Nat) (o : Nat) => o * 2^248
-    «I-CHILD-ID» f 0 0 0 ∧ «I-CHILD-ID» f 0 1 0 := by unfold «I-CHILD-ID»; decide
+theorem determinism_allows_collisions :
+    let f := fun (_ _ : Nat) => 7
+    «I-CHILD-ID» f 0 0 7 ∧ «I-CHILD-ID» f 0 1 7 := ⟨rfl, rfl⟩
 
 def «I-CHILD-OUTCOME» (forkTime recordedQuestion childQuestion : Nat)
     (malformed : Nat → Nat → Bool) (outcome : Nat) :=

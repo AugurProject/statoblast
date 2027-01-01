@@ -12,7 +12,7 @@ const questionData = {
 	description: 'Deterministic test question',
 	startTime: 1n,
 	endTime: 2n,
-	numTicks: 0n,
+	numTicks: 1n,
 	displayValueMin: 0n,
 	displayValueMax: 10n,
 	answerUnit: '',
@@ -66,7 +66,7 @@ describe('contracts helpers', () => {
 	})
 
 	test('market utilities cover binary and categorical paths', () => {
-		expect(getMarketType({ ...questionData, numTicks: 100n }, [])).toBe('scalar')
+		expect(getMarketType({ ...questionData, numTicks: 100n, displayValueMax: 1n }, ['Lower', 'Upper'])).toBe('scalar')
 		expect(getMarketType(questionData, ['Yes', 'No'])).toBe('binary')
 		expect(getMarketType(questionData, ['A', 'B', 'C'])).toBe('categorical')
 	})

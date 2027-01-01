@@ -19,8 +19,8 @@ export const poolSummaryMetrics = (state: Readonly<Record<string, unknown>>, _na
 		return value === undefined ? 'Unavailable' : exactUnit(value, decimals, unit)
 	}
 	return [
-		['Question settlement value', display('questionSettlementAttoEth', collateral.decimals, collateral.symbol)],
-		['Average value per share', display('averageValueAttoEthPerShare', collateral.decimals, collateral.symbol)],
+		['Question settlement value', display('questionSettlementRawCollateral', collateral.decimals, collateral.symbol)],
+		['Average value per share', display('averageRawCollateralPerShare', collateral.decimals, collateral.symbol)],
 		['Outcome share supply', display('shareTokenSupplyAttoShares', collateral.decimals, 'shares')],
 		['Security multiplier', display('securityMultiplierBps', 4, '×')],
 	]

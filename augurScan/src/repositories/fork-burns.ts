@@ -1,6 +1,6 @@
 import type { SQL } from 'bun'
 
-// Recovery burns are emitted by the coordinator during the child's branch-start transaction.
+// The coordinator burns a child's unchosen REP only if nobody chose that branch, in the transaction that activates it.
 export function forkBurns(sql: SQL, snapshotBlock: string) {
 	return sql`(
 		SELECT (
@@ -17,10 +17,10 @@ export function forkBurns(sql: SQL, snapshotBlock: string) {
 				OR EXISTS (
 					SELECT 1
 					FROM universe_events child
-					JOIN fork_migration_events started ON started.chain_id = child.chain_id AND started.canonical
-						AND started.event_name = 'BranchStarted' AND started.event_data->>'universeId' = child.universe_id::text
-						AND started.block_hash = burn.block_hash AND started.tx_hash = burn.tx_hash AND started.log_index > burn.log_index
-						AND split_part(started.universe_identity, ':', 1) = lower(burn.event_data->>'burner')
+					JOIN fork_migration_events activated ON activated.chain_id = child.chain_id AND activated.canonical
+						AND activated.event_name = 'BranchActivated' AND activated.event_data->>'universeId' = child.universe_id::text
+						AND activated.block_hash = burn.block_hash AND activated.tx_hash = burn.tx_hash AND activated.log_index > burn.log_index
+						AND split_part(activated.universe_identity, ':', 1) = lower(burn.event_data->>'burner')
 					WHERE child.chain_id = root.chain_id AND child.canonical AND child.block_number <= burn.block_number
 						AND child.parent_universe_id::text = root.universe_identity AND child.universe_id::text = burn.universe_identity
 						AND child.universe_id <> child.parent_universe_id

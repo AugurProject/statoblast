@@ -3,7 +3,7 @@ import { erc1155Abi, twoWayConstantProductPairAbi } from '@zoltar/bot-shared/con
 import { sameAddress } from '@zoltar/core-shared/evm/address'
 import { inputInteger, inputMatches } from '../input-values.ts'
 import { amount, choose, eligible, encodeStep, erc1155WalletDebit, erc20WalletDebit, eventEvidence, mixSeed, planBase, planningDeadline } from '../planning.ts'
-import { shareTokenId, sharesToEth, walletShares } from '../statoblast/planning.ts'
+import { shareTokenId, sharesToRawCollateral, walletShares } from '../statoblast/planning.ts'
 import type { EcosystemSnapshot, OperationContinuationContext, OperationDefinition, OperationPlan, OperationPlanDraft, PairSnapshot, PlanningOptions, PoolSnapshot, ShareInventory } from '../types.ts'
 import { metadataAddress, metadataOutcome, metadataPair, metadataPositiveAmount, metadataUnsignedAmount, previousReceiveActionMatches, previousRemoveActionMatches } from './continuations.ts'
 import { poolForPair, poolLifecycleOpen, poolQuestion, receiveRequestData } from './pool-state.ts'
@@ -44,12 +44,12 @@ export function buildRouterRemovePlan(snapshot: EcosystemSnapshot, options: Plan
 	})
 }
 
-function buildRouterRedeemPlan(snapshot: EcosystemSnapshot, options: PlanningOptions, pair: PairSnapshot, completeAmount: bigint, minimumEthAttoEth: bigint, metadata: OperationPlan['metadata']) {
+function buildRouterRedeemPlan(snapshot: EcosystemSnapshot, options: PlanningOptions, pair: PairSnapshot, completeAmount: bigint, minimumRawCollateral: bigint, metadata: OperationPlan['metadata']) {
 	const pool = poolForPair(snapshot, pair)
 	const shares = pool === undefined ? undefined : walletShares(snapshot, pool)
 	const universe = pool === undefined ? undefined : snapshot.universes.find(candidate => candidate.id === pool.universeId)
 	if (pool === undefined || shares === undefined || pool.systemState !== 0 || universe?.forkTime !== '0') return undefined
-	if (amount(shares.invalid) < completeAmount || amount(shares.yes) < completeAmount || amount(shares.no) < completeAmount || sharesToEth(pool, completeAmount) < minimumEthAttoEth || minimumEthAttoEth === 0n) return undefined
+	if (amount(shares.invalid) < completeAmount || amount(shares.yes) < completeAmount || amount(shares.no) < completeAmount || sharesToRawCollateral(pool, completeAmount) < minimumRawCollateral || minimumRawCollateral === 0n) return undefined
 	const deadline = planningDeadline(snapshot, options, mixSeed(options.seed, 'trading.complete-set.redeem:deadline'))
 	if (deadline === undefined) return undefined
 	const tokenIds = [0, 1, 2].map(outcome => shareTokenId(shares.universeId, outcome))
@@ -65,7 +65,7 @@ function buildRouterRedeemPlan(snapshot: EcosystemSnapshot, options: PlanningOpt
 		steps: [
 			encodeStep({
 				abi: erc1155Abi,
-				args: [snapshot.wallet.address, snapshot.deployments.tradingRouter, tokenIds, tokenIds.map(() => completeAmount), receiveRequestData(snapshot, pool, pair, 1, 3, completeAmount, 0n, minimumEthAttoEth, BigInt(deadline))],
+				args: [snapshot.wallet.address, snapshot.deployments.tradingRouter, tokenIds, tokenIds.map(() => completeAmount), receiveRequestData(snapshot, pool, pair, 1, 3, completeAmount, 0n, minimumRawCollateral, BigInt(deadline))],
 				evidence: [eventEvidence(pool.address, COMPLETE_SET_REDEEMED_SIGNATURE)],
 				functionName: 'safeBatchTransferFrom',
 				id: 'redeemCompleteSet',
@@ -77,13 +77,13 @@ function buildRouterRedeemPlan(snapshot: EcosystemSnapshot, options: PlanningOpt
 	})
 }
 
-function buildRouterExitPlan(snapshot: EcosystemSnapshot, options: PlanningOptions, pair: PairSnapshot, longOutcome: 1 | 2, completeAmount: bigint, maximumLong: bigint, minimumEthAttoEth: bigint, metadata: OperationPlan['metadata']) {
+function buildRouterExitPlan(snapshot: EcosystemSnapshot, options: PlanningOptions, pair: PairSnapshot, longOutcome: 1 | 2, completeAmount: bigint, maximumLong: bigint, minimumRawCollateral: bigint, metadata: OperationPlan['metadata']) {
 	const pool = poolForPair(snapshot, pair)
 	const shares = pool === undefined ? undefined : walletShares(snapshot, pool)
 	if (pool === undefined || shares === undefined || pair.status !== 0 || amount(shares.invalid) < completeAmount || amount(longOutcome === 1 ? shares.yes : shares.no) < maximumLong) return undefined
 	if (!poolLifecycleOpen(snapshot, pool, options, 0)) return undefined
 	const requiredSwapInput = quoteExactOutput(pair, longOutcome === 1, completeAmount)
-	if (requiredSwapInput === undefined || requiredSwapInput + completeAmount > maximumLong || sharesToEth(pool, completeAmount) < minimumEthAttoEth || minimumEthAttoEth === 0n) return undefined
+	if (requiredSwapInput === undefined || requiredSwapInput + completeAmount > maximumLong || sharesToRawCollateral(pool, completeAmount) < minimumRawCollateral || minimumRawCollateral === 0n) return undefined
 	const deadline = planningDeadline(snapshot, options, mixSeed(options.seed, 'trading.position.exit:deadline'), amount(poolQuestion(snapshot, pool)?.endTime ?? '0') - 1n)
 	if (deadline === undefined) return undefined
 	const tokenIds = [shareTokenId(shares.universeId, 0), shareTokenId(shares.universeId, longOutcome)]
@@ -99,7 +99,7 @@ function buildRouterExitPlan(snapshot: EcosystemSnapshot, options: PlanningOptio
 		steps: [
 			encodeStep({
 				abi: erc1155Abi,
-				args: [snapshot.wallet.address, snapshot.deployments.tradingRouter, tokenIds, [completeAmount, maximumLong], receiveRequestData(snapshot, pool, pair, 0, longOutcome, completeAmount, maximumLong, minimumEthAttoEth, BigInt(deadline))],
+				args: [snapshot.wallet.address, snapshot.deployments.tradingRouter, tokenIds, [completeAmount, maximumLong], receiveRequestData(snapshot, pool, pair, 0, longOutcome, completeAmount, maximumLong, minimumRawCollateral, BigInt(deadline))],
 				evidence: [eventEvidence(pair.address, PAIR_SWAP_SIGNATURE), eventEvidence(pool.address, COMPLETE_SET_REDEEMED_SIGNATURE)],
 				functionName: 'safeBatchTransferFrom',
 				id: 'exitPosition',
@@ -123,18 +123,18 @@ function rebuildRouterRemove(snapshot: EcosystemSnapshot, options: PlanningOptio
 function rebuildRouterReceive(snapshot: EcosystemSnapshot, options: PlanningOptions, context: OperationContinuationContext, pair: PairSnapshot, kind: Exclude<RouterOwnedKind, 'remove'>) {
 	const { metadata } = context.previousPlan
 	const completeAmount = metadataPositiveAmount(metadata, 'completeAmount')
-	const minimumEthAttoEth = metadataUnsignedAmount(metadata, 'minimumEthAttoEth')
+	const minimumRawCollateral = metadataUnsignedAmount(metadata, 'minimumRawCollateral')
 	const pool = poolForPair(snapshot, pair)
 	const shares = pool === undefined ? undefined : walletShares(snapshot, pool)
-	if (completeAmount === undefined || minimumEthAttoEth === undefined || pool === undefined || shares === undefined) return undefined
+	if (completeAmount === undefined || minimumRawCollateral === undefined || pool === undefined || shares === undefined) return undefined
 	if (kind === 'redeem') {
-		if (!previousReceiveActionMatches(snapshot, context, pool, pair, shares, 1, 3, completeAmount, 0n, minimumEthAttoEth)) return undefined
-		return buildRouterRedeemPlan(snapshot, options, pair, completeAmount, minimumEthAttoEth, metadata)
+		if (!previousReceiveActionMatches(snapshot, context, pool, pair, shares, 1, 3, completeAmount, 0n, minimumRawCollateral)) return undefined
+		return buildRouterRedeemPlan(snapshot, options, pair, completeAmount, minimumRawCollateral, metadata)
 	}
 	const longOutcome = metadataOutcome(metadata, 'longOutcome')
 	const maximumLong = metadataPositiveAmount(metadata, 'maximumLong')
-	if (longOutcome === undefined || maximumLong === undefined || !previousReceiveActionMatches(snapshot, context, pool, pair, shares, 0, longOutcome, completeAmount, maximumLong, minimumEthAttoEth)) return undefined
-	return buildRouterExitPlan(snapshot, options, pair, longOutcome, completeAmount, maximumLong, minimumEthAttoEth, metadata)
+	if (longOutcome === undefined || maximumLong === undefined || !previousReceiveActionMatches(snapshot, context, pool, pair, shares, 0, longOutcome, completeAmount, maximumLong, minimumRawCollateral)) return undefined
+	return buildRouterExitPlan(snapshot, options, pair, longOutcome, completeAmount, maximumLong, minimumRawCollateral, metadata)
 }
 
 function buildRouterOwnedContinuation(snapshot: EcosystemSnapshot, options: PlanningOptions, context: OperationContinuationContext, kind: RouterOwnedKind): OperationPlanDraft | undefined {
@@ -163,7 +163,7 @@ function routerOwnedPairReady(snapshot: EcosystemSnapshot, pair: PairSnapshot, k
 	if (kind === 'redeem') {
 		const universe = snapshot.universes.find(candidate => candidate.id === pool.universeId)
 		const complete = completeSetBalance(shares)
-		return pool.systemState === 0 && universe?.forkTime === '0' && complete > 0n && sharesToEth(pool, complete) > 0n
+		return pool.systemState === 0 && universe?.forkTime === '0' && complete > 0n && sharesToRawCollateral(pool, complete) > 0n
 	}
 	if (pair.status !== 0 || !poolLifecycleOpen(snapshot, pool, options, 0)) return false
 	const complete = minimumPositivePayoutShares(pool)
@@ -184,15 +184,15 @@ function buildRemoveFromPair(snapshot: EcosystemSnapshot, options: PlanningOptio
 	return buildRouterRemovePlan(snapshot, options, pair, liquidity, minimumYes, minimumNo, { liquidity: liquidity.toString(), minimumNo: minimumNo.toString(), minimumYes: minimumYes.toString(), pair: pair.address, pool: pool.address, router: snapshot.deployments.tradingRouter })
 }
 
-const minimumEthForCompleteSets = (options: PlanningOptions, pool: PoolSnapshot, completeAmount: bigint) => inputInteger(options, 'minimumEthAttoEth', minimumAfterSlippage(sharesToEth(pool, completeAmount)), 0n, sharesToEth(pool, completeAmount))
+const minimumCollateralForCompleteSets = (options: PlanningOptions, pool: PoolSnapshot, completeAmount: bigint) => inputInteger(options, 'minimumRawCollateral', minimumAfterSlippage(sharesToRawCollateral(pool, completeAmount)), 0n, sharesToRawCollateral(pool, completeAmount))
 
 function buildRedeemFromPair(snapshot: EcosystemSnapshot, options: PlanningOptions, pair: PairSnapshot, pool: PoolSnapshot, shares: ShareInventory) {
 	const available = completeSetBalance(shares)
 	const completeAmount = inputInteger(options, 'amount', available, 1n, available)
-	const minimumEthAttoEth = minimumEthForCompleteSets(options, pool, completeAmount)
-	return buildRouterRedeemPlan(snapshot, options, pair, completeAmount, minimumEthAttoEth, {
+	const minimumRawCollateral = minimumCollateralForCompleteSets(options, pool, completeAmount)
+	return buildRouterRedeemPlan(snapshot, options, pair, completeAmount, minimumRawCollateral, {
 		completeAmount: completeAmount.toString(),
-		minimumEthAttoEth: minimumEthAttoEth.toString(),
+		minimumRawCollateral: minimumRawCollateral.toString(),
 		pair: pair.address,
 		pool: pool.address,
 		router: snapshot.deployments.tradingRouter,
@@ -214,12 +214,12 @@ function buildExitFromPair(snapshot: EcosystemSnapshot, options: PlanningOptions
 		})
 	const route = choose(routes, mixSeed(options.seed, `${id}:direction`))
 	if (route === undefined) return undefined
-	const minimumEthAttoEth = minimumEthForCompleteSets(options, pool, completeAmount)
-	return buildRouterExitPlan(snapshot, options, pair, route.longOutcome, completeAmount, route.maximumLong, minimumEthAttoEth, {
+	const minimumRawCollateral = minimumCollateralForCompleteSets(options, pool, completeAmount)
+	return buildRouterExitPlan(snapshot, options, pair, route.longOutcome, completeAmount, route.maximumLong, minimumRawCollateral, {
 		completeAmount: completeAmount.toString(),
 		longOutcome: route.longOutcome,
 		maximumLong: route.maximumLong.toString(),
-		minimumEthAttoEth: minimumEthAttoEth.toString(),
+		minimumRawCollateral: minimumRawCollateral.toString(),
 		pair: pair.address,
 		pool: pool.address,
 		router: snapshot.deployments.tradingRouter,

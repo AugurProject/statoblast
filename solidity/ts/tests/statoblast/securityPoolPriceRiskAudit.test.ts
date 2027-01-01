@@ -1,18 +1,14 @@
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import {
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
-	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
-} from '../../types/contractArtifact'
-import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
+import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 // Executable audit boundaries, not assertions that the oracle is truthful.
 // These cases deliberately settle undisputed wrong prices through the real feed.
 // They prevent the backing-preserving repair change being mistaken for a fix
-// to #1344's separate withdrawal and auction-allocation risks.
+// to #1344's separate withdrawal risk. Its auction half is gone: the repair auction reads no price.
 describe('Statoblast: remaining accepted-price assumptions (#1344)', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 
@@ -20,34 +16,17 @@ describe('Statoblast: remaining accepted-price assumptions (#1344)', () => {
 		await fixture.prepare(400n * unit, 100n * unit)
 		await fixture.mint(100n * unit)
 		const owner = fixture.owner()
-		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
-		const withdraw = () => writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [340n * unit, owner.account.address] }))
+		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
+		const withdraw = () => writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [330n * unit, owner.account.address] }))
 		await expect(withdraw()).rejects.toThrow('Owner collateral too low')
 		await fixture.refreshPrice(fixture.base.questionId, unit / 4n)
 		await withdraw()
-		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(60n * unit)
+		expect((await readOwnerCollateral(owner, capital.address, owner.account.address)).principal).toBe(70n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, unit)
-		expect((await owner.readContract({ ...capital, functionName: 'totals' }))[2]).toBe(0n)
-	})
-
-	test('an undisputed wrong-high closing price still increases a winning bid’s REP allocation', async () => {
-		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
-		await context.report()
-		await context.open()
-		const bid = await context.bid(context.other, 5n, 6n * unit)
-		const saved = await context.mock.anvilSnapshot()
-		await context.closingQuote()
-		await context.finalize()
-		const fair = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })
-		expect(fair.principalAttoRep).toBe(30n * unit)
-		await context.mock.anvilRevert(saved)
-		await context.mock.setTime(context.deadline - 1000n)
-		const reportStake = await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [50n * unit] })
-		await context.report(50n * unit, reportStake)
-		await context.finalize()
-		const wrong = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })
-		expect(wrong.usedAttoEth).toBe(fair.usedAttoEth)
-		expect(wrong.filledLots).toBe(fair.filledLots)
-		expect(wrong.principalAttoRep).toBeGreaterThan(fair.principalAttoRep)
+		const [, , backed] = await owner.readContract({ ...capital, functionName: 'totals' })
+		const multiplier = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
+		const conservative = await readLedgerPrice(owner, capital.address, 'conservative')
+		expect(backed).toBe((((70n * unit * 10_000n) / multiplier) * unit) / conservative)
+		expect(backed).toBeLessThan(await owner.readContract({ ...capital, functionName: 'demandRawCollateral' }))
 	})
 })

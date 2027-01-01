@@ -2,7 +2,7 @@ import { readOwnerCollateral, readRepairAuctionPositions } from '../../../../sol
 import { SECURITY_POOL_CHECKPOINT_GAS_RESERVE } from '../../src/execution/gas-estimate.ts'
 import { describe, expect, test } from 'bun:test'
 import { paddedTransactionGas } from '@zoltar/bot-shared/execution/transaction-submission'
-import { securityPoolCapitalLedgerAbi as capitalAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi as capitalAbi } from '@zoltar/bot-shared/contracts/abi'
 import type { Address } from '@zoltar/bot-shared/ethereum'
 import { useSecurityPoolFixture, unit } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
 import { loadSecurityPoolObservation } from '../../src/monitoring/security-pool-monitor.ts'
@@ -22,15 +22,12 @@ describe('security pool operator funded auction capital integration', () => {
 	// preserving multiple equal lots while retaining profitable holding-fee income.
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 1971n })
 	test('a keeper authenticates lazy winners and acquires a distressed winner with bounded gas', async () => {
-		const context = await prepareKeeperCollateralRepairAuction(fixture)
-		await context.report()
-		await context.open()
+		const context = await prepareKeeperCollateralRepairAuction(fixture, { liveClaimsOnly: true })
 		const terms = await repairAuctionTerms(context)
 		// Divide the actual target between two winners; both must remain virtual
 		// and the second must retain enough commitment for a partial repair.
-		const first = await context.bid(context.owner, 1n, terms.repPerLot)
-		const second = await context.bid(context.other, terms.lotCount - 1n, terms.repPerLot)
-		await context.closingQuote()
+		const first = await context.bid(context.owner, 1n, terms.backedRepPerLot)
+		const second = await context.bid(context.other, terms.lotCount - 1n, terms.backedRepPerLot)
 		await context.finalize()
 		const keeperOperator = repairAuctionKeeper(fixture, context)
 		const { account, reader, scope, settings, wallet } = keeperOperator
@@ -41,29 +38,36 @@ describe('security pool operator funded auction capital integration', () => {
 		expect(firstLots.claimed).toBe(false)
 		expect(ownerExposure.snapshot.unclaimedRepairAuctionBids).toBe(1n)
 		expect(ownerExposure.managedPrincipalAttoRep).toBe(ownerExposure.snapshot.ownerPrincipalAttoRep + firstLots.principal)
-		expect(ownerExposure.managedCommitmentAttoEth).toBe(ownerExposure.snapshot.ownerCommitmentAttoEth + firstLots.commitment)
+		expect(ownerExposure.managedCommitmentRawCollateral).toBe(ownerExposure.snapshot.ownerCommitmentRawCollateral + firstLots.commitment)
 		expect(ownerExposure.pendingAuction).toBeUndefined()
 		const initial = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
-		const virtual = initial.positions.filter(position => position.auctionTarget !== undefined)
+		// Only the bidder can claim fully backed lots (#2162), so the keeper has no auction target yet.
+		expect(initial.positions.filter(position => position.auctionTarget !== undefined)).toEqual([])
+		const auctionPosition = await context.owner.readContract({ address: context.capital, abi: capitalAbi, functionName: 'unclaimedAuctionPosition' })
+		expect(initial.positions.filter(position => position.auctionTarget === undefined).some(position => position.id === auctionPosition[1])).toBe(false)
+		const beforeDistress = await context.mock.anvilSnapshot()
+		await context.report(3n * unit)
+		const observation = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
+		const virtual = observation.positions.filter(position => position.auctionTarget !== undefined)
 		expect(virtual.map(position => position.auctionTarget?.bidId)).toEqual([first.id, second.id])
-		const cohort = await context.owner.readContract({ address: context.capital, abi: capitalAbi, functionName: 'repairAuctionCohort' })
-		expect(initial.positions.filter(position => position.auctionTarget === undefined).some(position => position.id === cohort[1])).toBe(false)
-		// Each target is its bidder's whole position after that one bid is claimed into it.
+		// Each target is the position a keeper's claim of that one bid leaves in liquidation.
 		expect(virtual.map(position => position.owner)).toEqual([first.bidder, second.bidder])
 		expect(virtual[0]?.rep).toBeGreaterThanOrEqual(firstLots.principal)
 		expect(virtual[0]?.commitment).toBeGreaterThanOrEqual(firstLots.commitment)
-		await context.report(3n * unit)
-		const observation = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
 		const target = observation.positions.find(position => position.auctionTarget?.bidId === first.id)
 		if (target === undefined) throw new Error('Missing authenticated auction target')
 		expect(target.maxHealthyPrice).toBeLessThan(observation.snapshot.liquidationPrice)
+		// Once the adverse report lands, no later exit can spend the winner’s
+		// allocation. Start the paid case with the exit before that report.
+		expect(target.liquidationTerms?.[2]).toBeGreaterThan(0n)
+		await context.mock.anvilRevert(beforeDistress)
 		const estimates: bigint[] = []
 		settings.securityPoolPolicy.minimumNetRewardAttoEth = 0n
 		const { pool, state, stop } = await serveMockChainRpc(context.mock, settings, account.address, scope, (method, result) => {
 			if (method === 'eth_estimateGas' && typeof result === 'string') estimates.push(BigInt(result))
 		})
 		try {
-			// Cures are unpaid, so the keeper never cures standalone and both winners stay virtual until a funded acquisition.
+			// Removing unbacked commitment is unpaid, so the keeper never does it on its own and both winners stay virtual until a funded acquisition.
 			expect((await bidPosition(reader, context.capital, first.id)).claimed).toBe(false)
 			await context.mock.setBalance(account.address, 100n * unit)
 			const { next, winner } = await distressedSecondWinner(context, keeperOperator, second.id)

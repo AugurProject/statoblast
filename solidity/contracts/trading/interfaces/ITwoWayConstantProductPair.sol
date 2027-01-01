@@ -7,17 +7,12 @@ interface ITwoWayConstantProductPair {
 	enum TradingStatus {
 		Open,
 		QuestionEnded,
-		PoolInactive,
 		UniverseForked,
-		QuestionResolved,
 		Uninitialized
 	}
 
 	function questionLedger() external view returns (IQuestionLedger);
 	function totalSupply() external view returns (uint256);
-	function allowance(address owner, address spender) external view returns (uint256);
-	function transferFrom(address sender, address recipient, uint256 amount) external returns (bool);
-	function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s) external;
 	function getReserves() external view returns (uint256 yesReserve, uint256 noReserve);
 	function quoteExactOutput(bool yesForNo, uint256 amountOut) external view returns (uint256 amountIn);
 	/// @notice Mints 1,000 LP units to the lock and the remaining initial supply to recipient.

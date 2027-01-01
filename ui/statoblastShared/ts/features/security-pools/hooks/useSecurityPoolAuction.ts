@@ -5,14 +5,12 @@ import { useEffect, useMemo, useRef } from 'preact/hooks'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import {
 	buildSecurityPoolAuctionBidRequest,
-	buildSecurityPoolAuctionOpenRequest,
 	buildSecurityPoolAuctionRefundRequest,
 	quoteSecurityPoolAuctionRefund,
 	buildSecurityPoolAuctionMaterializeRequest,
 	buildSecurityPoolAuctionClaimAllRequest,
 	MAX_REPAIR_AUCTION_CLAIM_BATCH,
 	securityPoolAuctionClaimReason,
-	securityPoolAuctionOpeningReason,
 	quoteSecurityPoolAuctionBid,
 	type SecurityPoolAuctionBid,
 	type SecurityPoolForkSnapshot,
@@ -29,6 +27,9 @@ import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/dr
 import { reviewBalance, type ReviewRow } from '../lib/reviewRows.js'
 import * as copy from '../../../copy/securityPoolRepairAuction.js'
 import * as collateralCopy from '../../../copy/collateral.js'
+
+/** The builders' own sentences are complete reasons, so they get no generic prefix. */
+const reasonFrom = (error: unknown) => (error instanceof Error ? error.message : copy.quoteError)
 
 export type SecurityPoolAuctionParameters = { fork: SecurityPoolForkSnapshot | undefined; savedBranch?: { securityPool: Address; universeId: bigint } | undefined; bidder: Address | undefined; actions: SecurityPoolSharedForkParameters['actions'] }
 export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: SecurityPoolAuctionParameters) {
@@ -82,8 +83,9 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 	const savedSnapshot = snapshot === undefined ? saved : undefined
 	const auction = snapshot?.auction
 	const auctionReason = baseReason ?? (auction === undefined ? copy.noAuction : undefined)
-	const openReason = baseReason ?? (snapshot === undefined ? copy.loading : securityPoolAuctionOpeningReason(snapshot))
-	const biddingReason = auctionReason ?? (!auction?.opened ? copy.openFirst : undefined) ?? (auction?.finalized || (snapshot !== undefined && auction !== undefined && snapshot.timestamp >= auction.closesAt) ? copy.closed : undefined)
+	const closed = auction?.finalized || (snapshot !== undefined && auction !== undefined && snapshot.timestamp >= auction.closesAt)
+	const noBidCanEnter = auction?.maximumAdmissibleBidAttoRepPerLot === 0n
+	const biddingReason = auctionReason ?? (closed ? copy.closed : undefined) ?? (noBidCanEnter ? copy.noAdmissibleLimit : undefined)
 	const lots = securityPoolUnsignedId(lotsInput.value)
 	const minimumAttoRepPerLot = securityPoolAmountOrUndefined(repInput.value)
 	const inputReason = (lots === undefined || lots === 0n ? copy.lotsInvalid : undefined) ?? (minimumAttoRepPerLot === undefined || minimumAttoRepPerLot === 0n ? copy.repInvalid : undefined)
@@ -93,7 +95,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		try {
 			quote = quoteSecurityPoolAuctionBid(snapshot, { lots, minimumAttoRepPerLot })
 		} catch (error) {
-			quoteError = getErrorMessage(error, copy.quoteError)
+			quoteError = reasonFrom(error)
 		}
 	}
 	const fundingReason = biddingReason ?? inputReason ?? quoteError
@@ -102,32 +104,31 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		try {
 			buildSecurityPoolAuctionBidRequest(snapshot, quote)
 		} catch (error) {
-			bidReason = getErrorMessage(error, copy.quoteError)
+			bidReason = reasonFrom(error)
 		}
 	}
-	if (bidReason === undefined && snapshot !== undefined && quote !== undefined && snapshot.collateralAllowance < quote.bidAttoEth) bidReason = collateralCopy.approvalRequired
+	if (bidReason === undefined && snapshot !== undefined && quote !== undefined && snapshot.collateralAllowance < quote.bidRawCollateral) bidReason = collateralCopy.approvalRequired
 	const refundReason = (bid: SecurityPoolAuctionBid) => {
 		if (auctionReason !== undefined || snapshot === undefined) return auctionReason ?? copy.loading
 		try {
 			quoteSecurityPoolAuctionRefund(snapshot, bid.id)
 			return undefined
 		} catch (error) {
-			// The quote's own sentence is the complete reason; no generic prefix.
-			return error instanceof Error ? error.message : copy.quoteError
+			return reasonFrom(error)
 		}
 	}
-	// Each bid is claimed on its own; the claim-all action covers every page in one transaction.
+	// Batch claims span all pages and leave distressed repeat claims for individual review.
 	const bidClaimReason = (bid: SecurityPoolAuctionBid) => auctionReason ?? (snapshot === undefined ? copy.loading : securityPoolAuctionClaimReason(snapshot, bid.id))
 	const claimableBidIds = snapshot?.claimableBidIds ?? []
 	const partialBatch = auction?.finalized === true && claimableBidIds.length > 0 && BigInt(claimableBidIds.length) < auction.unclaimedBidCount
 	const claimLabel = partialBatch ? copy.claimAvailableBids : copy.claimAllBids
-	let claimAllReason = auctionReason ?? (auction?.unclaimedBidCount === 0n ? copy.allBidsClaimed : undefined) ?? (claimableBidIds.length === 0 ? (snapshot?.auction?.mergeReason ?? copy.claimAfterClose) : undefined)
+	let claimAllReason =
+		auctionReason ?? (auction?.unclaimedBidCount === 0n ? copy.allBidsClaimed : undefined) ?? (claimableBidIds.length === 0 ? (snapshot?.auction?.mergeReason ?? auction?.bids.find(bid => bid.claimBlocked !== undefined)?.claimBlocked ?? (auction?.finalized ? copy.claimIndividually : copy.claimAfterClose)) : undefined)
 	if (claimAllReason === undefined && snapshot !== undefined) {
 		try {
 			buildSecurityPoolAuctionClaimAllRequest(snapshot, claimableBidIds)
 		} catch (error) {
-			// The claim builder's sentence is the complete reason; the bid-funding prefix does not apply to claims.
-			claimAllReason = error instanceof Error ? error.message : copy.quoteError
+			claimAllReason = reasonFrom(error)
 		}
 	}
 	const run = (
@@ -152,7 +153,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 						if (getActiveBackend() !== backend || currentIdentity.current !== identity) throw new Error(copy.contextChanged)
 						const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 						const latest = await loadSecurityPoolBranchAuction(client, selected.securityPool, selected.bidder, selected.universeId, selected.auction?.bidStart ?? 0n)
-						if (getActiveBackend() !== backend || currentIdentity.current !== identity || latest.chainId !== selected.chainId || latest.auction?.address !== selected.auction?.address || latest.repToken !== selected.repToken || latest.capitalLedger !== selected.capitalLedger) throw new Error(copy.contextChanged)
+						if (getActiveBackend() !== backend || currentIdentity.current !== identity || latest.chainId !== selected.chainId || latest.auction?.address !== selected.auction?.address || latest.repToken !== selected.repToken || latest.underwriterLedger !== selected.underwriterLedger) throw new Error(copy.contextChanged)
 						reviewRows = verify(latest) ?? []
 					},
 				}
@@ -168,7 +169,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 	const verifyQuote = (latest: Awaited<ReturnType<typeof loadSecurityPoolBranchAuction>>) => {
 		if (quote === undefined) throw new Error(copy.quoteError)
 		const fresh = quoteSecurityPoolAuctionBid(latest, quote)
-		if (fresh.bidAttoEth !== quote.bidAttoEth || fresh.minimumPrincipalAttoRep !== quote.minimumPrincipalAttoRep) throw new Error(copy.fundingChanged)
+		if (fresh.bidRawCollateral !== quote.bidRawCollateral || fresh.minimumPrincipalAttoRep !== quote.minimumPrincipalAttoRep) throw new Error(copy.fundingChanged)
 		return fresh
 	}
 	return {
@@ -206,7 +207,6 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		setRep: (value: string) => {
 			repInput.value = value
 		},
-		openReason,
 		fundingReason,
 		bidReason,
 		refundReason,
@@ -223,11 +223,6 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		nextPage: () => {
 			if (auction !== undefined && pageStart.value + 16n < auction.totalBidCount) pageStart.value += 16n
 		},
-		open: () =>
-			run('openSecurityPoolAuction', copy.open, openReason, buildSecurityPoolAuctionOpenRequest, latest => {
-				buildSecurityPoolAuctionOpenRequest(latest)
-				return [{ label: copy.status, value: `${copy.states.unopened} → ${copy.states.bidding}` }]
-			}),
 		bid: () =>
 			run(
 				'bidSecurityPoolAuction',
@@ -235,13 +230,13 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 				bidReason,
 				selected => {
 					if (quote === undefined) throw new Error(copy.quoteError)
-					return { ...buildSecurityPoolAuctionBidRequest(selected, quote), reviewDescription: copy.bidReview(quote.lots, quote.bidAttoEth, quote.minimumAttoRepPerLot, selected.collateral.decimals, selected.collateral.symbol) }
+					return { ...buildSecurityPoolAuctionBidRequest(selected, quote), reviewDescription: copy.bidReview(quote.lots, quote.bidRawCollateral, quote.minimumAttoRepPerLot, selected.collateral.decimals, selected.collateral.symbol) }
 				},
 				latest => {
 					const fresh = verifyQuote(latest)
 					buildSecurityPoolAuctionBidRequest(latest, fresh)
 					const { decimals, symbol } = latest.collateral
-					return [reviewBalance(collateralCopy.walletBalance(symbol), latest.walletCollateral, latest.walletCollateral - fresh.bidAttoEth, decimals, symbol), reviewBalance(copy.lotCount, 0n, fresh.lots, 0)]
+					return [reviewBalance(collateralCopy.walletBalance(symbol), latest.walletCollateral, latest.walletCollateral - fresh.bidRawCollateral, decimals, symbol), reviewBalance(copy.lotCount, 0n, fresh.lots, 0)]
 				},
 			),
 		refund: (bid: SecurityPoolAuctionBid) =>
@@ -263,9 +258,10 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 				`claimSecurityPoolAuctionBid${bid.id}`,
 				copy.claimBid,
 				bidClaimReason(bid),
-				selected => ({ ...buildSecurityPoolAuctionMaterializeRequest(selected, [bid.id]), reviewDescription: copy.claimBidReview(bid.id, (bid.fill?.filledLots ?? 0n) > 0n) }),
+				selected => ({ ...buildSecurityPoolAuctionMaterializeRequest(selected, [bid.id]), reviewDescription: copy.claimBidReview(bid.id, (bid.fill?.filledLots ?? 0n) > 0n, bid.repeatClaim) }),
 				latest => {
 					buildSecurityPoolAuctionMaterializeRequest(latest, [bid.id])
+					if (latest.auction?.bids.find(candidate => candidate.id === bid.id)?.repeatClaim !== bid.repeatClaim) throw new Error(copy.contextChanged)
 				},
 			),
 		claimAllBids: () =>

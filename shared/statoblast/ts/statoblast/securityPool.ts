@@ -1,5 +1,17 @@
+export { loadSecurityPoolStress, securityPoolPreventiveOpportunity, type SecurityPoolStress } from './securityPoolStress.js'
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS, ORACLE_ESCALATION_HALT_MULTIPLIER_BPS } from '../initialReport/oracleInitialReport.js'
-export { securityPoolTakeoverSource, securityPoolTakeoverFill, securityPoolTakeoverTransfer } from './securityPoolTakeover.js'
+export {
+	securityPoolReporterFeeBps,
+	securityPoolSettlementBountyRampSeconds,
+	securityPoolSettlementPaymentAttoEth,
+	securityPoolReporterBudgetAttoRep,
+	type SecurityPoolReporterBudget,
+	securityPoolTakeoverSource,
+	securityPoolTakeoverFill,
+	securityPoolFillRestoresSource,
+	securityPoolRestorativeFill,
+} from './securityPoolTakeover.js'
+import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { type Address, type Hex, encodeAbiParameters, encodeFunctionData, formatUnits, isAddress, isHex, getAddress, parseAbi, parseAbiItem, parseAbiParameters, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 
 export type SecurityPoolOriginConfig = {
@@ -11,8 +23,8 @@ export type SecurityPoolOriginConfig = {
 }
 export type SecurityPoolEconomicsConfig = {
 	annualFeeBps: bigint
-	minimumPurchaseFeeAttoEth: bigint
-	minimumCommitmentAttoEth: bigint
+	minimumPurchaseFeeRawCollateral: bigint
+	minimumCommitmentRawCollateral: bigint
 	minimumOutcomeRate: bigint
 	purchaseFeePeriod: bigint
 	resolutionFeePeriod: bigint
@@ -25,33 +37,39 @@ function address(value: Address, label: string) {
 	if (!isAddress(value) || value.toLowerCase() === zeroAddress) throw new Error(`${label} must be a nonzero address.`)
 }
 
-export const minimumSecurityMultiplierBps = 10_500n
+export const minimumSecurityMultiplierBps = 13_000n
 const maximumFeeBps = 10_000n
 const minimumOutcomeRate = 10n ** 15n
+const outcomeRateScale = 10n ** 18n
 const secondsPerDay = 86_400n
 const minimumPurchaseFeePeriodDays = 1n
 const minimumResolutionFeePeriodDays = 3n
 const maximumFeePeriodDays = 30n
+/** Fee streams end on whole days, so rounding can remove up to one day of a question's fee budget. */
+const feeEndGranularityDays = 1n
 
 export function validateSecurityPoolEconomics(config: SecurityPoolEconomicsConfig) {
 	uint(config.annualFeeBps, 256, 'Annual fee')
-	uint(config.minimumPurchaseFeeAttoEth, 256, 'Minimum purchase fee')
-	uint(config.minimumCommitmentAttoEth, 256, 'Minimum commitment')
+	uint(config.minimumPurchaseFeeRawCollateral, 256, 'Minimum purchase fee')
+	uint(config.minimumCommitmentRawCollateral, 256, 'Minimum commitment')
 	uint(config.minimumOutcomeRate, 256, 'Minimum outcome exchange rate')
 	uint(config.purchaseFeePeriod, 48, 'Purchase fee period')
 	uint(config.resolutionFeePeriod, 48, 'Resolution fee period')
-	if (config.minimumPurchaseFeeAttoEth >= 1n << 128n) throw new Error('Minimum purchase fee exceeds fee stream capacity.')
+	if (config.minimumPurchaseFeeRawCollateral >= 1n << 128n) throw new Error('Minimum purchase fee exceeds fee stream capacity.')
 	if (config.annualFeeBps > maximumFeeBps) throw new Error(`Annual fee cannot exceed ${formatUnits(maximumFeeBps, 2)}%.`)
-	if (config.minimumCommitmentAttoEth === 0n) throw new Error('Minimum commitment must be positive.')
+	if (config.minimumCommitmentRawCollateral === 0n) throw new Error('Minimum commitment must be positive.')
 	if (config.purchaseFeePeriod < minimumPurchaseFeePeriodDays * secondsPerDay || config.purchaseFeePeriod > maximumFeePeriodDays * secondsPerDay) throw new Error(`Purchase fee period must be between ${minimumPurchaseFeePeriodDays} and ${maximumFeePeriodDays} days.`)
 	if (config.resolutionFeePeriod < minimumResolutionFeePeriodDays * secondsPerDay || config.resolutionFeePeriod > maximumFeePeriodDays * secondsPerDay) throw new Error(`Resolution fee period must be between ${minimumResolutionFeePeriodDays} and ${maximumFeePeriodDays} days.`)
-	if (config.minimumOutcomeRate < minimumOutcomeRate || config.minimumOutcomeRate > 10n ** 18n) throw new Error(`Minimum outcome exchange rate must be between ${formatUnits(minimumOutcomeRate, 18)} and 1.`)
+	if (config.minimumOutcomeRate < minimumOutcomeRate || config.minimumOutcomeRate > outcomeRateScale) throw new Error(`Minimum outcome exchange rate must be between ${formatUnits(minimumOutcomeRate, 18)} and 1.`)
+	const feeSeconds = config.resolutionFeePeriod + feeEndGranularityDays * secondsPerDay
+	const requiredFeeBudget = ceilDiv(outcomeRateScale * config.annualFeeBps * feeSeconds, maximumFeeBps * 365n * secondsPerDay)
+	if (config.annualFeeBps > 0n && requiredFeeBudget >= outcomeRateScale - config.minimumOutcomeRate) throw new Error('New questions need room for the resolution fee and some holding fees. Lower the minimum collateral reserved per share, the annual fee or the resolution fee period.')
 }
 
 const securityPoolFactoryAbi = parseAbi(['function deploySecurityPool(bytes configuration) returns (address securityPool)'])
 // These static named groups retain the original twelve-word configuration encoding.
 const securityPoolConfigurationParameters = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address questionAdmissionPolicy,(uint256 annualFeeBps,uint256 minimumPurchaseFeeAttoEth,uint256 minimumCommitmentAttoEth,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint256 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address questionAdmissionPolicy,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 
 /** Every security pool is a clone that binds one word per configuration member. */
@@ -71,7 +89,7 @@ export function buildSecurityPoolDeploymentRequest(parameters: { owner: Address;
 	address(parameters.origin.collateralToken, 'Collateral token')
 	uint(parameters.origin.minimumReportCollateral, 128, 'Report collateral floor')
 	if ((parameters.origin.minimumReportCollateral * ORACLE_ESCALATION_HALT_MULTIPLIER_BPS) / 10_000n >= 1n << 128n) throw new Error('Report collateral floor exceeds oracle halt limit.')
-	if (parameters.economics.minimumCommitmentAttoEth > 100n * ((1n << 128n) - 1n - parameters.origin.minimumReportCollateral)) throw new Error('Minimum commitment exceeds report exposure capacity.')
+	if (parameters.economics.minimumCommitmentRawCollateral > 100n * ((1n << 128n) - 1n - parameters.origin.minimumReportCollateral)) throw new Error('Minimum commitment exceeds report exposure capacity.')
 	let divisor = parameters.origin.securityMultiplierBps
 	let remainder = 10_000n
 	while (remainder !== 0n) [divisor, remainder] = [remainder, divisor % remainder]
@@ -80,7 +98,7 @@ export function buildSecurityPoolDeploymentRequest(parameters: { owner: Address;
 	if (parameters.origin.minimumReportCollateral === 0n) throw new Error('Report collateral floor must be positive.')
 	address(parameters.owner, 'Owner')
 	address(parameters.factory, 'Security pool deployment contract')
-	uint(parameters.origin.universeId, 248, 'Origin universe')
+	uint(parameters.origin.universeId, 256, 'Origin universe')
 	uint(parameters.origin.securityMultiplierBps, 256, 'Security multiplier')
 	uint(parameters.origin.reportPriorityFeeAttoEthPerGas, 256, 'Report priority fee')
 	if (parameters.origin.securityMultiplierBps < minimumSecurityMultiplierBps) throw new Error(`Security multiplier must be at least ${formatUnits(minimumSecurityMultiplierBps, 2)}%.`)
@@ -128,17 +146,19 @@ export {
 	buildSecurityPoolCapitalSetHealthRequest,
 	buildSecurityPoolCapitalDepositAndSetHealthRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
-	buildSecurityPoolCapitalServeRetirementRequest,
+	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,
 	loadSecurityPoolCapitalSnapshot,
 	loadSecurityPoolUnclaimedRepairAuctionBids,
+	securityPoolBackingOpportunity,
 	minimumSecurityPoolHealthFactorBps,
+	securityPoolSafetyBufferBps,
 	loadSecurityPoolClaimableEarnings,
 	type SecurityPoolCapitalSnapshot,
 } from './securityPoolCapital.js'
 /** @public Explicitly bounded commitment takeovers for external keeper implementations. */
-export { buildSecurityPoolCapitalTakeOverWithBoundsRequest } from './securityPoolCapital.js'
-export { buildSecurityPoolCapitalCureRequest } from './securityPoolCapital.js'
+export { buildSecurityPoolCapitalTakeOverBatchRequest, buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest } from './securityPoolCapital.js'
+export { buildSecurityPoolCapitalSettleFreeCutRequest } from './securityPoolCapital.js'
 export { buildSecurityPoolMintRequest, loadSecurityPoolMintQuote } from './securityPoolMint.js'
 /** @public External clients can register an admitted question independently of purchasing shares. */
 export { buildSecurityPoolAddQuestionRequest } from './securityPoolMint.js'
@@ -147,8 +167,7 @@ export {
 	buildSecurityPoolForkPreparationRequest,
 	buildSecurityPoolForkStartRequest,
 	buildSecurityPoolForkFinalizeRequest,
-	buildSecurityPoolForkRecoveryRequest,
-	buildSecurityPoolRecoveryRightsTransferRequest,
+	decodeBranchStage,
 	decodeForkPhase,
 	loadSecurityPoolForkSnapshot,
 	type SecurityPoolForkSnapshot,
@@ -156,11 +175,20 @@ export {
 /** @public Schemas for external clients that attach owner operations to price reports. */
 export type { SecurityPoolReportOperation, SecurityPoolReportOperations } from './securityPoolPrice.js'
 export {
-	/** @public Price-report sponsorship with attached owner operations, for external clients. */
-	buildSecurityPoolPriceOperationsRequest,
+	SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS,
+	SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS,
+	buildSecurityPoolPriceTakeoverRequest,
+	securityPoolReportedPosition,
+	securityPoolReportedPrices,
+	securityPoolTakeoverRewardFloor,
+	securityPoolReportedRewardFloor,
+} from './securityPoolReportedTakeover.js'
+export {
+	SECURITY_POOL_REPORT_INCLUSION_SECONDS,
 	loadSecurityPoolPriceSnapshot,
 	quoteSecurityPoolPriceFunding,
-	buildSecurityPoolPricePreparationRequest,
+	/** @internal Production callers attach takeovers. Tests also send other operation batches. */
+	buildSecurityPoolPriceOperationsRequest,
 	buildSecurityPoolPriceRequest,
 	buildSecurityPoolPriceApprovalRequest,
 	buildSecurityPoolPriceWrapRequest,
@@ -168,9 +196,7 @@ export {
 } from './securityPoolPrice.js'
 export {
 	loadSecurityPoolAuctionSnapshot,
-	securityPoolAuctionOpeningReason,
 	quoteSecurityPoolAuctionBid,
-	buildSecurityPoolAuctionOpenRequest,
 	buildSecurityPoolAuctionBidRequest,
 	buildSecurityPoolAuctionMaterializeRequest,
 	buildSecurityPoolAuctionClaimAllRequest,

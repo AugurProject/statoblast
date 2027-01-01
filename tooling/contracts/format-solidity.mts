@@ -14,7 +14,7 @@ function projectPath(filePath: string): string {
 
 // Keep imported compatibility contracts and upstream token implementations intact.
 export async function collectSolidityFiles(): Promise<string[]> {
-	const upstream = /^(?:vendor\/|statoblast\/openOracle\/|ERC20\.sol$|statoblast\/(?:tokens\/ERC1155|Multicall3|WETH9)\.sol$)/
+	const upstream = /^(?:statoblast\/openOracle\/|ERC20\.sol$|statoblast\/(?:tokens\/ERC1155|Multicall3|WETH9)\.sol$)/
 	return await walkFiles(contractsRoot, { include: file => file.endsWith('.sol') && !upstream.test(path.relative(contractsRoot, file).replaceAll('\\', '/')) })
 }
 

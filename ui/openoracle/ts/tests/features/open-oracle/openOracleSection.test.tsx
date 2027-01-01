@@ -1,5 +1,6 @@
 /// <reference types="bun-types" />
 
+import { withFakeClock } from '@zoltar/ui-core-shared/tests/testUtils/fakeClock.js'
 import { getAddress, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
@@ -7,7 +8,7 @@ import { TransactionActionButton, TransactionActionButtonLockProvider } from '@z
 import { expectTransactionButtonDisabled, expectTransactionButtonEnabled } from '@zoltar/ui-core-shared/tests/testUtils/transactionActionButton.js'
 import { getLocalEntityScope } from '@zoltar/ui-core-shared/hooks/useLocalEntities.js'
 import { readFavoriteEntries, resetLocalEntityStoreForTesting, setEntityFavorite } from '@zoltar/ui-core-shared/lib/localEntityStore.js'
-import { installDomEnvironment } from '@zoltar/ui-core-shared/tests/testUtils/domEnvironment.js'
+import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { fireEvent, within, waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
 import type { OpenOracleReportDetails, OpenOracleReportSummary, OpenOracleReportSummaryPage } from '@zoltar/ui-statoblast-shared/types/contracts.js'
@@ -26,6 +27,8 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { createAccountState as createEmptyAccountState } from '@zoltar/ui-core-shared/tests/testUtils/accountFixtures.js'
 import { isObjectRecord } from '@zoltar/core-shared/validation/guards'
+import { createOpenOracleReportDetails } from './openOracleReportFixture.js'
+import { createOpenOracleSectionProps as createSectionProps, TOKEN_UNITS } from './openOracleSectionFixture.js'
 
 type VNodeLike = {
 	props: Record<string, unknown>
@@ -33,7 +36,6 @@ type VNodeLike = {
 }
 
 const REPORTER = getAddress('0x3000000000000000000000000000000000000000')
-const TOKEN_UNITS = 10n ** 18n
 
 function isVNodeLike(value: unknown): value is VNodeLike {
 	return isObjectRecord(value) && 'type' in value && 'props' in value && isObjectRecord(value['props'])
@@ -126,51 +128,6 @@ function createOpenOracleForm(overrides: Partial<OpenOracleFormState> = {}): Ope
 	}
 }
 
-function createOpenOracleReportDetails(overrides: Partial<OpenOracleReportDetails> = {}): OpenOracleReportDetails {
-	return {
-		callbackContract: zeroAddress,
-		callbackGasLimit: 0,
-		trustedSettlementCallback: false,
-		currentBlockNumber: 0n,
-		currentAmount1: 0n,
-		currentAmount2: 0n,
-		currentReporter: zeroAddress,
-		currentTime: 0n,
-		disputeDelay: 3600n,
-		disputeOccurred: false,
-		escalationHalt: 5n * 10n ** 17n,
-		exactToken1Report: 10n ** 18n,
-
-		feePercentage: 1000000000000000n,
-		initialReporter: zeroAddress,
-		isDistributed: false,
-		lastReportOppoTime: 0n,
-		multiplier: 2n * 10n ** 18n,
-		numReports: 0n,
-		openOracleAddress: '0x1000000000000000000000000000000000000000',
-		price: 0n,
-		protocolFee: 0n,
-		protocolFeeRecipient: zeroAddress,
-		reportId: 7n,
-		reportTimestamp: 0n,
-		settlementTime: 86400n,
-		settlementTimestamp: 0n,
-		settlerRewardAttoEth: 10n ** 15n,
-		stateHash: '0x1234000000000000000000000000000000000000000000000000000000000000',
-		timeType: true,
-		token1: '0x2000000000000000000000000000000000000000',
-		token1Decimals: 18,
-		token1Symbol: 'REPv2',
-		token2: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
-		token2Decimals: 18,
-		token2Symbol: 'WETH',
-		trackDisputes: false,
-		feesOnlyAtHalt: false,
-		flexibleEscalation: false,
-		...overrides,
-	}
-}
-
 function createOpenOracleTokenAccessState(overrides: Partial<OpenOracleSectionProps['openOracleTokenAccessState']> = {}): OpenOracleSectionProps['openOracleTokenAccessState'] {
 	return {
 		token1Approval: {
@@ -195,42 +152,8 @@ function createOpenOracleTokenAccessState(overrides: Partial<OpenOracleSectionPr
 	}
 }
 
-function createOpenOracleSectionProps(overrides: Partial<OpenOracleSectionProps> = {}): OpenOracleSectionProps {
-	return {
-		accountState: createAccountState(),
-		activeView: 'browse',
-		environmentReady: true,
-		environmentRefreshKey: 0,
-		loadingOpenOracleCreate: false,
-		onActiveViewChange: () => undefined,
-		onApproveToken1: () => undefined,
-		onApproveToken2: () => undefined,
-		onCancelOpenOracleWithdrawalBalanceCheck: () => undefined,
-		onCreateOpenOracleGame: () => undefined,
-		onDisputeReport: () => undefined,
-		onLoadOracleReport: () => undefined,
-		onOpenOracleCreateFormChange: () => undefined,
-		onOpenOracleFormChange: () => undefined,
-		onSettleReport: () => undefined,
-		onWithdrawOpenOracleBalance: () => undefined,
-		onWrapDisputeWeth: () => undefined,
-		openOracleActiveAction: undefined,
-		openOracleActiveWithdrawalBalance: undefined,
-		openOracleCreateForm: getDefaultOpenOracleCreateFormState(),
-		openOracleDisputeSubmission: undefined,
-		openOracleError: undefined,
-		openOracleForm: createOpenOracleForm(),
-		openOracleReportLookupState: 'unknown',
-		openOracleReportDetails: undefined,
-		openOracleResult: undefined,
-		openOracleTokenAccessState: createOpenOracleTokenAccessState(),
-		openOracleWithdrawalBalanceChecking: false,
-		openOracleWithdrawalReviewMessage: undefined,
-		openOracleWithdrawableBalances: undefined,
-		openOracleWithdrawableBalancesError: undefined,
-		openOracleWithdrawableBalancesLoading: false,
-		...overrides,
-	}
+function createOpenOracleSectionProps(overrides: Partial<OpenOracleSectionProps> = {}) {
+	return createSectionProps({ accountState: createAccountState(), activeView: 'browse', openOracleForm: createOpenOracleForm(), openOracleTokenAccessState: createOpenOracleTokenAccessState(), ...overrides })
 }
 
 async function flushAsyncWork() {
@@ -275,20 +198,12 @@ function seedFavoriteReports(reports: readonly OpenOracleReportSummary[]) {
 	for (const report of reports) setEntityFavorite(scope, report.reportId.toString(), true)
 }
 
-/** Each browse test starts with an empty browser store; `seed` runs against the fresh document before rendering. */
-async function renderBrowseSection(overrides: Partial<OpenOracleSectionProps> = {}, seed?: () => void) {
-	const domEnvironment = installDomEnvironment()
-	resetLocalEntityStoreForTesting()
+const { trackRendered } = installDomTestLifecycle({ beforeTest: resetLocalEntityStoreForTesting, afterTest: resetLocalEntityStoreForTesting })
+
+/** Renders the section; `seed` fills the browser store first. */
+async function renderSection(overrides: Partial<OpenOracleSectionProps> = {}, seed?: () => void) {
 	seed?.()
-	const rendered = await renderIntoDocument(<OpenOracleSection {...createOpenOracleSectionProps(overrides)} />)
-	return {
-		cleanup: async () => {
-			await rendered.cleanup()
-			resetLocalEntityStoreForTesting()
-			domEnvironment.cleanup()
-		},
-		container: rendered.container,
-	}
+	return trackRendered(await renderIntoDocument(<OpenOracleSection {...createOpenOracleSectionProps(overrides)} />))
 }
 
 function getRenderedReportTitles() {
@@ -429,157 +344,115 @@ function createApprovedTokenAccessState(approvedAmount: bigint, overrides: Parti
 void describe('OpenOracleSection', () => {
 	test('allows token approval when the wallet can pay gas but is short of the settler reward', async () => {
 		const approve = mock(() => undefined)
-		const environment = installDomEnvironment()
 		const props = createOpenOracleSectionProps({
 			activeView: 'create',
 			accountState: createAccountState({ ethBalanceAttoEth: 10n ** 15n }),
 			openOracleCreateForm: { ...getDefaultOpenOracleCreateFormState(), token1Address: '0x2000000000000000000000000000000000000000', token2Address: '0x3000000000000000000000000000000000000000', exactToken1Report: '1', initialToken2Amount: '1', settlerRewardEthAmount: '0.1' },
 		})
-		const rendered = await renderIntoDocument(<OpenOracleSection {...props} loadCreateTokenMetadata={async (_address, kind) => ({ status: 'success', decimals: 18, symbol: kind === 'Base' ? 'REP' : 'WETH' })} loadCreateFunding={async () => ({ balance: 10n ** 20n, allowance: 0n })} onApproveCreateToken={approve} />)
-		try {
-			await waitFor(() => {
-				const approvalButtons = within(document.body).getAllByRole('button', { name: /^Approve / })
-				expect(approvalButtons).toHaveLength(2)
-				expect(approvalButtons.every(button => button.getAttribute('aria-disabled') !== 'true' && !button.hasAttribute('disabled'))).toBe(true)
-			})
-			expectTransactionButtonDisabled(document.body, 'Create standalone OpenOracle report')
-		} finally {
-			await rendered.cleanup()
-			environment.cleanup()
-		}
+		trackRendered(await renderIntoDocument(<OpenOracleSection {...props} loadCreateTokenMetadata={async (_address, kind) => ({ status: 'success', decimals: 18, symbol: kind === 'Base' ? 'REP' : 'WETH' })} loadCreateFunding={async () => ({ balance: 10n ** 20n, allowance: 0n })} onApproveCreateToken={approve} />))
+		await waitFor(() => {
+			const approvalButtons = within(document.body).getAllByRole('button', { name: /^Approve / })
+			expect(approvalButtons).toHaveLength(2)
+			expect(approvalButtons.every(button => button.getAttribute('aria-disabled') !== 'true' && !button.hasAttribute('disabled'))).toBe(true)
+		})
+		expectTransactionButtonDisabled(document.body, 'Create standalone OpenOracle report')
 	})
 
 	test.each([
 		{ pendingReportId: '7', locked: true },
 		{ pendingReportId: '8', locked: false },
 	])('uses the canonical scope for a leading-zero ID with pending report $pendingReportId', async ({ pendingReportId, locked }) => {
-		const environment = installDomEnvironment()
 		const onSettleReport = mock(() => undefined)
-		const rendered = await renderIntoDocument(
-			<TransactionActionButtonLockProvider lock={{ lockedScopes: [[`open-oracle-report:${pendingReportId}`]], promptOpen: false }}>
-				<OpenOracleSection
-					{...createOpenOracleSectionProps({
-						activeView: 'selected-report',
-						onSettleReport,
-						openOracleForm: createOpenOracleForm({ reportId: '07' }),
-						openOracleReportLookupState: 'ready',
-						openOracleReportDetails: createOpenOracleReportDetails({ currentReporter: REPORTER, currentTime: 161n, reportTimestamp: 100n, settlementTime: 60n }),
-					})}
-				/>
-			</TransactionActionButtonLockProvider>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<TransactionActionButtonLockProvider lock={{ lockedScopes: [[`open-oracle-report:${pendingReportId}`]], promptOpen: false }}>
+					<OpenOracleSection
+						{...createOpenOracleSectionProps({
+							activeView: 'selected-report',
+							onSettleReport,
+							openOracleForm: createOpenOracleForm({ reportId: '07' }),
+							openOracleReportLookupState: 'ready',
+							openOracleReportDetails: createOpenOracleReportDetails({ currentReporter: REPORTER, currentTime: 161n, reportTimestamp: 100n, settlementTime: 60n }),
+						})}
+					/>
+				</TransactionActionButtonLockProvider>,
+			),
 		)
-		try {
-			if (locked) {
-				expectTransactionButtonDisabled(rendered.container, 'Settle report')
-			} else {
-				expectTransactionButtonEnabled(rendered.container, 'Settle report')
-			}
-			fireEvent.click(within(rendered.container).getByRole('button', { name: 'Settle report' }))
-			expect(onSettleReport).toHaveBeenCalledTimes(locked ? 0 : 1)
-		} finally {
-			await rendered.cleanup()
-			environment.cleanup()
+		if (locked) {
+			expectTransactionButtonDisabled(rendered.container, 'Settle report')
+		} else {
+			expectTransactionButtonEnabled(rendered.container, 'Settle report')
 		}
+		fireEvent.click(within(rendered.container).getByRole('button', { name: 'Settle report' }))
+		expect(onSettleReport).toHaveBeenCalledTimes(locked ? 0 : 1)
 	})
 
 	test('announces a create failure exactly once', async () => {
-		const rendered = await renderBrowseSection({ activeView: 'create', openOracleError: 'Create request failed' })
-		try {
-			expect([...rendered.container.querySelectorAll('[role="alert"]')].filter(node => node.textContent?.includes('Create request failed'))).toHaveLength(1)
-		} finally {
-			await rendered.cleanup()
-		}
+		const rendered = await renderSection({ activeView: 'create', openOracleError: 'Create request failed' })
+		expect([...rendered.container.querySelectorAll('[role="alert"]')].filter(node => node.textContent?.includes('Create request failed'))).toHaveLength(1)
 	})
 
 	void test('renders block-based report clocks as blocks instead of timestamps', async () => {
-		const domEnvironment = installDomEnvironment()
-		const rendered = await renderIntoDocument(
-			<OpenOracleSection
-				{...createOpenOracleSectionProps({
-					activeView: 'selected-report',
-					openOracleReportDetails: createOpenOracleReportDetails({
-						currentBlockNumber: 300n,
-						currentReporter: REPORTER,
-						reportTimestamp: 123n,
-						settlementTimestamp: 234n,
-						timeType: false,
-					}),
-					openOracleReportLookupState: 'ready',
-				})}
-			/>,
-		)
+		await renderSection({
+			activeView: 'selected-report',
+			openOracleReportDetails: createOpenOracleReportDetails({
+				currentBlockNumber: 300n,
+				currentReporter: REPORTER,
+				reportTimestamp: 123n,
+				settlementTimestamp: 234n,
+				timeType: false,
+			}),
+			openOracleReportLookupState: 'ready',
+		})
 
-		try {
-			const documentQueries = within(document.body)
-			expect(documentQueries.getByText('Report block')).not.toBeNull()
-			expect(documentQueries.getByText('Settlement block')).not.toBeNull()
-			expect(documentQueries.getByText('Block 123')).not.toBeNull()
-			expect(documentQueries.getByText('Block 234')).not.toBeNull()
-		} finally {
-			await rendered.cleanup()
-			domEnvironment.cleanup()
-		}
+		const documentQueries = within(document.body)
+		expect(documentQueries.getByText('Report block')).not.toBeNull()
+		expect(documentQueries.getByText('Settlement block')).not.toBeNull()
+		expect(documentQueries.getByText('Block 123')).not.toBeNull()
+		expect(documentQueries.getByText('Block 234')).not.toBeNull()
 	})
 
 	void test('names the canonical WETH as ETH in report price directions but keeps the token symbol for token actions', async () => {
-		const domEnvironment = installDomEnvironment()
-		const rendered = await renderIntoDocument(
-			<OpenOracleSection
-				{...createOpenOracleSectionProps({
-					activeView: 'selected-report',
-					openOracleReportDetails: createOpenOracleReportDetails({
-						currentReporter: REPORTER,
-						price: 3n * 10n ** 30n,
-						reportTimestamp: 100n,
-						token1: getWethAddress(),
-						token1Symbol: 'WETH',
-						token2: getAddress('0x2000000000000000000000000000000000000000'),
-						token2Symbol: 'REP',
-					}),
-					openOracleReportLookupState: 'ready',
-				})}
-			/>,
-		)
+		await renderSection({
+			activeView: 'selected-report',
+			openOracleReportDetails: createOpenOracleReportDetails({
+				currentReporter: REPORTER,
+				price: 3n * 10n ** 30n,
+				reportTimestamp: 100n,
+				token1: getWethAddress(),
+				token1Symbol: 'WETH',
+				token2: getAddress('0x2000000000000000000000000000000000000000'),
+				token2Symbol: 'REP',
+			}),
+			openOracleReportLookupState: 'ready',
+		})
 
-		try {
-			const text = document.body.textContent ?? ''
-			expect(text).toContain('REP per ETH')
-			expect(text).not.toContain('per WETH')
-			expect(text).toContain('WETH / REP')
-		} finally {
-			await rendered.cleanup()
-			domEnvironment.cleanup()
-		}
+		const text = document.body.textContent ?? ''
+		expect(text).toContain('REP per ETH')
+		expect(text).not.toContain('per WETH')
+		expect(text).toContain('WETH / REP')
 	})
 
 	void test('keeps the symbol of a non-canonical token named WETH in report price directions', async () => {
-		const browse = await renderBrowseSection({}, () => seedFavoriteReports([createReportSummary(1n, { token1: getAddress('0x5000000000000000000000000000000000000000'), token1Symbol: 'WETH', token2Symbol: 'REP' })]))
-		try {
-			expect(document.body.textContent).toContain('REP per WETH')
-		} finally {
-			await browse.cleanup()
-		}
+		await renderSection({}, () => seedFavoriteReports([createReportSummary(1n, { token1: getAddress('0x5000000000000000000000000000000000000000'), token1Symbol: 'WETH', token2Symbol: 'REP' })]))
+		expect(document.body.textContent).toContain('REP per WETH')
 	})
 
 	void test('renders block-based favorite summary clocks as blocks', async () => {
-		const browse = await renderBrowseSection({}, () => seedFavoriteReports([createReportSummary(1n, { settlementTimestamp: 234n, timeType: false })]))
-		try {
-			const documentQueries = within(document.body)
-			const searchInput = documentQueries.getByLabelText('Search reports')
-			if (!(searchInput instanceof window.HTMLInputElement)) throw new Error('Expected report search input')
-			expect(searchInput.placeholder).toBe('Report ID, token, or address')
-			expect(documentQueries.getByText('Report block')).not.toBeNull()
-			expect(documentQueries.getByText('Settlement block')).not.toBeNull()
-			expect(documentQueries.getByText('Block 123')).not.toBeNull()
-			expect(documentQueries.getByText('Block 234')).not.toBeNull()
-		} finally {
-			await browse.cleanup()
-		}
+		await renderSection({}, () => seedFavoriteReports([createReportSummary(1n, { settlementTimestamp: 234n, timeType: false })]))
+		const documentQueries = within(document.body)
+		const searchInput = documentQueries.getByLabelText('Search reports')
+		if (!(searchInput instanceof window.HTMLInputElement)) throw new Error('Expected report search input')
+		expect(searchInput.placeholder).toBe('Report ID, token, or address')
+		expect(documentQueries.getByText('Report block')).not.toBeNull()
+		expect(documentQueries.getByText('Settlement block')).not.toBeNull()
+		expect(documentQueries.getByText('Block 123')).not.toBeNull()
+		expect(documentQueries.getByText('Block 234')).not.toBeNull()
 	})
 
 	void test('opens on favorite reports from the browser cache without reading OpenOracle', async () => {
 		let browseLoadAttempts = 0
-		const browse = await renderBrowseSection(
+		await renderSection(
 			{
 				loadBrowseReports: async pageIndex => {
 					browseLoadAttempts += 1
@@ -595,17 +468,13 @@ void describe('OpenOracleSection', () => {
 				setEntityFavorite(scope, '3', true)
 			},
 		)
-		try {
-			expect(browseLoadAttempts).toBe(0)
-			expect(getRenderedReportTitles()).toEqual(['REPv2 / WETH · report #3'])
-			expect(within(document.body).getByRole('button', { name: 'Favorite: REPv2 / WETH · report #3' }).getAttribute('aria-pressed')).toBe('true')
-			expect(within(document.body).getByText('Favorites (1)')).not.toBeNull()
-			expect(document.body.textContent).not.toMatch(/Downloaded|Discover/)
-			expect(within(document.body).queryByRole('button', { name: 'Show downloaded reports' })).toBeNull()
-			expect(browseLoadAttempts).toBe(0)
-		} finally {
-			await browse.cleanup()
-		}
+		expect(browseLoadAttempts).toBe(0)
+		expect(getRenderedReportTitles()).toEqual(['REPv2 / WETH · report #3'])
+		expect(within(document.body).getByRole('button', { name: 'Favorite: REPv2 / WETH · report #3' }).getAttribute('aria-pressed')).toBe('true')
+		expect(within(document.body).getByText('Favorites (1)')).not.toBeNull()
+		expect(document.body.textContent).not.toMatch(/Downloaded|Discover/)
+		expect(within(document.body).queryByRole('button', { name: 'Show downloaded reports' })).toBeNull()
+		expect(browseLoadAttempts).toBe(0)
 	})
 
 	void test('searches and filters every favorite report without scanning', async () => {
@@ -615,130 +484,156 @@ void describe('OpenOracleSection', () => {
 			if (reportId === 2n) return createReportSummary(reportId, { isDistributed: true })
 			return createReportSummary(reportId)
 		})
-		const browse = await renderBrowseSection({}, () => seedFavoriteReports(reports))
-		try {
-			const documentQueries = within(document.body)
-			expect(getRenderedReportTitles()).toHaveLength(12)
-			await typeSearch('dai')
-			expect(getRenderedReportTitles()).toEqual(['DAI / WETH · report #5'])
-			expect(documentQueries.getByText('1 of 12 reports shown.')).not.toBeNull()
-			await typeSearch('no such token')
-			expect(documentQueries.queryByText(/reports shown/)).toBeNull()
-			expect(documentQueries.getByText('No favorite reports match the current search and status filters.')).not.toBeNull()
-			await typeSearch('')
-			await selectStatus('settled')
-			expect(getRenderedReportTitles()).toEqual(['REPv2 / WETH · report #2'])
-			expect(readFavoriteEntries(getLocalEntityScope('openoracle', 'oracleReport'))).toHaveLength(12)
-		} finally {
-			await browse.cleanup()
-		}
+		await renderSection({}, () => seedFavoriteReports(reports))
+		const documentQueries = within(document.body)
+		expect(getRenderedReportTitles()).toHaveLength(12)
+		await typeSearch('dai')
+		expect(getRenderedReportTitles()).toEqual(['DAI / WETH · report #5'])
+		expect(documentQueries.getByText('1 of 12 reports shown.')).not.toBeNull()
+		await typeSearch('no such token')
+		expect(documentQueries.queryByText(/reports shown/)).toBeNull()
+		expect(documentQueries.getByText('No favorite reports match the current search and status filters.')).not.toBeNull()
+		await typeSearch('')
+		await selectStatus('settled')
+		expect(getRenderedReportTitles()).toEqual(['REPv2 / WETH · report #2'])
+		expect(readFavoriteEntries(getLocalEntityScope('openoracle', 'oracleReport'))).toHaveLength(12)
 	})
 
 	void test('opens a cached report ID from empty favorites without a downloaded shortcut', async () => {
 		const onLoadOracleReport = mock(async (_reportId?: string) => undefined)
-		const browse = await renderBrowseSection({ onLoadOracleReport }, () => {
+		await renderSection({ onLoadOracleReport }, () => {
 			openOracleReportDownloadStore.record(getLocalEntityScope('openoracle', 'oracleReport'), [{ data: createReportSummary(4n), id: '4' }])
 		})
-		try {
-			expect(within(document.body).getByText('No favorite reports yet')).not.toBeNull()
-			expect(document.body.textContent).not.toMatch(/Downloaded|Discover/)
-			await typeSearch('#4')
-			await clickButton('Open report #4')
-			expect(onLoadOracleReport).toHaveBeenCalledWith('4')
-		} finally {
-			await browse.cleanup()
-		}
+		expect(within(document.body).getByText('No favorite reports yet')).not.toBeNull()
+		expect(document.body.textContent).not.toMatch(/Downloaded|Discover/)
+		await typeSearch('#4')
+		await clickButton('Open report #4')
+		expect(onLoadOracleReport).toHaveBeenCalledWith('4')
 	})
 
 	void test('removes an unstarred report from favorites while keeping its cached summary', async () => {
-		const browse = await renderBrowseSection({}, () => seedFavoriteReports([createReportSummary(3n)]))
-		try {
-			await clickButton('Favorite: REPv2 / WETH · report #3')
-			expect(getRenderedReportTitles()).toEqual([])
-			expect(within(document.body).getByText('Favorites (0)')).not.toBeNull()
-			const scope = getLocalEntityScope('openoracle', 'oracleReport')
-			expect(readFavoriteEntries(scope)).toEqual([])
-			expect(openOracleReportDownloadStore.read(scope).map(entry => entry.id)).toEqual(['3'])
-		} finally {
-			await browse.cleanup()
-		}
+		await renderSection({}, () => seedFavoriteReports([createReportSummary(3n)]))
+		await clickButton('Favorite: REPv2 / WETH · report #3')
+		expect(getRenderedReportTitles()).toEqual([])
+		expect(within(document.body).getByText('Favorites (0)')).not.toBeNull()
+		const scope = getLocalEntityScope('openoracle', 'oracleReport')
+		expect(readFavoriteEntries(scope)).toEqual([])
+		expect(openOracleReportDownloadStore.read(scope).map(entry => entry.id)).toEqual(['3'])
 	})
 
 	void test('offers to open a report ID that is not downloaded', async () => {
 		const onOpenOracleFormChange = mock((_update: Partial<OpenOracleFormState>) => undefined)
 		const onActiveViewChange = mock((_view: string) => undefined)
 		const onLoadOracleReport = mock((_reportId: string | undefined) => undefined)
-		const browse = await renderBrowseSection({ onActiveViewChange, onLoadOracleReport, onOpenOracleFormChange })
-		try {
-			await typeSearch('#42')
-			await clickButton('Open report #42')
-			expect(onOpenOracleFormChange).toHaveBeenCalledWith({ reportId: '42' })
-			expect(onLoadOracleReport).toHaveBeenCalledWith('42')
-			expect(onActiveViewChange).not.toHaveBeenCalled()
-		} finally {
-			await browse.cleanup()
-		}
+		await renderSection({ onActiveViewChange, onLoadOracleReport, onOpenOracleFormChange })
+		await typeSearch('#42')
+		await clickButton('Open report #42')
+		expect(onOpenOracleFormChange).toHaveBeenCalledWith({ reportId: '42' })
+		expect(onLoadOracleReport).toHaveBeenCalledWith('42')
+		expect(onActiveViewChange).not.toHaveBeenCalled()
 	})
 
 	void test('keeps favorites available before the environment is ready without scanning', async () => {
 		const loadBrowseReports = mock(async () => createReportPage(0, 0n, []))
-		const browse = await renderBrowseSection({ environmentReady: false, loadBrowseReports }, () => seedFavoriteReports([createReportSummary(3n)]))
-		try {
-			expect(getRenderedReportTitles()).toEqual(['REPv2 / WETH · report #3'])
-			expect(document.body.textContent).not.toMatch(/Downloaded|Discover/)
-			expect(loadBrowseReports).not.toHaveBeenCalled()
-		} finally {
-			await browse.cleanup()
-		}
+		await renderSection({ environmentReady: false, loadBrowseReports }, () => seedFavoriteReports([createReportSummary(3n)]))
+		expect(getRenderedReportTitles()).toEqual(['REPv2 / WETH · report #3'])
+		expect(document.body.textContent).not.toMatch(/Downloaded|Discover/)
+		expect(loadBrowseReports).not.toHaveBeenCalled()
+	})
+
+	void test('keeps the confirmed report accessible and alerts after two missing downloads', async () => {
+		await withFakeClock(async ({ advance }) => {
+			const loadBrowseReports = mock(async () => createReportPage(0, 8n, [createReportSummary(8n)]))
+			const browse = await renderSection({ activeView: 'create', loadBrowseReports, openOracleResult: { action: 'createReportInstance', reportId: 9n, hash: '0x1234000000000000000000000000000000000000000000000000000000000000' } })
+			const alerts: unknown[] = []
+			window.addEventListener('zoltar:flow-alert', event => {
+				if (event instanceof CustomEvent) alerts.push(event.detail)
+			})
+			await advance(0)
+			expect(browse.container.textContent).toContain('missing from your downloaded reports')
+			expect(browse.container.textContent).toContain('Open report #9')
+			expect(alerts).toEqual([])
+			await advance(5000)
+			expect(loadBrowseReports).toHaveBeenCalledTimes(2)
+			expect(alerts).toEqual(['created_oracle_report_missing'])
+		})
+	})
+
+	void test('a stalled report download alerts at one minute without losing the receipt', async () => {
+		await withFakeClock(async ({ advance }) => {
+			const browse = await renderSection({ activeView: 'create', loadBrowseReports: async () => await new Promise<never>(() => {}), openOracleResult: { action: 'createReportInstance', reportId: 9n, hash: '0x1234000000000000000000000000000000000000000000000000000000000000' } })
+			const alert = mock(() => undefined)
+			window.addEventListener('zoltar:flow-alert', alert)
+			await advance(59999)
+			expect(alert).not.toHaveBeenCalled()
+			await advance(1)
+			expect(alert).toHaveBeenCalledTimes(1)
+			expect(browse.container.textContent).toContain('missing from your downloaded reports')
+			expect(browse.container.textContent).toContain('Open report #9')
+		})
+	})
+
+	void test('a rejected page clears its warning if the retry downloads the confirmed ID', async () => {
+		await withFakeClock(async ({ advance }) => {
+			let calls = 0
+			const browse = await renderSection({
+				activeView: 'create',
+				loadBrowseReports: async () => {
+					if (++calls === 1) throw new Error('Offline')
+					return createReportPage(0, 9n, [createReportSummary(9n)])
+				},
+				openOracleResult: { action: 'createReportInstance', reportId: 9n, hash: '0x1234000000000000000000000000000000000000000000000000000000000000' },
+			})
+			const alert = mock(() => undefined)
+			window.addEventListener('zoltar:flow-alert', alert)
+			await advance(0)
+			expect(browse.container.textContent).toContain('missing from your downloaded reports')
+			await advance(5000)
+			await advance(60000)
+			expect(browse.container.textContent).not.toContain('missing from your downloaded reports')
+			expect(alert).not.toHaveBeenCalled()
+		})
 	})
 
 	void test('adds a newly created report to the downloaded reports without favoriting it', async () => {
-		const browse = await renderBrowseSection({
+		await renderSection({
 			activeView: 'create',
 			loadBrowseReports: async pageIndex => createReportPage(pageIndex, 9n, [createReportSummary(9n)]),
 			openOracleResult: { action: 'createReportInstance', hash: '0x1234000000000000000000000000000000000000000000000000000000000000' },
 		})
-		try {
-			await flushAsyncWork()
-			const scope = getLocalEntityScope('openoracle', 'oracleReport')
-			expect(openOracleReportDownloadStore.read(scope).map(entry => entry.id)).toEqual(['9'])
-			expect(readFavoriteEntries(scope)).toEqual([])
-		} finally {
-			await browse.cleanup()
-		}
+		await flushAsyncWork()
+		const scope = getLocalEntityScope('openoracle', 'oracleReport')
+		expect(openOracleReportDownloadStore.read(scope).map(entry => entry.id)).toEqual(['9'])
+		expect(readFavoriteEntries(scope)).toEqual([])
 	})
 
 	void test('favorites an opened report once and keeps an un-star after the report refreshes', async () => {
 		const openedReport = createOpenOracleReportDetails({ currentReporter: REPORTER, reportTimestamp: 100n })
 		const selectedProps = { activeView: 'selected-report' as const, openOracleReportDetails: openedReport, openOracleReportLookupState: 'ready' as const }
-		const browse = await renderBrowseSection(selectedProps)
-		try {
-			const scope = getLocalEntityScope('openoracle', 'oracleReport')
-			const star = within(document.body).getByRole('button', { name: 'Favorite: Report #7' })
-			expect(star.getAttribute('aria-pressed')).toBe('true')
-			expect(readFavoriteEntries(scope).map(entry => entry.id)).toEqual(['7'])
-			await act(() => {
-				fireEvent.click(star)
-			})
-			expect(readFavoriteEntries(scope)).toEqual([])
-			// A refresh keeps the loaded details while the lookup is loading, then replaces them.
-			await act(() => {
-				render(<OpenOracleSection {...createOpenOracleSectionProps({ ...selectedProps, openOracleReportLookupState: 'loading' })} />, browse.container)
-			})
-			await act(() => {
-				render(<OpenOracleSection {...createOpenOracleSectionProps({ ...selectedProps, openOracleReportDetails: { ...openedReport, currentAmount1: 5n } })} />, browse.container)
-			})
-			expect(readFavoriteEntries(scope)).toEqual([])
-			expect(openOracleReportDownloadStore.read(scope).map(entry => entry.data.currentAmount1)).toEqual([5n])
-			await act(() => {
-				render(<OpenOracleSection {...createOpenOracleSectionProps()} />, browse.container)
-			})
-			expect(within(document.body).getByText('No favorite reports yet')).not.toBeNull()
-			expect(within(document.body).queryByRole('button', { name: 'Show downloaded reports' })).toBeNull()
-			expect(getRenderedReportTitles()).toEqual([])
-		} finally {
-			await browse.cleanup()
-		}
+		const browse = await renderSection(selectedProps)
+		const scope = getLocalEntityScope('openoracle', 'oracleReport')
+		const star = within(document.body).getByRole('button', { name: 'Favorite: Report #7' })
+		expect(star.getAttribute('aria-pressed')).toBe('true')
+		expect(readFavoriteEntries(scope).map(entry => entry.id)).toEqual(['7'])
+		await act(() => {
+			fireEvent.click(star)
+		})
+		expect(readFavoriteEntries(scope)).toEqual([])
+		// A refresh keeps the loaded details while the lookup is loading, then replaces them.
+		await act(() => {
+			render(<OpenOracleSection {...createOpenOracleSectionProps({ ...selectedProps, openOracleReportLookupState: 'loading' })} />, browse.container)
+		})
+		await act(() => {
+			render(<OpenOracleSection {...createOpenOracleSectionProps({ ...selectedProps, openOracleReportDetails: { ...openedReport, currentAmount1: 5n } })} />, browse.container)
+		})
+		expect(readFavoriteEntries(scope)).toEqual([])
+		expect(openOracleReportDownloadStore.read(scope).map(entry => entry.data.currentAmount1)).toEqual([5n])
+		await act(() => {
+			render(<OpenOracleSection {...createOpenOracleSectionProps()} />, browse.container)
+		})
+		expect(within(document.body).getByText('No favorite reports yet')).not.toBeNull()
+		expect(within(document.body).queryByRole('button', { name: 'Show downloaded reports' })).toBeNull()
+		expect(getRenderedReportTitles()).toEqual([])
 	})
 
 	void test('disables dispute before dispute delay and disables settle before settlement time', () => {
@@ -760,16 +655,6 @@ void describe('OpenOracleSection', () => {
 		expect(getTextContent(section).includes('Blocked:')).toBe(false)
 		expect(getSectionTitles(section)).toContain('Current report state')
 		expect(getSectionTitles(section)).not.toContain('Dispute Report')
-	})
-
-	void test('keeps the dispute action disabled within the reserve before settlement opens', () => {
-		const section = renderDisputeActionSection({
-			openOracleReportDetails: createDisputableReportDetails({ currentTime: 299n }),
-		})
-		const disputeButton = requireButton(section, 'Dispute & swap')
-		expect(getButtonDisabled(disputeButton)).toBe(true)
-		expect(getButtonDisabledReason(disputeButton)).toMatch(/ends too soon/)
-		expect(findButton(section, 'Settle report #7')).toBeUndefined()
 	})
 
 	void test('renders dispute approval controls and blocks submit until required approvals are present', () => {
@@ -911,14 +796,10 @@ void describe('OpenOracleSection', () => {
 })
 
 test('native report credit has one ETH row and withdrawal action (#1696)', async () => {
-	const rendered = await renderBrowseSection({
+	const rendered = await renderSection({
 		activeView: 'selected-report',
 		openOracleReportDetails: createOpenOracleReportDetails({ currentReporter: REPORTER, reportTimestamp: 100n, settlementTimestamp: 160n, token1: zeroAddress, token1Symbol: 'ETH', token1Decimals: 18, isDistributed: true }),
 		openOracleWithdrawableBalances: { ethAttoEth: TOKEN_UNITS, token1: TOKEN_UNITS, token2: 0n },
 	})
-	try {
-		expect(within(rendered.container).getAllByRole('button', { name: 'Withdraw ETH' })).toHaveLength(1)
-	} finally {
-		await rendered.cleanup()
-	}
+	expect(within(rendered.container).getAllByRole('button', { name: 'Withdraw ETH' })).toHaveLength(1)
 })

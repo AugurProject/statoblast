@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { test_ConstantsCouplingHarness_ConstantsCouplingHarness as harnessArtifact, statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact } from '../types/contractArtifact'
+import { test_ConstantsCouplingHarness_ConstantsCouplingHarness as harnessArtifact, statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact } from '../types/contractArtifact'
 import { deployContract } from '../testSupport/deployContract'
 import { getSecurityPoolModuleByteCode } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
@@ -37,16 +37,16 @@ describe('protocol constant coupling', () => {
 	test('the fork response, payout split, fee-end depth and clone layout stay coupled', async () => {
 		const harness = await deployContract(client, encodeDeployData({ abi: harnessArtifact.abi, bytecode: `0x${harnessArtifact.evm.bytecode.object}` }))
 		const constants = await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'coupling' })
-		const collateralLedger = await installRuntime(collateralLedgerArtifact, '0x0000000000000000000000000000000000c01001')
-		// The granularity is an immutable of the canonical collateral ledger implementation.
-		const collateralLedgerImplementation = await deployContract(client, getSecurityPoolModuleByteCode('securityPoolCollateralLedgerImplementation'))
-		const feeEndLimit = await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'FEE_END_LIMIT' })
-		const feeEndGranularity = await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedgerImplementation, functionName: 'feeEndGranularity' })
+		const claimLedger = await installRuntime(claimLedgerArtifact, '0x0000000000000000000000000000000000c01001')
+		// The granularity is an immutable of the canonical claim ledger implementation.
+		const claimLedgerImplementation = await deployContract(client, getSecurityPoolModuleByteCode('securityPoolClaimLedgerImplementation'))
+		const feeEndLimit = await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'FEE_END_LIMIT' })
+		const feeEndGranularity = await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedgerImplementation, functionName: 'feeEndGranularity' })
 
 		// One three-day response period: game activation, the initial reporting response window and the minimum resolution fee period.
 		expect(constants.forkResponseDelay).toBe(3n * DAY)
 		expect(constants.activationDelay).toBe(constants.forkResponseDelay)
-		expect(constants.escalationTimeLength).toBe(7n * WEEK)
+		expect(constants.escalationDuration).toBe(7n * WEEK)
 		// Reward and burn split binding capital; after an own-question fork the child escrow (2N − T/d)
 		// covers winners (N + reward) only when the minimum burn divisor is large enough.
 		expect(constants.rewardNumerator + constants.burnNumerator).toBe(constants.payoutDenominator)

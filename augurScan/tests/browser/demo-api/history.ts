@@ -1,18 +1,18 @@
 import { requiredArrayItem } from '../../../browser/api-decoding.ts'
-import { demoAmmPriceHistory, demoDenseUniswapRepEthPriceHistory, demoRepEthPriceHistory, demoUniswapRepEthPriceHistory } from '../demo-fixtures.ts'
+import { demoAmmPriceHistory, demoDenseUniswapRepPriceHistory, demoRepCollateralPriceHistory, demoUniswapRepPriceHistory } from '../demo-fixtures.ts'
 import { demoAddress, demoHash } from './chain-fixtures.ts'
 import type { DemoEnvironment } from './environment.ts'
 
 const historyPageSlice = <T>(records: readonly T[], split: number, offset: number) => (offset === 0 ? records.slice(split) : records.slice(0, split))
-const demoDisplayedRepEthPrices = <T extends { rep_per_eth_1e18: string }>(priceDemo: string | null, repEthPrices: readonly T[], firstRepEthPrice: T): T[] => {
-	if (priceDemo === 'constant-zero') return [{ ...firstRepEthPrice, rep_per_eth_1e18: '0' }]
-	if (priceDemo === 'constant-nonzero') return [firstRepEthPrice]
-	if (priceDemo === 'constant-repeated') return repEthPrices.slice(0, 3).map(price => ({ ...price, rep_per_eth_1e18: firstRepEthPrice.rep_per_eth_1e18 }))
-	return [...repEthPrices]
+const demoDisplayedRepCollateralPrices = <T extends { rep_per_collateral_scaled: string }>(priceDemo: string | null, repCollateralPrices: readonly T[], firstRepCollateralPrice: T): T[] => {
+	if (priceDemo === 'constant-zero') return [{ ...firstRepCollateralPrice, rep_per_collateral_scaled: '0' }]
+	if (priceDemo === 'constant-nonzero') return [firstRepCollateralPrice]
+	if (priceDemo === 'constant-repeated') return repCollateralPrices.slice(0, 3).map(price => ({ ...price, rep_per_collateral_scaled: firstRepCollateralPrice.rep_per_collateral_scaled }))
+	return [...repCollateralPrices]
 }
-const demoUniswapPrices = (priceDemo: string | null) => (priceDemo === 'eight' ? demoDenseUniswapRepEthPriceHistory() : demoUniswapRepEthPriceHistory())
+const demoUniswapPrices = (priceDemo: string | null) => (priceDemo === 'eight' ? demoDenseUniswapRepPriceHistory() : demoUniswapRepPriceHistory())
 const DEMO_OPEN_ORACLE_HISTORY = [
-	{ event_name: 'ReportSubmitted', summary: 'REP/ETH report submitted' },
+	{ event_name: 'ReportSubmitted', summary: 'REP/collateral report submitted' },
 	{ event_name: 'ReportDisputed', summary: 'Replacement round accepted' },
 	{ event_name: 'PriceReported', summary: 'Coordinator accepted the settled price' },
 ] as const
@@ -70,19 +70,19 @@ export const demoHistory = (env: DemoEnvironment, path: string) => {
 	}
 	if (type === 'pools') {
 		const poolItem = demoPools.find(item => item.pool_address === parts[6]) ?? requiredArrayItem(demoPools, 0, 'Default demo pool')
-		const collateral = demoSeries(poolItem.settlement_collateral_atto_eth)
+		const collateral = demoSeries(poolItem.settlement_raw_collateral)
 		const shareSupply = demoSeries(poolItem.share_token_supply_atto_shares, 12, 0.3)
 		const hasAmm = poolItem.question_id === mainnetDemoQuestion.question_id
-		const hasRepEthPrices = poolItem !== requiredArrayItem(demoPools, 2, 'REP price demo pool')
-		const repEthPrices = demoRepEthPriceHistory().map(price => ({ ...price, rep_per_eth_1e18: String(BigInt(price.rep_per_eth_1e18) * collateralScale) }))
-		const firstRepEthPrice = requiredArrayItem(repEthPrices, 0, 'Demo REP/ETH price')
-		const displayedRepEthPrices = demoDisplayedRepEthPrices(priceDemo, repEthPrices, firstRepEthPrice)
+		const hasRepCollateralPrices = poolItem !== requiredArrayItem(demoPools, 2, 'REP price demo pool')
+		const repCollateralPrices = demoRepCollateralPriceHistory().map(price => ({ ...price, rep_per_collateral_scaled: String(BigInt(price.rep_per_collateral_scaled) * collateralScale) }))
+		const firstRepCollateralPrice = requiredArrayItem(repCollateralPrices, 0, 'Demo REP/collateral price')
+		const displayedRepCollateralPrices = demoDisplayedRepCollateralPrices(priceDemo, repCollateralPrices, firstRepCollateralPrice)
 		return pagedHistory(
 			{
 				snapshots: collateral.map((value, index) => ({
 					timestamp: new Date(Date.now() - (11 - index) * 7 * 86_400_000).toISOString(),
 					block_number: String(23100000 + index * 7700),
-					settlement_collateral_atto_eth: value,
+					settlement_raw_collateral: value,
 					reason: index === 0 ? 5 : 0,
 					share_token_supply_atto_shares: requiredArrayItem(shareSupply, index, 'Demo share supply point'),
 				})),
@@ -97,10 +97,10 @@ export const demoHistory = (env: DemoEnvironment, path: string) => {
 						}
 					: undefined,
 				ammPrices: hasAmm ? demoAmmPriceHistory() : [],
-				repEthPrices: hasRepEthPrices ? displayedRepEthPrices : [],
-				uniswapRepEthPrices: hasRepEthPrices ? demoUniswapPrices(priceDemo) : [],
-				openOracleHistory: hasRepEthPrices
-					? displayedRepEthPrices.slice(-3).map((price, index) => ({
+				repCollateralPrices: hasRepCollateralPrices ? displayedRepCollateralPrices : [],
+				uniswapRepPrices: hasRepCollateralPrices ? demoUniswapPrices(priceDemo) : [],
+				openOracleHistory: hasRepCollateralPrices
+					? displayedRepCollateralPrices.slice(-3).map((price, index) => ({
 							timestamp: price.timestamp,
 							block_number: price.block_number,
 							...DEMO_OPEN_ORACLE_HISTORY[Math.min(index, DEMO_OPEN_ORACLE_HISTORY.length - 1)],
@@ -109,7 +109,7 @@ export const demoHistory = (env: DemoEnvironment, path: string) => {
 						}))
 					: [],
 			},
-			['snapshots', 'events', 'ammPrices', 'repEthPrices', 'uniswapRepEthPrices', 'openOracleHistory'],
+			['snapshots', 'events', 'ammPrices', 'repCollateralPrices', 'uniswapRepPrices', 'openOracleHistory'],
 		)
 	}
 	if (type === 'universes') {

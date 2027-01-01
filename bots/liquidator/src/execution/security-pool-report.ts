@@ -1,12 +1,16 @@
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
 import type { OperatorSettings } from '#config/settings'
-import type { RuntimeState } from '#state/operator-state'
+import { recordActivity, type RuntimeState } from '#state/operator-state'
+import { reportSettlementGas } from '#core/security-pool-report-strategy'
 import type { SecurityPoolObservation } from '#monitoring/security-pool-monitor'
-import { sharedPoolPriceFeedAbi, openOracleAbi } from '@zoltar/bot-shared/contracts/abi'
+import { sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeFunctionData, type Account, type Chain, type Transport, type WalletClient, type createRpcEndpointPool } from '@zoltar/bot-shared/ethereum'
 import { SecurityPoolGasBudgetExceeded, SecurityPoolOpportunityExpired } from './security-pool-executor.ts'
 import { readSecurityPoolExecutionSnapshot } from './security-pool-execution-snapshot.ts'
-import { submitCall } from './submit-call.ts'
+import { EarlySimulationFailed, submitCall } from './submit-call.ts'
+
+// Ethereum blocks are at least one slot apart, so a settlement sent this early can only land once it is valid.
+const SLOT_SECONDS = 12n
 
 type Wallet = WalletClient<Transport, Chain, Account>
 type RpcPool = ReturnType<typeof createRpcEndpointPool>
@@ -48,20 +52,22 @@ export async function executePendingSecurityPoolReport(wallet: Wallet, settings:
 	// settlement ceiling even when the candidate's own price window has closed.
 	if (initial.details.baseFee > pending.maxSettlementBaseFee && !initial.details.terminalRecovery) return 'waiting'
 	if (!current.selected || !current.approvedUniverse || !settings.runtime.execute || !settings.securityPoolPolicy.allowFundedTakeovers) return 'waiting'
-	if (settledAt === 0n && current.snapshot.timestamp < reportedAt + settlementTime) return 'waiting'
+	const eligibleAt = reportedAt + settlementTime
+	if (settledAt === 0n && current.snapshot.timestamp + SLOT_SECONDS < eligibleAt) return 'waiting'
 	const request =
 		settledAt !== 0n
 			? { to: current.snapshot.priceFeed, value: 0n, data: encodeFunctionData({ abi: sharedPoolPriceFeedAbi, functionName: 'recoverReport', args: [pending.id] }) }
 			: {
-					to: pending.oracle,
+					// The feed holds the bounty and pays it only for settlements it relays.
+					to: current.snapshot.priceFeed,
 					value: 0n,
 					data: encodeFunctionData({
-						abi: openOracleAbi,
+						abi: sharedPoolPriceFeedAbi,
 						functionName: 'settle',
 						args: [pending.id, [amount1, amount2, reporter, reportedAt, settledAt, token1, oppoTime, settlementTime, halt, recipient, bounty, token2, count, delay, fee, multiplier, callback, callbackGas, protocolFee, flags], [pending.id, ...pending.helper]],
 					}),
 				}
-	const gas = settledAt !== 0n ? 'estimate' : callbackGas + callbackGas / 63n + 350_000n
+	const gas = settledAt !== 0n ? 'estimate' : reportSettlementGas(callbackGas)
 	const label = settledAt === 0n ? 'Settle sponsored takeover report' : 'Recover settled sponsored report'
 	const revalidate = async () => {
 		const refreshed = await refresh()
@@ -70,7 +76,7 @@ export async function executePendingSecurityPoolReport(wallet: Wallet, settings:
 		if (next === undefined || next.id !== pending.id || next.game.some((value, index) => value !== pending.game[index])) throw new SecurityPoolOpportunityExpired('Sponsored report changed before settlement')
 	}
 	if (current.walletAttoEth < settings.strategy.maximumGasCostAttoEth + settings.securityPoolPolicy.walletReserveAttoEth) throw new SecurityPoolOpportunityExpired('Report settlement would consume ETH reserve')
-	await submit(
+	const submission = submit(
 		wallet,
 		settings,
 		state,
@@ -78,6 +84,9 @@ export async function executePendingSecurityPoolReport(wallet: Wallet, settings:
 		{
 			...request,
 			gas,
+			// A lower fee cap keeps the settlement inside the operator's budget when the base fee has risen.
+			capFeeToGasBudget: true,
+			simulationTimestamp: settledAt === 0n && current.snapshot.timestamp < eligibleAt ? eligibleAt : undefined,
 			maxFeePerGasCap: initial.details.terminalRecovery ? undefined : pending.maxSettlementBaseFee,
 			reportOperations: { feed: current.snapshot.priceFeed, reportId: pending.id },
 			label,
@@ -89,5 +98,15 @@ export async function executePendingSecurityPoolReport(wallet: Wallet, settings:
 		},
 		'liquidation',
 	)
+	try {
+		await submission
+	} catch (error) {
+		// Sending early is only a head start. If the endpoint cannot simulate the next block's time, try again once the
+		// report is eligible. Failures after signing keep their ordinary handling.
+		if (!(error instanceof EarlySimulationFailed)) throw error
+		if (error.cause instanceof SecurityPoolOpportunityExpired) throw error.cause
+		recordActivity(state, { kind: 'liquidation', status: 'info', message: 'Early report settlement unavailable; retry when the report is eligible', details: errorMessage(error.cause) })
+		return 'waiting'
+	}
 	return 'submitted'
 }

@@ -91,6 +91,7 @@
 				<h3 id="transfers">Asset supply, permissions and delivery</h3>
 				<p>For the original universe, REPv2 counts its own supply plus legacy REP held outside addresses 0 and 1. Moving legacy REP from an ordinary holder to address 1 and minting the same amount of REPv2 leaves that total unchanged. Zoltar subtracts the burns it tracks. The <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/README.md#genesis-rep-supply">Lean proof and deployment checks</a> cover this calculation. Whether burned REP stays out of circulation is a separate question.</p>
 				<p>For a given transfer, proven delivery or a successful balance check with accurate changes establishes the amount received. A recipient without code needs no ERC-1155 callback. Exact bounty funding needs no refund.</p>
+				<p>Activating a fork branch approves the collateral its <a href="../explanation/collateral-repair-auctions.html">repair auction</a> raised, even when that is nothing. If the collateral token rejects an approval of zero, as BNB on Ethereum does, a branch that raised nothing never activates, and its collateral and REP stay locked. Pool creation does not check for this. If a token refuses the burn address, an auction’s surplus collateral stays in the auction.</p>
 				<ul class="assumption-grid">
 					<li id="a-retirement">
 						<h3><span class="assumption-id">A-RETIREMENT</span> Retired REP</h3>
@@ -208,7 +209,7 @@
 				</ul>
 				<h3 id="fork-selection">Does the truthful universe need a majority?</h3>
 				<p>No majority of users, REP or <a href="./glossary.html#underwriting-commitment">underwriting commitments</a> is assumed. <a href="../explanation/zoltar.html#migration-turnout">Zoltar migration</a> lets the same credit mint REP in multiple children. For a truthful service, the application must use the correct answer by its deadline even if another branch attracts more activity. A lying universe can retain value.</p>
-				<p>In the <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Audit.lean">minorityRecovery example</a>, the application uses the truthful branch. With 4 of 10 commitment units and 8 of 40 REP units, that branch reaches its 10-unit cash target with demand for six lots in the <a href="./glossary.html#collateral-repair-auction">Collateral Repair Auction</a>. Without bids it falls short. Having enough cash when the branch <a href="../explanation/statoblast.html#security-pool-shared-forks">becomes operational</a> does not establish that the beneficiary receives it.</p>
+				<p>In the <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Audit.lean">minorityRecovery example</a>, the application uses the truthful branch. With 4 of 10 commitment units and 800 of 4,000 REP units, that branch carries 2 cash units. It reaches its 10-unit cash target with demand for eight lots in the <a href="./glossary.html#collateral-repair-auction">Collateral Repair Auction</a>. Without bids it stays at 2. Having enough cash when the branch <a href="../explanation/statoblast.html#security-pool-shared-forks">becomes operational</a> does not establish that the beneficiary receives it.</p>
 				<p>Repeated forks can reduce backing even when each child receives most of its parent’s cash. With no other cash flows, two successive allocations of 80% take 100 units to 80 and then 64. A floor of 75 holds only at the first activation.</p>
 				<h3 id="configuration-check">Configuration check</h3>
 				<p>A fork threshold is a separate constraint. A child with only 40 minted REP cannot meet a 50 REP threshold <a href="../explanation/zoltar.html#migration-turnout">until more REP migrates</a>.</p>
@@ -297,11 +298,10 @@
 				</ul>
 				<h3 id="correction-test">When can an inaccurate report be corrected?</h3>
 				<p>A funded observer needs <a href="#a-resources">available resources</a>, an accurate signal, a reason or obligation to act and a timely opportunity for the same proposal. The transaction must also satisfy the <a href="./open-oracle.html">feed rules</a>. A quiet round alone establishes none of these conditions.</p>
-				<p>A repair auction must open at least one day before close. Its closing observation must come from the final day. A single observation can satisfy both timing rules only if the observation and opening occur exactly one day before close. An earlier observation requires a later qualifying update.</p>
 				<h3 id="incentive-analysis">Would the observer act?</h3>
 				<p>Suppose a successful correction protects 10 units of the observer’s collateral and costs 3. If nobody else acts and there are no other payoffs, acting gains 7. If someone else will certainly correct in time, acting still costs 3 but protects no additional collateral. A forecast based on <a href="#a-response">A-RESPONSE</a> compares the perceived gain over the best alternative with the allowed decision error.</p>
 				<h3 id="eligibility-proof">Time until settlement eligibility</h3>
-				<p>Each successful replacement restarts the settlement clock. If <a href="#a-traffic">A-TRAFFIC</a> gives each replacement a weight of at least one and bounds their total by <code>cap</code>, eligibility occurs within <code>(cap + 1) × settlementTime</code> of the current report. Each replacement must arrive before the preceding period ends. Acceptance still depends on a valid call, funding, freshness and the <a href="./open-oracle.html#settlement-base-fee-cap">base-fee cap</a>.</p>
+				<p>Each successful replacement restarts the settlement clock. If <a href="#a-traffic">A-TRAFFIC</a> gives each replacement a weight of at least one and bounds their total by <code>cap</code>, eligibility occurs within <code>(cap + 1) × settlementTime</code> of the current report. Each replacement must arrive before the preceding period ends. Acceptance still depends on a valid call, funding, freshness and the <a href="./open-oracle.html#settlement-base-fee-cap">report’s base-fee cap</a>. A security pool’s feed opens its next report only after this one is accepted or rejected.</p>
 				<h3 id="exposure">Economic bounds</h3>
 				<p>These bounds concern actual costs, collectible payments and retained rights. A claim that a deviation loses money can use them without predicting whether anyone will try it.</p>
 				<ul class="assumption-grid">
@@ -452,15 +452,15 @@
 					</li>
 					<li id="excluded-guarantee-eg02">
 						<strong>EG02.</strong>
-						A <a href="./glossary.html#collateral-repair-auction">Collateral Repair Auction</a> may raise less than its repair target. The child then activates with migrated collateral plus accepted auction collateral.
+						A <a href="./glossary.html#collateral-repair-auction">Collateral Repair Auction</a> may raise less than its repair target. The child then activates with migrated collateral plus accepted auction collateral. After a <a href="../explanation/collateral-repair-auctions.html#deep-fall">deep fall of the REP price</a>, or with <a href="../explanation/collateral-repair-auctions.html#branch-doubt">enough doubt that the branch is the true one</a>, it should be expected to raise nothing.
 					</li>
 					<li id="excluded-guarantee-eg03">
 						<strong>EG03.</strong>
-						Shared security pools bound ordinary commitment growth by the accepted report’s exposure limit and require a separate funded proof for additional growth. Settlement does not prove external price correctness.
+						Shared security pools bound commitment growth by the accepted report’s exposure limit. Further growth needs a larger accepted report. Settlement does not prove external price correctness.
 					</li>
 					<li id="excluded-guarantee-eg04">
 						<strong>EG04.</strong>
-						Shared security pools keep concurrent reports’ funding separate, credited to each report’s sponsor, but cannot guarantee that any particular disputed report settles within a bounded time. A participant with enough capital can keep correcting one candidate without blocking other independently funded candidates.
+						A security pool cannot guarantee that a new price arrives within a bounded time. Its feed handles one report at a time, and a participant with enough capital can keep disputing it. That <a href="./open-oracle.html#pending-report-stall">holds back every new price</a> for that pool and universe, including the liquidations and exits that need one.
 					</li>
 					<li id="excluded-guarantee-eg05">
 						<strong>EG05.</strong>
@@ -469,6 +469,26 @@
 					<li id="excluded-guarantee-eg06">
 						<strong>EG06.</strong>
 						Reporter escrow is separate from saleable auction inventory. A losing escalation claim pays its committed depositor nothing, and reporting claims remain subject to the game and fork rules. Segregation does not guarantee a successful report or a particular REP value.
+					</li>
+					<li id="excluded-guarantee-eg07">
+						<strong>EG07.</strong>
+						<a href="../explanation/liquidations.html#rule">Liquidation</a> guarantees neither a free repair nor a deadline for one. Backing counts without individual settlement, but changing a position requires someone to pay gas. <a href="../explanation/liquidations.html#demand-before-price">Purchases and exits before an adverse price is accepted</a> can leave too little spare commitment for a full repair. Rounding and the minimum commitment can further limit a free cut. A takeover can cost the provider all its pledged REP before a price correction arrives.
+					</li>
+					<li id="excluded-guarantee-eg08">
+						<strong>EG08.</strong>
+						A security pool has no guaranteed exit window between forks. From a fork until the child branch activates, holders cannot redeem <a href="./glossary.html#complete-set">complete sets</a>, and owners cannot withdraw pledged REP or reduce commitments. Anyone able to pay the <a href="./glossary.html#fork-threshold">fork threshold</a> can fork the child before it activates. Each such fork costs one <a href="./glossary.html#fork-haircut">fork haircut</a>, keeps these exits closed for at least nine more weeks, and can be repeated in the next generation. Owners can still withdraw unpledged REP, and holders can still redeem winning shares of final questions.
+					</li>
+					<li id="excluded-guarantee-eg09">
+						<strong>EG09.</strong>
+						A fork does not guarantee that a child receives all the collateral behind its claims. Collateral above the <a href="../explanation/collateral-repair-auctions.html#carried-collateral">carried limit</a> stays locked in the parent, including all of it when no owner chooses a branch.
+					</li>
+					<li id="excluded-guarantee-eg10">
+						<strong>EG10.</strong>
+						A security pool does not prevent a profit from <a href="../explanation/collateral-repair-auctions.html#late-purchases">complete sets bought just before a fork</a>. If owners split across branches, the buyer can be paid in more than one child, and earlier holders of the winning outcome can receive less than they would without the purchase.
+					</li>
+					<li id="excluded-guarantee-eg11">
+						<strong>EG11.</strong>
+						A fork does not guarantee that choosing a false branch loses money. The choice gives up the owner’s pledged REP in the true branch, but it also moves part of the pool’s collateral to the false one, where the owner can collect it with false-outcome shares. It can pay after a deep fall of the REP price, or when few others bid in the true branch’s Collateral Repair Auction. Holders of true-outcome shares then bear any shortfall that bids do not cover. See <a href="../explanation/collateral-repair-auctions.html#false-choice-pays">when choosing a false branch can pay</a>.
 					</li>
 				</ul>
 			</section>

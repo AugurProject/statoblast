@@ -39,7 +39,7 @@ test('keeps each Uniswap pool as a provenance-preserving sparse series on one va
 			fee_hundredths_bip: '3000',
 			quote_symbol: 'WETH',
 			event_name: 'Swap',
-			rep_per_eth_1e18: '19000000000000000000',
+			rep_per_quote_1e18: '19000000000000000000',
 		},
 		{
 			timestamp: '2026-08-09T00:00:00.000Z',
@@ -50,7 +50,7 @@ test('keeps each Uniswap pool as a provenance-preserving sparse series on one va
 			fee_hundredths_bip: '3000',
 			quote_symbol: 'WETH',
 			event_name: 'Sync',
-			rep_per_eth_1e18: '18000000000000000000',
+			rep_per_quote_1e18: '18000000000000000000',
 		},
 	])
 
@@ -62,7 +62,7 @@ test('keeps each Uniswap pool as a provenance-preserving sparse series on one va
 	expect(firstRow['uniswap_price_1']).toBeUndefined()
 	expect(secondRow).toMatchObject({ market_id: '0xpool-b', uniswap_price_1: '19000000000000000000' })
 	expect(model.sharedRange).toEqual([18, 19])
-	expect(model.latestObservation).toMatchObject({ market_id: '0xpool-b', rep_per_eth_1e18: '19000000000000000000' })
+	expect(model.latestObservation).toMatchObject({ market_id: '0xpool-b', rep_per_quote_1e18: '19000000000000000000' })
 	expect(uniswapPriceProvenance(model.latestObservation)).toBe('V3 · 0.3% · WETH · 0xpool-b')
 })
 
@@ -76,8 +76,8 @@ test('does not put unlike ETH and USDC quote units on one numeric axis', () => {
 		event_name: 'Swap',
 	}
 	const model = uniswapPriceChartModel([
-		{ ...common, market_id: '0xeth', quote_symbol: 'WETH', rep_per_eth_1e18: '19000000000000000000' },
-		{ ...common, market_id: '0xusd', quote_symbol: 'USDC', rep_per_eth_1e18: '4200000000000000' },
+		{ ...common, market_id: '0xeth', quote_symbol: 'WETH', rep_per_quote_1e18: '19000000000000000000' },
+		{ ...common, market_id: '0xusd', quote_symbol: 'USDC', rep_per_quote_1e18: '4200000000000000' },
 	])
 	expect(model.sharedRange).toBeUndefined()
 })
@@ -91,7 +91,7 @@ test('keeps incompatible Uniswap liquidity measures in provenance-labeled sparse
 		quote_symbol: 'WETH',
 		quote_decimals: 18,
 		event_name: 'Swap',
-		rep_per_eth_1e18: '19000000000000000000',
+		rep_per_quote_1e18: '19000000000000000000',
 	}
 	const model = uniswapLiquidityChartModel([
 		{ ...common, venue: 'v2', market_id: '0xv2', event_name: 'Sync', liquidity_value: '900' },
@@ -110,7 +110,7 @@ test('keeps incompatible Uniswap liquidity measures in provenance-labeled sparse
 })
 
 test('scales liquidity using both token decimals and preserves fractional token values', () => {
-	const common = { timestamp: '2026-08-10T00:00:00.000Z', block_number: '12', contract_address: '0xcontract', fee_hundredths_bip: '500', event_name: 'Swap', rep_per_eth_1e18: '1000000000000000000' }
+	const common = { timestamp: '2026-08-10T00:00:00.000Z', block_number: '12', contract_address: '0xcontract', fee_hundredths_bip: '500', event_name: 'Swap', rep_per_quote_1e18: '1000000000000000000' }
 	for (const quote_decimals of [6, 18]) {
 		for (const venue of ['v2', 'v3', 'v4']) {
 			const decimals = venue === 'v2' ? 18 + quote_decimals : (18 + quote_decimals) / 2
@@ -127,7 +127,7 @@ test('scales liquidity using both token decimals and preserves fractional token 
 })
 
 test('does not guess liquidity units from a token symbol when decimals are missing', () => {
-	const model = uniswapLiquidityChartModel([{ timestamp: '2026-08-10T00:00:00Z', block_number: '1', contract_address: '0xcontract', fee_hundredths_bip: '500', event_name: 'Swap', rep_per_eth_1e18: '1', venue: 'v3', market_id: '0xpool', quote_symbol: 'USDC', liquidity_value: '123' }])
+	const model = uniswapLiquidityChartModel([{ timestamp: '2026-08-10T00:00:00Z', block_number: '1', contract_address: '0xcontract', fee_hundredths_bip: '500', event_name: 'Swap', rep_per_quote_1e18: '1', venue: 'v3', market_id: '0xpool', quote_symbol: 'USDC', liquidity_value: '123' }])
 	expect(model.rows).toEqual([])
 	expect(model.unavailableCount).toBe(1)
 })

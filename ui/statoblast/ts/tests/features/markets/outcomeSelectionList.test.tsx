@@ -8,18 +8,10 @@ import { describe, expect, test } from 'bun:test'
 import { act } from 'preact/test-utils'
 
 describe('OutcomeSelectionList', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('renders an empty-state message when no items are available', async () => {
-		const renderedComponent = await renderIntoDocument(<OutcomeSelectionList emptyMessage='No target child universes available.' items={[]} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<OutcomeSelectionList emptyMessage='No target child universes available.' items={[]} />))
 
 		expect(within(document.body).getByText('No target child universes available.')).not.toBeNull()
 	})
@@ -27,32 +19,33 @@ describe('OutcomeSelectionList', () => {
 	test('renders selected and disabled states and only triggers enabled items', async () => {
 		let enabledSelections = 0
 		let disabledSelections = 0
-		const renderedComponent = await renderIntoDocument(
-			<OutcomeSelectionList
-				items={[
-					{
-						details: 'Selected',
-						key: 'yes',
-						label: 'Yes',
-						onSelect: () => {
-							enabledSelections += 1
+		trackRendered(
+			await renderIntoDocument(
+				<OutcomeSelectionList
+					items={[
+						{
+							details: 'Selected',
+							key: 'yes',
+							label: 'Yes',
+							onSelect: () => {
+								enabledSelections += 1
+							},
+							selected: true,
 						},
-						selected: true,
-					},
-					{
-						details: 'Disabled',
-						disabled: true,
-						key: 'no',
-						label: 'No',
-						onSelect: () => {
-							disabledSelections += 1
+						{
+							details: 'Disabled',
+							disabled: true,
+							key: 'no',
+							label: 'No',
+							onSelect: () => {
+								disabledSelections += 1
+							},
+							selected: false,
 						},
-						selected: false,
-					},
-				]}
-			/>,
+					]}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const enabledButton = within(document.body).getByRole('button', { name: /^Yes/ }) as HTMLButtonElement
 		const disabledButton = within(document.body).getByRole('button', { name: /^No/ }) as HTMLButtonElement

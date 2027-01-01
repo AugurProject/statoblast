@@ -30,9 +30,9 @@ function externalToken(id: string, address: string, pins: unknown): Target {
 export function mainnetTargets(genesis: 'yes' | 'no', pins: unknown): Target[] {
 	const profile = getGenesisNetworkProfile(MAINNET_NETWORK_PROFILE, genesis)
 	const hashes = { ...EXPECTED_BOOTSTRAP_DESCENDANT_RUNTIME_CODE_HASHES.mainnet, ...(genesis === 'no' ? EXPECTED_NO_BOOTSTRAP_DESCENDANT_RUNTIME_CODE_HASHES.mainnet : {}) }
-	const oracle = getZoltarSteps(profile).find(step => step.id === 'deploymentStatusOracle')
-	if (!oracle) throw new Error('Missing Zoltar deployment status oracle')
-	const steps = [...getDeploymentSteps(profile), { ...oracle, id: 'zoltarDeploymentStatusOracle' }, ...getPinnedTradingDeploymentSteps(profile, 'mainnet')]
+	const oracle = getZoltarSteps(profile).find(step => step.id === 'deploymentStatusReader')
+	if (!oracle) throw new Error('Missing Zoltar deployment status reader')
+	const steps = [...getDeploymentSteps(profile), { ...oracle, id: 'zoltarDeploymentStatusReader' }, ...getPinnedTradingDeploymentSteps(profile, 'mainnet')]
 	return [
 		...steps.map(({ id, address, expectedRuntimeCodeHash }) => ({ id, address, expectedRuntimeCodeHash, source: 'repository deployment plan' })),
 		...Object.entries(getBootstrapDescendantAddresses(profile)).map(([id, address]) => ({ id, address, expectedRuntimeCodeHash: hashes[id], source: 'repository bootstrap descendant pins' })),

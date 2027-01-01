@@ -13,7 +13,7 @@ import { loadSecurityPoolBranchAuction } from '@zoltar/ui-statoblast-shared/prot
 import { expect, test } from 'bun:test'
 import { createPublicClient, custom, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
-import { simulationSetupTimeoutMs } from '@zoltar/ui-core-shared/tests/simulation/testUtils.js'
+import { createBootstrappedSimulationBackendWithRetry, simulationSetupTimeoutMs } from '@zoltar/ui-core-shared/tests/simulation/testUtils.js'
 import { loadStatoblastQuestion } from '@zoltar/ui-statoblast-shared/protocol/questionLedgers.js'
 
 test(
@@ -66,7 +66,7 @@ test(
 					if (childLedger === undefined) throw new Error('Missing migrated child question')
 					const childDetails = await loadTradingDetails(parameters.createReadClient(), childLedger, owner)
 					expect(childDetails.shareBalances?.noAttoShares).toBe(redeemed.shareBalances?.noAttoShares)
-					await expect(migrateSharesFromUniverse(writer, pool.questionLedgerAddress, 'no', [1n])).rejects.toThrow()
+					await expect(migrateSharesFromUniverse(writer, pool.questionLedgerAddress, 'no', [1n])).rejects.toThrow('ShareToken has no new shares to migrate')
 					return true
 				},
 				getDeploymentSteps,
@@ -98,36 +98,26 @@ test(
 test(
 	'native auction seeding produces binding demand and a provably excluded refundable bid',
 	async () => {
-		const engine = await createSimulationEngine({
-			dependencies: {
-				applyScenario: async parameters => {
-					setRuntimeNetworkProfile(parameters.profile)
-					return await applyStatoblastScenario(parameters)
-				},
-				getDeploymentSteps,
-				getZoltarAddress,
-			},
-			initialization: { kind: 'scenario', scenario: 'portfolio-auction' },
-		})
+		const backend = await createBootstrappedSimulationBackendWithRetry('portfolio-auction', 1, 'statoblast')
 		try {
-			await engine.bootstrap()
-			const client = createPublicClient({ transport: custom({ request: request => engine.request(request) }) })
-			const [owner] = await engine.getAccounts()
+			const client = backend.createReadClient()
+			const [owner] = await backend.getAccounts()
 			if (owner === undefined) throw new Error('Missing auction owner')
-			const securityPool = engine.getState().seededSecurityPool?.address
+			const securityPool = backend.seededSecurityPool?.address
 			if (securityPool === undefined) throw new Error('Missing auction security pool')
 			const fork = await loadSecurityPoolForkSnapshot({ client: securityPoolReadClient(client), securityPool, owner, universeId: 0n, outcomeIndex: 1n })
 			if (fork.branch === undefined) throw new Error('Missing auction branch')
 			const snapshot = await loadSecurityPoolBranchAuction(client, securityPool, owner, fork.branch.universeId)
 			const auction = snapshot.auction
 			if (auction === undefined) throw new Error('Missing seeded auction')
-			expect(auction).toMatchObject({ opened: true, finalized: false })
-			const excluded = auction.bids.find(bid => bid.earlyRefundAttoEth > 0n)
-			const binding = auction.bids.find(bid => bid.earlyRefundAttoEth === 0n)
+			expect(auction).toMatchObject({ finalized: false })
+			const excluded = auction.bids.find(bid => bid.earlyRefundRawCollateral > 0n)
+			const binding = auction.bids.find(bid => bid.earlyRefundRawCollateral === 0n)
 			if (excluded === undefined || binding === undefined) throw new Error('Missing excluded or binding demand')
-			expect(quoteSecurityPoolAuctionRefund(snapshot, excluded.id)).toBe(excluded.lots * auction.lotAttoEth)
+			expect(quoteSecurityPoolAuctionRefund(snapshot, excluded.id)).toBe(excluded.lots * auction.lotRawCollateral)
 			expect(() => quoteSecurityPoolAuctionRefund(snapshot, binding.id)).toThrow('may still win')
 		} finally {
+			await backend.dispose()
 			resetActiveEnvironmentForTesting()
 		}
 	},

@@ -22,17 +22,17 @@ function validateManifest(manifest: unknown): DeploymentStep[] {
 	}
 	const stepIds = steps.map(step => step.id)
 	if (new Set(stepIds).size !== stepIds.length) throw new TypeError('Deployment manifest has duplicate step ids')
-	if (stepIds.filter(id => id === 'deploymentStatusOracle').length !== 1) throw new TypeError('Deployment manifest must contain exactly one deploymentStatusOracle step')
-	const tracked = steps.filter(step => step.id !== 'deploymentStatusOracle')
+	if (stepIds.filter(id => id === 'deploymentStatusReader').length !== 1) throw new TypeError('Deployment manifest must contain exactly one deploymentStatusReader step')
+	const tracked = steps.filter(step => step.id !== 'deploymentStatusReader')
 	if (tracked.length === 0 || tracked.length > 256) throw new TypeError('Deployment manifest must contain between 1 and 256 tracked steps')
-	if (!tracked.some(step => step.id === ZOLTAR_ORACLE_LAST_STEP_ID)) throw new TypeError(`Deployment manifest must contain a ${ZOLTAR_ORACLE_LAST_STEP_ID} step`)
+	if (!tracked.some(step => step.id === ZOLTAR_READER_LAST_STEP_ID)) throw new TypeError(`Deployment manifest must contain a ${ZOLTAR_READER_LAST_STEP_ID} step`)
 	return tracked
 }
 
 type NetworkId = 'mainnet' | 'sepolia'
 
-// The Zoltar-only status oracle tracks the manifest prefix ending at Zoltar.
-const ZOLTAR_ORACLE_LAST_STEP_ID = 'zoltar'
+// The Zoltar-only status reader tracks the manifest prefix ending at Zoltar.
+const ZOLTAR_READER_LAST_STEP_ID = 'zoltar'
 
 type NetworkMapping = {
 	body: HTMLTableSectionElement
@@ -43,7 +43,7 @@ type NetworkMapping = {
 
 const decoder = requiredElement(document, '#deployment-mask-decoder', HTMLDetailsElement)
 const networkSelect = requiredElement(decoder, '[data-deployment-mask-network]', HTMLSelectElement)
-const oracleSelect = requiredElement(decoder, '[data-deployment-mask-oracle]', HTMLSelectElement)
+const readerSelect = requiredElement(decoder, '[data-deployment-mask-reader]', HTMLSelectElement)
 const maskInput = requiredElement(decoder, '[data-tool-input="deploymentMask"]', HTMLInputElement)
 const maskSummary = requiredElement(decoder, '[data-deployment-mask-summary]', HTMLOutputElement)
 const maskGuidance = requiredElement(decoder, '[data-deployment-mask-guidance]', HTMLElement)
@@ -60,20 +60,20 @@ function selectedNetworkId(): NetworkId {
 	return networkSelect.value === 'sepolia' ? 'sepolia' : 'mainnet'
 }
 
-function isZoltarOracleSelected(): boolean {
-	return oracleSelect.value === 'zoltar'
+function isZoltarReaderSelected(): boolean {
+	return readerSelect.value === 'zoltar'
 }
 
-function oracleSteps(steps: readonly DeploymentStep[]): readonly DeploymentStep[] {
-	if (!isZoltarOracleSelected()) return steps
-	return steps.slice(0, steps.findIndex(step => step.id === ZOLTAR_ORACLE_LAST_STEP_ID) + 1)
+function readerSteps(steps: readonly DeploymentStep[]): readonly DeploymentStep[] {
+	if (!isZoltarReaderSelected()) return steps
+	return steps.slice(0, steps.findIndex(step => step.id === ZOLTAR_READER_LAST_STEP_ID) + 1)
 }
 
 function setToolUnavailable(unavailable: boolean): void {
 	if (unavailable) decoder.dataset['toolUnavailable'] = 'true'
 	else delete decoder.dataset['toolUnavailable']
 	maskInput.disabled = unavailable
-	oracleSelect.disabled = unavailable
+	readerSelect.disabled = unavailable
 	for (const button of bitGrid.querySelectorAll('button')) button.disabled = unavailable
 	decoder.dispatchEvent(new CustomEvent('docs:tool-availability'))
 }
@@ -206,14 +206,14 @@ function updateDecoder(): void {
 		return
 	}
 	maskInput.removeAttribute('aria-invalid')
-	const trackedSteps = oracleSteps(steps)
+	const trackedSteps = readerSteps(steps)
 	const deployedSteps: string[] = []
 	for (const [bit, step] of steps.entries()) {
 		const isSet = (mask & (1n << BigInt(bit))) !== 0n
 		const statusCell = network.body.querySelector(`[data-deployment-bit-status="${bit}"]`)
 		if (bit >= trackedSteps.length) {
 			if (statusCell instanceof HTMLTableCellElement) {
-				statusCell.textContent = 'Not tracked · Zoltar-only oracle'
+				statusCell.textContent = 'Not tracked · Zoltar-only reader'
 				delete statusCell.dataset['maskState']
 			}
 			continue
@@ -231,7 +231,7 @@ function updateDecoder(): void {
 		if (isSet) deployedSteps.push(step.label)
 	}
 	const unknownBits = mask >> BigInt(trackedSteps.length)
-	const scope = `${network.label}${isZoltarOracleSelected() ? ' Zoltar-only oracle' : ''}: `
+	const scope = `${network.label}${isZoltarReaderSelected() ? ' Zoltar-only reader' : ''}: `
 	maskSummary.value = deployedSteps.length === 0 ? `${scope}0 of ${trackedSteps.length} tracked steps have set bits.` : `${scope}${deployedSteps.length} of ${trackedSteps.length} tracked steps have set bits: ${deployedSteps.join(', ')}.`
 	maskGuidance.textContent = unknownBits === 0n ? 'No bits are set above the tracked manifest range.' : `Additional untracked high bits are set (shifted value ${unknownBits.toString(16).toUpperCase()} hex). Verify the constructor event before interpreting them.`
 	decoder.dataset['widgetState'] = unknownBits === 0n ? 'safe' : 'warning'
@@ -252,7 +252,7 @@ function applySelectedNetwork(): void {
 		decoder.dataset['widgetState'] = 'unsafe'
 		return
 	}
-	renderBitGrid(oracleSteps(network.steps))
+	renderBitGrid(readerSteps(network.steps))
 	retryButton.hidden = networkIds.every(networkId => networks[networkId].steps !== undefined)
 	retryButton.disabled = false
 	setToolUnavailable(false)
@@ -276,7 +276,7 @@ async function loadMappings(): Promise<void> {
 }
 
 networkSelect.addEventListener('change', applySelectedNetwork)
-oracleSelect.addEventListener('change', applySelectedNetwork)
+readerSelect.addEventListener('change', applySelectedNetwork)
 maskInput.addEventListener('input', updateDecoder)
 retryButton.addEventListener('click', () => {
 	if (!loading) void loadMappings()

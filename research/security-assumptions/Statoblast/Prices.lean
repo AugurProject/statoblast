@@ -521,15 +521,15 @@ structure Candidate where
   lifetime : Nat
   minimum : Nat
   baseFeeCap : Nat
-  batch : Bool
 
+/-- `inventory` is the lower of the REP pledged when the report opened and now.
+    The feed has one pending report, so `lastEligible` always precedes it. -/
 structure Snapshot where
   time : Nat
   baseFee : Nat
   exposure : Nat
   inventory : Nat
   lastEligible : Nat
-  canonicalFresh : Bool
   reportingOpen : Bool
   resources : Bool
 
@@ -547,30 +547,14 @@ def allowed (c : Candidate) (s : Snapshot) : Bool :=
   s.reportingOpen && counter c.replacements < maxCounter
 
 def valid (c : Candidate) (s : Snapshot) : Bool :=
-  allowed c s && fits c s && s.lastEligible ≤ c.eligible &&
+  allowed c s && fits c s && s.lastEligible < c.eligible &&
     s.time < c.eligible + c.lifetime && 0 < lower (price c.report)
-
-def fallback (c : Candidate) (s : Snapshot) : Bool :=
-  allowed c s && c.batch && s.canonicalFresh && (!fits c s || c.eligible < s.lastEligible)
 
 def process (c : Candidate) (s : Snapshot) : Outcome :=
   if !s.resources then .pending
-  else if (valid c s || fallback c s) && c.baseFeeCap < s.baseFee then .pending
+  else if valid c s && c.baseFeeCap < s.baseFee then .pending
   else if valid c s then .accepted
   else .rejected
-
-/-- Only one accepted report per timestamp can replace the cached price. -/
-def canonicalAfter (c : Candidate) (s : Snapshot) (previous : Nat) : Nat :=
-  if process c s = .accepted ∧ s.lastEligible < c.eligible then price c.report else previous
-
-/-- A separate report proof at a later use. The normal ledger checks still apply. -/
-def ProofEligible (c : Candidate) (outcome : Outcome) (time baseFee projected : Nat) : Prop :=
-  outcome = .accepted ∧ baseFee ≤ c.baseFeeCap ∧ time < c.eligible + c.lifetime ∧
-    projected ≤ (c.report.collateral - c.minimum) * 100
-
-theorem equal_time_stays {c : Candidate} {s : Snapshot} (eq : s.lastEligible = c.eligible)
-    (previous : Nat) : canonicalAfter c s previous = previous := by
-  simp [canonicalAfter, eq]
 
 def run (c : Candidate) : List Snapshot → Outcome
   | [] => .pending
@@ -581,7 +565,7 @@ def run (c : Candidate) : List Snapshot → Outcome
 
 /-- Stable guards needed only on the chosen prefix, including earlier completion attempts. -/
 def Stable (c : Candidate) (s : Snapshot) : Prop :=
-  s.reportingOpen = true ∧ s.lastEligible ≤ c.eligible ∧
+  s.reportingOpen = true ∧ s.lastEligible < c.eligible ∧
   Funded c.report c.minimum s.exposure s.inventory
 
 def Timed (c : Candidate) (delay : Nat) (s : Snapshot) : Prop :=
@@ -615,11 +599,10 @@ theorem service_accepts {c : Candidate} {slots : List Snapshot} {delay : Nat}
       rw [run, deferred]
       exact ih (fun t ht => guards t (List.mem_cons_of_mem _ ht)) ⟨a, tail, useful⟩
 
-theorem expired_without_fallback {c : Candidate} {s : Snapshot}
-    (works : s.resources = true) (expired : c.eligible + c.lifetime ≤ s.time)
-    (unavailable : fallback c s = false) : process c s = .rejected := by
+theorem expired_rejected {c : Candidate} {s : Snapshot}
+    (works : s.resources = true) (expired : c.eligible + c.lifetime ≤ s.time) : process c s = .rejected := by
   have bad : valid c s = false := by simp [valid, Nat.not_lt_of_le expired]
-  simp [process, works, bad, unavailable]
+  simp [process, works, bad]
 
 /-! A keeper is needed first for OpenOracle settlement and, when processing
 fails, for recovery. Use the same call model at either stage. -/
@@ -681,8 +664,8 @@ theorem deadline_at_use {h : History} {n cap born serviceLag useLag used : Nat}
 are scenario inputs. None of the following constructs a blockchain transaction. -/
 
 private def r : Report := ⟨10000, 12000, 100000, 1, 2⟩
-private def c : Candidate := ⟨r, 0, 1000, 780, 10, 30, false⟩
-private def good : Snapshot := ⟨1010, 30, 999000, 1200000, 980, true, true, true⟩
+private def c : Candidate := ⟨r, 0, 1000, 780, 10, 30⟩
+private def good : Snapshot := ⟨1010, 30, 999000, 1200000, 980, true, true⟩
 private def expensive : Snapshot := { good with time := 1002, baseFee := 31 }
 private def sell : Order := ⟨1, 2, .sellRep, 12000⟩
 private def observer : Attempt := ⟨11500, ⟨21610, 0⟩, 2, 2, 12000, 459, 20, true, some 479⟩
@@ -708,20 +691,10 @@ theorem acceptance_alone :
   unfold Within
   decide
 
-theorem same_time_proof :
-    let tied := { good with lastEligible := c.eligible }
-    let previous := scale
-    canonicalAfter c tied previous = previous ∧ price r ≠ previous ∧
-    ProofEligible c (process c tied) 1020 30 999000 ∧
-    ¬ ProofEligible c (process c tied) 1020 31 999000 := by
-  dsimp only
-  unfold ProofEligible
-  decide
-
 theorem recovery_paths :
     run c [expensive, good] = .accepted ∧
-    run c [expensive, { good with time := 1780, canonicalFresh := false }] = .rejected ∧
-    process { c with batch := true } { expensive with time := 1780, lastEligible := 1500 } = .pending ∧
+    run c [expensive, { good with time := 1780 }] = .rejected ∧
+    process c { expensive with time := 1780 } = .rejected ∧
     process c { good with inventory := 1200001 } = .rejected ∧
     process c { good with exposure := 999001 } = .rejected := by
   decide

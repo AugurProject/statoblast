@@ -4,7 +4,7 @@ import { approveToken, overrideGenesisTheoreticalSupply } from '../../testSuppor
 import { addRepToMigrationBalance, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
-import { createE2E, median, NO, YES } from '../auditE2EHarness'
+import { createE2E, secondLargest, NO, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 
@@ -12,7 +12,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const e2e = createE2E(fixture)
 
-	test('#1661 early pool preparation reserves genesis admission before remaining capacity is consumed', async () => {
+	test('#1661 an early freeze reserves genesis admission before remaining capacity is consumed', async () => {
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
 		const owner = fixture.owner()
@@ -22,13 +22,13 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		await overrideGenesisTheoreticalSupply(fixture.base.mockWindow, owner, getRepTokenAddress(universe), 10_000n * unit)
 		const fork = await e2e.forkOn(reporter, universe, fixture.base.questionId)
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'forkController' }) }
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'prepareSourceMigration', args: [universe] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'freeze', args: [universe] }))
 		const remaining = await owner.readContract({ abi: zoltarArtifact.abi, address: getZoltarAddress(), functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universe] })
 		await approveToken(reporter, getRepTokenAddress(universe), getZoltarAddress())
 		await addRepToMigrationBalance(reporter, universe, remaining)
 		await e2e.choose(owner, universe, YES)
 		await fixture.base.mockWindow.setTime(fork + 70n * DAY)
-		const child = await e2e.activateBranch(universe, YES)
+		const child = await e2e.startAndActivateBranch(universe, YES)
 		expect(await owner.readContract({ ...coordinator, functionName: 'isReady', args: [child] })).toBe(true)
 	})
 
@@ -41,7 +41,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		const fork = await e2e.forkOn(reporter, fixture.base.genesisUniverse, fixture.base.questionId)
 		await e2e.choose(owner, fixture.base.genesisUniverse, YES)
 		await fixture.base.mockWindow.setTime(fork + 70n * DAY)
-		const child = await e2e.activateBranch(fixture.base.genesisUniverse, YES)
+		const child = await e2e.startAndActivateBranch(fixture.base.genesisUniverse, YES)
 		const fixed = await e2e.materialize(source, child)
 		// The fork question is final from the branch activation itself, with no response delay.
 		expect(
@@ -54,7 +54,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		await e2e.migrateWalletRep(reporter, fixture.base.genesisUniverse, 700_000n * unit, [YES])
 		await e2e.forkOn(reporter, child, await e2e.unrelatedQuestion('Unrelated fork preserves empty fixed result'))
 		await e2e.choose(owner, child, YES)
-		const grandchild = await e2e.activateBranch(child, YES)
+		const grandchild = await e2e.startAndActivateBranch(child, YES)
 		const continued = await e2e.materialize(fixed.pool, grandchild)
 		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [continued.pool] })).toBe(BigInt(YES))
 	})
@@ -85,7 +85,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		await e2e.choose(owner, base.genesisUniverse, YES)
 		// This branch activates ten weeks after the origin fork, a week after its earliest activation.
 		await base.mockWindow.setTime(fork0 + 70n * DAY)
-		const child = await e2e.activateBranch(base.genesisUniverse, YES)
+		const child = await e2e.startAndActivateBranch(base.genesisUniverse, YES)
 		// Activation is the child's first second of security pool time, so the fork question's deadline is the second before it.
 		const fixedEnd = (await e2e.activationTime(child)) - 1n
 		const [settlementClaim] = await e2e.collateralStateQuestion(child, base.questionId)
@@ -107,7 +107,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		const fork1 = await e2e.forkOn(reporter, child, sameQuestion ? base.questionId : await e2e.unrelatedQuestion('Fork a child whose fork question is already final'))
 		expect(fork1).toBeGreaterThan(fixedEnd)
 		await e2e.choose(owner, child, YES)
-		const grandchild = await e2e.activateBranch(child, YES)
+		const grandchild = await e2e.startAndActivateBranch(child, YES)
 		// Freezing the child sealed the fork question as a final claim owned by the child, in both ledgers.
 		const [, childFrozen] = await e2e.collateralStateQuestion(child, base.questionId)
 		const [, grandchildFrozen] = await e2e.collateralStateQuestion(grandchild, base.questionId)
@@ -125,7 +125,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		if (late) await e2e.migrateShares(trader, base.genesisUniverse, YES, [YES])
 		// The question stays final in the fixed child: its shares never move to the grandchild, which owes nothing on it.
 		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [fixed.pool] })).toBe(BigInt(YES))
-		await expect(e2e.migrateShares(trader, child, YES, [YES])).rejects.toThrow()
+		await expect(e2e.migrateShares(trader, child, YES, [YES])).rejects.toThrow('ShareToken question finalized before fork')
 		const paid = await e2e.redeemShares(trader, fixed.pool)
 		expect(paid.cash).toBe(10n * unit)
 		expect(await e2e.shareBalance(trader.account.address, child, YES)).toBe(0n)
@@ -135,7 +135,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		if (originGame === undefined || balances === undefined) return
 		// Every winning reporter is paid exactly once in the fixed child.
 		const leaves = await e2e.lineageLeaves([originGame], YES)
-		const winners = await e2e.claimEveryWinner(reporter, fixed.pool, YES, leaves, median(balances), balances[YES])
+		const winners = await e2e.claimEveryWinner(reporter, fixed.pool, YES, leaves, secondLargest(balances), balances[YES])
 		expect(winners.paid).toBeGreaterThan(150n * unit)
 	})
 })

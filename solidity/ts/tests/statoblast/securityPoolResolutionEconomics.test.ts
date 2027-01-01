@@ -1,13 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import {
+	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_tokens_ShareToken_ShareToken as sharesArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as servicesArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as servicesArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
 	test_statoblast_SecurityPoolPurchaseReceiver_SecurityPoolPurchaseReceiver as receiverArtifact,
 } from '../../types/contractArtifact'
@@ -16,7 +17,7 @@ import { collateralBalance, burnedCollateralBalance, receiptBurns } from './burn
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { approveToken, getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { redeemCompleteSet } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { redeemCompleteSet, submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { balanceOfShares } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { decodeEventLog, zeroAddress, encodeDeployData } from '@zoltar/core-shared/evm/ethereum'
 import { deployContract } from '../../testSupport/deployContract'
@@ -27,18 +28,18 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 	const fixture = useSecurityPoolFixture({})
 	const securityPool = () => ({ abi: securityPoolArtifact.abi, address: fixture.securityPool })
 	const pool = () => ({ abi: poolArtifact.abi, address: fixture.poolFor(fixture.base.questionId).questionLedger })
-	const service = async () => ({ abi: servicesArtifact.abi, address: await fixture.owner().readContract({ ...securityPool(), functionName: 'settlement' }) })
-	const streams = async () => ({ abi: streamsArtifact.abi, address: await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'feeStreams' }) })
+	const service = async () => ({ abi: servicesArtifact.abi, address: await fixture.owner().readContract({ ...securityPool(), functionName: 'collateralCustody' }) })
+	const streams = async () => ({ abi: streamsArtifact.abi, address: await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'feeStreams' }) })
 	// The fee streams vest purchase fees in schedule 0 and resolution fees in schedule 1.
 	const schedules = { purchase: 0, resolution: 1 } as const
-	const outstanding = async (schedule: keyof typeof schedules) => fixture.owner().readContract({ ...(await streams()), functionName: 'outstandingEth', args: [schedules[schedule]] })
+	const outstanding = async (schedule: keyof typeof schedules) => fixture.owner().readContract({ ...(await streams()), functionName: 'outstandingRawCollateral', args: [schedules[schedule]] })
 	const yearBps = 10_000n * 365n * 86_400n
 	const questionState = async () => {
 		const client = fixture.owner()
-		const engine = await client.readContract({ ...securityPool(), functionName: 'settlement' })
-		const collateralLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const engine = await client.readContract({ ...securityPool(), functionName: 'collateralCustody' })
+		const claimLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
-		return (await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] }))[0]
+		return (await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })).state
 	}
 	const report = async (sender: WriteClient, outcome: number, amount = 100n * unit) => {
 		await approveToken(sender, getRepTokenAddress(fixture.base.genesisUniverse), pool().address)
@@ -65,7 +66,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		await fixture.prepare()
 		for (const minimum of [0n, 3n]) {
 			// A 100% annual fee for 1 day charges principal / 365, rounded up.
-			const created = await fixture.deploySecurityPool(undefined, { ...securityPoolEconomics, annualFeeBps: 10_000n, purchaseFeePeriod: 86_400n, minimumPurchaseFeeAttoEth: minimum }, { securityMultiplierBps: 10_500n })
+			const created = await fixture.deploySecurityPool(undefined, { ...securityPoolEconomics, annualFeeBps: 10_000n, purchaseFeePeriod: 86_400n, minimumPurchaseFeeRawCollateral: minimum }, { securityMultiplierBps: 13_000n })
 			for (const [cash, expected] of [
 				[1n, 1n],
 				[365n, 1n],
@@ -75,11 +76,12 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 				[1_096n, 4n],
 			]) {
 				if (cash === undefined || expected === undefined) throw new Error('Missing rounding case')
-				const quote = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
+				const [quote, , available] = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchasePreview', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
+				expect(available).toBe(cash > 1n)
 				expect(quote).toBe(expected > minimum ? expected : minimum)
 			}
-			// These read-only quotes leave the collateral ledger empty, so basis equals cash.
-			const quoteCash = async (cash: bigint) => fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
+			// These read-only quotes leave the claim ledger empty, so basis equals cash.
+			const quoteCash = async (cash: bigint) => (await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchasePreview', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })).fee
 			for (const [a, b] of [
 				[1n, 1n],
 				[365n, 1n],
@@ -102,7 +104,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 	test('purchases above healthy capacity fail atomically', async () => {
 		await fixture.prepare()
 		const capacity = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
-		await expect(fixture.mint(capacity + 1n)).rejects.toThrow('Purchase exceeds healthy capacity')
+		await expect(fixture.mint(capacity + 1n)).rejects.toThrow('Healthy commitment insufficient')
 		expect((await questionState()).outcomeSupplyAttoShares).toBe(0n)
 		expect(await outstanding('purchase')).toBe(0n)
 	})
@@ -143,21 +145,18 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		expect(observed).toBe(await outstanding('purchase'))
 		expect(await fixture.owner().readContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'observedCompleteAccounting' })).toBe(true)
 	})
-	test('recipient rejection rolls back purchase collateral states, local accounting, fees and buyer funds', async () => {
+	test('recipient rejection rolls back purchase collateral states, fees and buyer funds', async () => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const receiver = await deployContract(owner, encodeDeployData({ abi: receiverArtifact.abi, bytecode: `0x${receiverArtifact.evm.bytecode.object}`, args: [(await streams()).address] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'setRejectPurchase', args: [true] }))
 		const state = async () => ({
 			snapshot: await owner.readContract({ ...(await service()), functionName: 'snapshotQuestion', args: [pool().address] }),
-			localSupply: await owner.readContract({ ...pool(), functionName: 'shareTokenSupplyAttoShares' }),
-			localCash: await owner.readContract({ ...pool(), functionName: 'settlementCollateralAttoEth' }),
-			localTime: await owner.readContract({ ...pool(), functionName: 'lastSettlementSecurityPoolTime' }),
-			demand: await owner.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'demandAttoEth' }),
+			demand: await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'demandRawCollateral' }),
 			fees: await outstanding('purchase'),
 			buyer: await collateralBalance(owner, fixture.securityPool, fixture.other().account.address),
 			custody: await collateralBalance(owner, fixture.securityPool, (await service()).address),
-			capital: await collateralBalance(owner, fixture.securityPool, fixture.capitalLedger),
+			capital: await collateralBalance(owner, fixture.securityPool, fixture.underwriterLedger),
 		})
 		const before = await state()
 		await expect(fixture.mint(10n * unit, fixture.base.questionId, { recipient: receiver })).rejects.toThrow('ERC1155: receiver rejected tokens during batch-transfer acceptance check')
@@ -165,6 +164,38 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		expect(await owner.readContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'observedCompleteAccounting' })).toBe(false)
 		await fixture.mint(unit)
 	})
+	test('a complete set can be redeemed through the deadline second', async () => {
+		await fixture.prepare()
+		const buyer = fixture.other()
+		await fixture.mint(unit, fixture.base.questionId, { sender: buyer })
+		const deadline = (await buyer.getBlock()).timestamp
+		const redeem = () => buyer.simulateContract({ ...pool(), functionName: 'redeemCompleteSet', args: [unit, 0n, deadline] })
+		expect((await redeem()).result).toBeGreaterThan(0n)
+		await fixture.base.mockWindow.setTime(deadline + 1n)
+		await expect(redeem()).rejects.toThrow('Execution deadline passed')
+	})
+
+	test('the end second closes minting and opens reporting', async () => {
+		await fixture.prepare()
+		const buyer = fixture.other()
+		const end = fixture.base.questionData.endTime
+		// Settle just before the boundary so price expiry cannot mask the question deadline.
+		const settlementTime = await buyer.readContract({ abi: feedArtifact.abi, address: fixture.poolFor(fixture.base.questionId).priceFeed, functionName: 'settlementTime' })
+		await fixture.base.mockWindow.setTime(end - BigInt(settlementTime) - 60n)
+		await fixture.refreshPrice()
+		await approveToken(buyer, getRepTokenAddress(fixture.base.genesisUniverse), pool().address)
+		await approveToken(buyer, await buyer.readContract({ ...securityPool(), functionName: 'collateralToken' }), (await service()).address)
+		const mint = () => buyer.simulateContract({ ...securityPool(), functionName: 'createCompleteSet', args: [fixture.base.genesisUniverse, fixture.base.questionId, unit, buyer.account.address, 0n, 2n * unit] })
+		const open = () => buyer.simulateContract({ ...pool(), functionName: 'depositWalletRepToEscalationGame', args: [1, 100n * unit] })
+		await fixture.base.mockWindow.setTime(end - 1n)
+		expect(await buyer.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'priceValidUntil' })).toBeGreaterThan(end)
+		await mint()
+		await expect(open()).rejects.toThrow('Question active')
+		await fixture.base.mockWindow.setTime(end)
+		await expect(mint()).rejects.toThrow('Question ended')
+		await open()
+	})
+
 	test('ended-question rejection stays within an early-validation gas budget', async () => {
 		await fixture.prepare()
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
@@ -196,8 +227,8 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		const native = fixture.poolFor(fixture.base.questionId)
 		const shares = await balanceOfShares(fixture.other(), native.shareToken, fixture.base.genesisUniverse, fixture.other().account.address)
 		const hash = await redeemCompleteSet(fixture.other(), native.questionLedger, shares[0])
-		expect((await receiptBurns(fixture.owner(), hash)).unassignedEth).toBe(0n)
-		expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'pendingBurnCash' })).toBe(0n)
+		expect((await receiptBurns(fixture.owner(), hash)).unassignedRawCollateral).toBe(0n)
+		expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'pendingBurnCash' })).toBe(0n)
 		expect(await outstanding('resolution')).toBe(0n)
 		expect((await questionState()).outcomeSupplyAttoShares).toBe(0n)
 	})
@@ -228,10 +259,10 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		expect(await outstanding('resolution')).toBeLessThanOrEqual(charged)
 		// Undisputed finality comes before the stream ends; the fee keeps vesting and nothing is burned.
 		await mature(game)
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'checkpoint' }))
-		expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'pendingBurnCash' })).toBe(0n)
+		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpoint' }))
+		expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'pendingBurnCash' })).toBe(0n)
 		await fixture.base.mockWindow.advanceTime(securityPoolEconomics.resolutionFeePeriod)
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'checkpoint' }))
+		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpoint' }))
 		expect(await outstanding('resolution')).toBe(0n)
 	})
 
@@ -241,31 +272,31 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
 		const game = await report(fixture.owner(), 1)
 		await mature(game)
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'checkpoint' }))
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'setCommitment', args: [0n] }))
+		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpoint' }))
+		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'setCommitment', args: [0n] }))
 		await fixture.refreshPrice()
 		await fixture.deposit(10n * unit, fixture.other())
 		await fixture.authorize(unit, fixture.other())
 		const resolutionFee = await outstanding('resolution')
 		await fixture.base.mockWindow.advanceTime(60n)
-		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'checkpoint' }))
+		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpoint' }))
 		const newcomer = await loadSecurityPoolCapitalSnapshot({ client: fixture.other(), owner: fixture.other().account.address, securityPool: fixture.securityPool })
 		// The fee releases at the holding rate, so a minute of sole commitment earns about a minute of it.
-		expect(newcomer.accruedFeesAttoEth).toBeLessThanOrEqual((resolutionFee * 62n) / securityPoolEconomics.resolutionFeePeriod + 1n)
+		expect(newcomer.accruedFeesRawCollateral).toBeLessThanOrEqual((resolutionFee * 62n) / securityPoolEconomics.resolutionFeePeriod + 1n)
 	})
 
 	test('#1334 stale-price reporting preserves REP claims without paying the reporter a collateral subsidy', async () => {
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
-		expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'isPriceValid' })).toBe(false)
+		expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'isPriceValid' })).toBe(false)
 		const game = await report(fixture.other(), 1)
 		await mature(game)
 		const reporter = fixture.other()
 		const rep = getRepTokenAddress(fixture.base.genesisUniverse)
 		const before = await getERC20Balance(reporter, rep, reporter.account.address)
 		const ethBefore = await collateralBalance(reporter, fixture.securityPool, reporter.account.address)
-		const hash = await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...pool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] }))
+		const hash = await writeContractAndWait(fixture.owner(), () => submitDepositClaims(fixture.owner(), pool().address, 1, [0n]))
 		expect(await getERC20Balance(reporter, rep, reporter.account.address)).toBeGreaterThan(before)
 		expect(await collateralBalance(reporter, fixture.securityPool, reporter.account.address)).toBe(ethBefore)
 		expect((await fixture.owner().getTransactionReceipt({ hash })).status).toBe('success')
@@ -288,13 +319,13 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 })
 
 describe('Security pool zero-fee purchase delivery', () => {
-	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeAttoEth: 0n })
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: 0n })
 	test('zero-fee purchases complete all accounting before recipient callbacks', async () => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const settlement = await settlementOf(owner, fixture.securityPool)
 		expect(await owner.readContract({ ...settlement, functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, 10n * unit] })).toBe(0n)
-		const streams = await owner.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'feeStreams' })
+		const streams = await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'feeStreams' })
 		const address = await deployContract(owner, encodeDeployData({ abi: receiverArtifact.abi, bytecode: `0x${receiverArtifact.evm.bytecode.object}`, args: [streams] }))
 		await fixture.mint(10n * unit, fixture.base.questionId, { recipient: address })
 		expect(await owner.readContract({ abi: receiverArtifact.abi, address, functionName: 'observedFeeBudget' })).toBe(0n)

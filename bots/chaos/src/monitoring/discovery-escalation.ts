@@ -63,10 +63,9 @@ export async function discoverEscalationDepositQuotes(
 			if (acceptedAmountAttoRep === 0n || acceptedAmountAttoRep > requestedAmountAttoRep || resultingCumulativeAmountAttoRep !== currentBalanceAttoRep + acceptedAmountAttoRep) {
 				throw new Error(`Escalation game ${escalationGame} returned an invalid escalation deposit preview for outcome ${outcome.toString()}`)
 			}
-			// Only a full start-bond deposit that exactly reaches the threshold is safe to
-			// authorize. Any intervening deposit on this outcome necessarily fills the
-			// remaining start-bond room, so this call reverts instead of allowing a smaller
-			// threshold-fill transfer and leaving residual allowance.
+			// Authorize only a full start-bond deposit that exactly reaches the threshold. The game
+			// caps an offer at the remaining room, so a deposit on this outcome that lands first makes
+			// it accept less: the exact amount evidence then fails and the workflow blocks for review.
 			if (acceptedAmountAttoRep !== requestedAmountAttoRep || resultingCumulativeAmountAttoRep !== nonDecisionThresholdAttoRep) return
 			let mutationExpectedSuccess = false
 			try {
@@ -85,4 +84,16 @@ export async function discoverEscalationDepositQuotes(
 		}),
 	)
 	return quotes
+}
+
+/** The REP that settling the game would burn now, or zero when it cannot settle. Settlement also succeeds with nothing left to burn. */
+export async function escalationSettlementBurnAttoRep(client: ChaosReadClient, wallet: Address, escalationGame: Address, blockNumber: bigint) {
+	try {
+		const { result: burnedAttoRep } = await client.simulateContract({ abi: escalationGameAbi, account: wallet, address: escalationGame, blockNumber, functionName: 'settleGame' })
+		return burnedAttoRep
+	} catch (error) {
+		if (!contractSimulationReverted(error)) throw error
+		// Finality and winner-reserve guards fail closed.
+		return 0n
+	}
 }

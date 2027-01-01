@@ -23,11 +23,11 @@ test('every compiled ABI has a generated route and generation is deterministic',
 })
 
 test('routes a shared module implementation to its contract ABI under its own kind', () => {
-	const mappings = systemContractMappings(['SecurityPoolCapitalLedger'], ['securityPoolCapitalLedgerImplementation'])
-	expect(mappings.deploymentKinds).toEqual({ securityPoolCapitalLedgerImplementation: 'securityPoolCapitalLedgerImplementation' })
-	expect(mappings.interfaces['securityPoolCapitalLedgerImplementation']).toEqual({ type: 'artifact', name: 'SecurityPoolCapitalLedger' })
-	expect(mappings.interfaces['securityPoolCapitalLedger']).toEqual({ type: 'artifact', name: 'SecurityPoolCapitalLedger' })
-	expect(() => systemContractMappings(['SecurityPoolCapitalLedger'], ['unknownImplementation'])).toThrow('unknownImplementation')
+	const mappings = systemContractMappings(['SecurityPoolUnderwriterLedger'], ['securityPoolUnderwriterLedgerImplementation'])
+	expect(mappings.deploymentKinds).toEqual({ securityPoolUnderwriterLedgerImplementation: 'securityPoolUnderwriterLedgerImplementation' })
+	expect(mappings.interfaces['securityPoolUnderwriterLedgerImplementation']).toEqual({ type: 'artifact', name: 'SecurityPoolUnderwriterLedger' })
+	expect(mappings.interfaces['securityPoolUnderwriterLedger']).toEqual({ type: 'artifact', name: 'SecurityPoolUnderwriterLedger' })
+	expect(() => systemContractMappings(['SecurityPoolUnderwriterLedger'], ['unknownImplementation'])).toThrow('unknownImplementation')
 })
 
 test('rejects missing or ambiguous deployment ABI matches', () => {

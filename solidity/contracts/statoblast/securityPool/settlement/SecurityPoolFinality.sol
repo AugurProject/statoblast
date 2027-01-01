@@ -7,7 +7,7 @@ import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.
 import { SecurityPoolFrozenHistory } from '../commitments/SecurityPoolFrozenHistory.sol';
 
 /// @dev Owns question snapshots and the mapping from a deadline to a reserve.
-/// The collateral ledger moves backing. This index determines which claims it must move.
+/// The claim ledger moves backing. This index determines which claims it must move.
 ///
 /// At pool time T past the child floor, newly mature weight equals
 /// prefix(T - 1) minus finalizedUnitsPrefix. Equality is still pending.
@@ -82,7 +82,7 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 	}
 
 	/// @dev Resolve ownership before pricing. A seal closes only active claims.
-	/// A zero-weight mature question has no reserve but still loses fork recovery.
+	/// A zero-weight mature question has no reserve but still loses fork migration.
 	function _resolveClaim(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint64 frozenStateId, uint48 deadline, uint48 timestamp) internal view returns (ClaimSource) {
 		if (frozenStateId != 0) return frozenStates[frozenStateId].sourceStateId == collateralStateId ? ClaimSource.LocalReserve : ClaimSource.AncestorReserve;
 		if (_isMature(collateralState, deadline, collateralState.isSealed ? collateralState.securityPoolTimestamp : timestamp)) return ClaimSource.Mature;

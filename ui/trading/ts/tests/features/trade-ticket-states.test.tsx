@@ -30,12 +30,9 @@ function buttonNamed(container: ParentNode, name: string) {
 }
 
 describe('trade ticket states', () => {
-	let cleanup: (() => Promise<void>) | undefined
 	let restoreEnvironment: (() => void) | undefined
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanup?.()
-			cleanup = undefined
+	const { cleanupRendered, trackRendered } = installDomTestLifecycle({
+		afterTest: () => {
 			restoreEnvironment?.()
 			restoreEnvironment = undefined
 		},
@@ -43,26 +40,26 @@ describe('trade ticket states', () => {
 	})
 
 	async function renderTicket(ticket: PositionTicket, options: Readonly<{ nowSeconds?: bigint; holdings?: TicketBalances; market?: typeof market; onOpenSettlement?: () => void; onSettingsChange?: (settings: TradeSettings) => void }> = {}) {
-		const rendered = await renderIntoDocument(
-			<LivePositionControls
-				market={options.market ?? market}
-				nowSeconds={options.nowSeconds ?? 1n}
-				settings={DEFAULT_TRADE_SETTINGS}
-				onSettingsChange={options.onSettingsChange}
-				ticket={ticket}
-				wallet={connectedWallet}
-				holdings={options.holdings ?? readyHoldings}
-				externallyLocked={false}
-				onOpenSettlement={options.onOpenSettlement}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<LivePositionControls
+					market={options.market ?? market}
+					nowSeconds={options.nowSeconds ?? 1n}
+					settings={DEFAULT_TRADE_SETTINGS}
+					onSettingsChange={options.onSettingsChange}
+					ticket={ticket}
+					wallet={connectedWallet}
+					holdings={options.holdings ?? readyHoldings}
+					externallyLocked={false}
+					onOpenSettlement={options.onOpenSettlement}
+				/>,
+			),
 		)
-		cleanup = rendered.cleanup
 		return rendered.container
 	}
 
 	test('asks a disconnected visitor to connect instead of showing bare dashes for the position', async () => {
-		const rendered = await renderIntoDocument(<MarketPosition market={market} holdings={disconnectedHoldings} wallet={connectedWallet} disabled={false} ownsBalanceError />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<MarketPosition market={market} holdings={disconnectedHoldings} wallet={connectedWallet} disabled={false} ownsBalanceError />))
 		const position = rendered.container.querySelector('.market-position')
 		expect(position?.textContent).toContain('Connect a wallet to see your position')
 		expect(position?.querySelector('.market-holdings')).toBeNull()
@@ -111,7 +108,7 @@ describe('trade ticket states', () => {
 		const container = await renderTicket(positionTicket(record), { holdings: holdingNo })
 		await act(() => buttonNamed(container, 'Sell').click())
 		expect(selections).toEqual(['exit', 'NO'])
-		await cleanup?.()
+		await cleanupRendered()
 		selections.length = 0
 		// With nothing held on either side, or with the selected outcome held, the side stays.
 		const unchanged = await renderTicket(positionTicket(record))
@@ -146,12 +143,12 @@ describe('trade ticket states', () => {
 		const empty = await renderTicket(positionTicket({ submit }))
 		await pressEnter(empty)
 		expect(submitted).toBe(0)
-		await cleanup?.()
+		await cleanupRendered()
 		// A submission in flight disables the button, and Enter with it.
 		const submitting = await renderTicket(positionTicket({ amount: '0.5', state: 'submitting', submit }))
 		await pressEnter(submitting)
 		expect(submitted).toBe(0)
-		await cleanup?.()
+		await cleanupRendered()
 		const ready = await renderTicket(positionTicket({ amount: '0.5', submit }))
 		await pressEnter(ready)
 		expect(submitted).toBe(1)
@@ -161,7 +158,7 @@ describe('trade ticket states', () => {
 		const container = await renderTicket(positionTicket({ amount: '0.5' }))
 		const visible = container.querySelector('.transaction-review-details')?.textContent
 		for (const phrase of ['Average price', 'Minimum received', 'Yes after trade']) expect(visible).toContain(phrase)
-		// The profit is the payout shown beside the shares received less the ETH paid, with the return it makes.
+		// The profit is the payout shown beside the shares received less the collateral paid, with the return it makes.
 		expect(visible).toMatch(/Profit if the question resolves Yes≈ \+[\d.]+ ETH \(\+[\d.]+%\)/)
 		expect(visible).not.toContain('Price impact')
 		const details = container.querySelector('.trade-estimate details')?.textContent
@@ -182,7 +179,7 @@ describe('trade ticket states', () => {
 		{ fee: eth / 1_000n, feeText: '0.001 ETH (0.2% of the pre-fee amount)', spent: '0.49999 ETH', average: '50.29%', budgetAverage: '50.3%' },
 		{ fee: 1_234_567_890_123_456n, feeText: '0.001234567890123456 ETH (0.24% of the pre-fee amount)', spent: '0.499987654321098765 ETH', average: '50.32%', budgetAverage: '50.32%' },
 	])('a live buy displays the resolved $feeText and prices only the quoted spend (#1838)', async ({ fee, feeText, spent, average, budgetAverage }) => {
-		const quoted = liveMarketFixture({ ...market, requiresMintQuote: true, mintFees: { ...market.mintFees, minimumPurchaseFeeAttoEth: fee, annualFeeBps: 0n, purchaseFeePeriod: 604_800n, feePrincipalAttoEth: eth } })
+		const quoted = liveMarketFixture({ ...market, requiresMintQuote: true, mintFees: { ...market.mintFees, minimumPurchaseFeeRawCollateral: fee, annualFeeBps: 0n, purchaseFeePeriod: 604_800n, feePrincipalRawCollateral: eth } })
 		const blockReady = createDeferred<undefined>()
 		const client = createPublicClient({
 			transport: custom({
@@ -208,14 +205,14 @@ describe('trade ticket states', () => {
 		// Fee headroom stays in the wallet; the review names the executable spend separately from the budget.
 		expect(container.querySelector('.trade-estimate details')?.textContent).toContain(`Purchase fee${feeText}`)
 		expect(container.querySelector('.trade-estimate details')?.textContent).toContain(`Estimated collateral spent${spent}`)
+		expect(container.querySelector('.trade-estimate details')?.textContent).toMatch(/Est\. fee at reporting(≈ )?0\.00\d+ ETH \(\d\.\d{2}%\)/)
 		expect(container.querySelector('.transaction-review-details')?.textContent).toContain(`Average price${average}`)
 		if (average !== budgetAverage) expect(container.querySelector('.transaction-review-details')?.textContent).not.toContain(`Average price${budgetAverage}`)
 	})
 
 	test('typing does not announce the estimate catching up, and the settled estimate is announced once', async () => {
 		const ticketFor = (amount: string) => <LivePositionControls market={market} nowSeconds={1n} settings={DEFAULT_TRADE_SETTINGS} ticket={positionTicket({ amount })} wallet={connectedWallet} holdings={readyHoldings} externallyLocked={false} />
-		const rendered = await renderIntoDocument(ticketFor('0.5'))
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(ticketFor('0.5')))
 		const feedback = () => rendered.container.querySelector('.transaction-outcome .tx-action-feedback')
 		const quoteStatus = () => rendered.container.querySelector('.trade-quote-announcement')
 		expect(quoteStatus()?.getAttribute('role')).toBe('status')
@@ -243,7 +240,7 @@ describe('trade ticket states', () => {
 		expect(hint).not.toContain('ETH if')
 		expect(container.querySelector('.trade-estimate')?.textContent).not.toContain('ETH if')
 		expect(container.querySelector('.transaction-review-details')?.textContent).toContain('Maximum sold')
-		await cleanup?.()
+		await cleanupRendered()
 		const short = await renderTicket(positionTicket({ mode: 'exit', amount: '2.5' }), { holdings })
 		const explanation = short.querySelector('.trade-invalid-coverage')?.textContent ?? ''
 		expect(explanation).toContain('This sale needs')
@@ -251,8 +248,9 @@ describe('trade ticket states', () => {
 	})
 
 	test('a buy waits for an unknown wallet ETH balance', async () => {
-		const rendered = await renderIntoDocument(<LivePositionControls market={market} nowSeconds={1n} settings={DEFAULT_TRADE_SETTINGS} ticket={positionTicket({ amount: '0.5' })} wallet={{ ...connectedWallet, walletEthAttoEth: undefined, walletEthState: 'loading' }} holdings={readyHoldings} externallyLocked={false} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(
+			await renderIntoDocument(<LivePositionControls market={market} nowSeconds={1n} settings={DEFAULT_TRADE_SETTINGS} ticket={positionTicket({ amount: '0.5' })} wallet={{ ...connectedWallet, walletEthAttoEth: undefined, walletEthState: 'loading' }} holdings={readyHoldings} externallyLocked={false} />),
+		)
 		expect(buttonNamed(rendered.container, 'Buy Yes').disabled).toBeTrue()
 		expect(rendered.container.querySelector('.transaction-outcome .tx-action-feedback')?.textContent).toContain('Loading wallet balances…')
 	})

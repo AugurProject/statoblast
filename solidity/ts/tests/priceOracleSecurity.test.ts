@@ -8,7 +8,7 @@ import { deployContract } from '../testSupport/deployContract'
 import { formatStorageSlot, getUintMappingStorageSlot } from '../testSupport/storage'
 import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEthereum'
 import { type WriteClient, createWriteClient, writeContractAndWait } from '../testSupport/simulator/utils/clients'
-import { GENESIS_REPUTATION_TOKEN, TEST_ADDRESSES, WETH_ADDRESS } from '../testSupport/simulator/utils/constants'
+import { MAX_UINT256, GENESIS_REPUTATION_TOKEN, TEST_ADDRESSES, WETH_ADDRESS } from '../testSupport/simulator/utils/constants'
 import { addressString } from '../testSupport/simulator/utils/bigint'
 import assert from '../testSupport/simulator/utils/assert'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
@@ -22,10 +22,11 @@ import {
 	getOpenOracleReportStatus,
 	loadOpenOracleEventState,
 	openOracleSettle,
+	sharedFeedSettle,
 	requestPrice,
 	openOracleSettleWithGasPrice,
 	requestPriceWithValue,
-	recoverSettledPendingReport,
+	recoverPendingReport,
 	getLastPrice,
 	getPendingReportMaxSettlementBaseFee,
 	getIsPriceValid,
@@ -83,6 +84,7 @@ describe('Shared security pool oracle security regressions', () => {
 			method: 'anvil_setNextBlockBaseFeePerGas',
 			params: [`0x${baseFeeAttoEthPerGas.toString(16)}`],
 		})
+	const heldBounty = async (reportId: bigint) => (await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'reportCandidates', args: [reportId] }))[2]
 	test('#1252 the minimum public bounty covers settlement and reward collection at the fee allowance', async () => {
 		const callbackGas = await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'getSettlementCallbackGasLimit' })
 		const gasBudget = callbackGas + callbackGas / 63n + 310_000n
@@ -90,16 +92,16 @@ describe('Shared security pool oracle security regressions', () => {
 		assert.ok(minimum >= gasBudget * DEFAULT_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS, 'public settlement must have a meaningful gas-funded reward')
 		await requestPrice(client, priceOracle)
 		const id = await getPendingReportId(client, priceOracle)
-		const report = await getOpenOracleReportMeta(client, id)
-		assert.strictEqual(report.settlerRewardAttoEth, minimum)
+		assert.strictEqual(await heldBounty(id), minimum)
 		const settler = fixture.other()
 		const credit = async () => {
 			const stored = await client.readContract({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, address: getInfraContractAddresses().openOracle, functionName: 'tokenHolder', args: [settler.account.address, addressString(0n)] })
 			return stored === 0n ? 0n : stored - 1n
 		}
 		const before = await credit()
-		await mockWindow.advanceTime(481n)
-		await openOracleSettle(settler, id)
+		// The whole bounty is on offer five minutes after the challenge period.
+		await mockWindow.advanceTime(780n)
+		await sharedFeedSettle(settler, id)
 		assert.strictEqual(await credit(), before + minimum, 'the independent settler earns the funded native credit')
 		const recipientBefore = await getETHBalance(client, client.account.address)
 		await writeContractAndWait(settler, () => settler.writeContract({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, address: getInfraContractAddresses().openOracle, functionName: 'withdrawTo', args: [addressString(0n), minimum, client.account.address] }))
@@ -107,13 +109,13 @@ describe('Shared security pool oracle security regressions', () => {
 		assert.strictEqual(await credit(), before)
 	})
 	const requestPriceAtBaseFee = async (repPerEthPrice: bigint, requestEthCost: bigint, baseFeeAttoEthPerGas: bigint) => {
-		const minimum = await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [repPerEthPrice] })
+		const minimum = await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [repPerEthPrice] })
 		await setNextBlockBaseFee(baseFeeAttoEthPerGas)
 		const requestHash = await client.writeContract({
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 			functionName: 'requestSecurityPoolPrice',
 			address: priceOracle,
-			args: [repPerEthPrice, minimum, requestEthCost],
+			args: [repPerEthPrice, minimum, requestEthCost, MAX_UINT256],
 			value: requestEthCost,
 			gasPrice: baseFeeAttoEthPerGas,
 		})
@@ -163,7 +165,7 @@ describe('Shared security pool oracle security regressions', () => {
 	test('a report meeting the configured collateral floor remains acceptable when dispute gas rises', async () => {
 		const requestBaseFeeAttoEthPerGas = 1n * 10n ** 9n
 		const finalReportBaseFeeAttoEthPerGas = 100n * 10n ** 9n
-		const proposedRepPerEthPrice = 10n ** 18n
+		const proposedRepPerCollateralPrice = 10n ** 18n
 		const requestEthCost = 10n ** 18n
 		const minimumWethReport = await configuredMinimum()
 		const counterpartyClient = createWriteClient(mockWindow, TEST_ADDRESSES[1])
@@ -175,7 +177,7 @@ describe('Shared security pool oracle security regressions', () => {
 		await wrapWeth(counterpartyClient, minimumWethReport * 4n)
 		await approveToken(counterpartyClient, WETH_ADDRESS, openOracle)
 		await approveToken(counterpartyClient, addressString(GENESIS_REPUTATION_TOKEN), openOracle)
-		await requestPriceAtBaseFee(proposedRepPerEthPrice, requestEthCost, requestBaseFeeAttoEthPerGas)
+		await requestPriceAtBaseFee(proposedRepPerCollateralPrice, requestEthCost, requestBaseFeeAttoEthPerGas)
 
 		const reportId = await getPendingReportId(client, priceOracle)
 		const reportMeta = await getOpenOracleReportMeta(client, reportId)
@@ -218,7 +220,7 @@ describe('Shared security pool oracle security regressions', () => {
 	test('oracle settlement reads the last of multiple dispute-history records', async () => {
 		const baseFeeAttoEthPerGas = 1n * 10n ** 9n
 		const finalDisputeBaseFeeAttoEthPerGas = 100n * 10n ** 9n
-		const proposedRepPerEthPrice = 10n ** 18n
+		const proposedRepPerCollateralPrice = 10n ** 18n
 		const requestEthCost = 10n ** 18n
 		const initialWethReport = await configuredMinimum()
 		const counterpartyClient = createWriteClient(mockWindow, TEST_ADDRESSES[1])
@@ -230,7 +232,7 @@ describe('Shared security pool oracle security regressions', () => {
 		await wrapWeth(counterpartyClient, initialWethReport * 4n)
 		await approveToken(counterpartyClient, WETH_ADDRESS, openOracle)
 		await approveToken(counterpartyClient, addressString(GENESIS_REPUTATION_TOKEN), openOracle)
-		await requestPriceAtBaseFee(proposedRepPerEthPrice, requestEthCost, baseFeeAttoEthPerGas)
+		await requestPriceAtBaseFee(proposedRepPerCollateralPrice, requestEthCost, baseFeeAttoEthPerGas)
 
 		const reportId = await getPendingReportId(client, priceOracle)
 		const reportMeta = await getOpenOracleReportMeta(client, reportId)
@@ -336,7 +338,7 @@ describe('Shared security pool oracle security regressions', () => {
 		assert.strictEqual(await getOpenOracleHeldBalance(sponsor, addressString(GENESIS_REPUTATION_TOKEN)), sponsorRepCreditBeforeSettlement + pendingState.game.currentAmount2, 'failed callback settlement should credit the sponsor REP balance')
 		assert.strictEqual(await getOpenOracleHeldBalance(sponsor, WETH_ADDRESS), sponsorWethCreditBeforeSettlement + pendingState.game.currentAmount1, 'failed callback settlement should credit the sponsor WETH balance')
 
-		const recoveryHash = await recoverSettledPendingReport(client, priceOracle)
+		const recoveryHash = await recoverPendingReport(client, priceOracle)
 		const recoveryReceipt = await client.waitForTransactionReceipt({
 			hash: recoveryHash,
 		})
@@ -363,8 +365,6 @@ describe('Shared security pool oracle security regressions', () => {
 		assert.strictEqual(pendingReportIdAfterRecovery, 0n, 'recovery should clear settled reports whose callback failed')
 		assert.strictEqual(pendingMaxSettlementBaseFeeAfterRecovery, 0n, 'recovery should clear the stale basefee guard')
 		assert.strictEqual(recoveryLog.args.reportId, pendingReportId, 'PendingReportRecovered should identify the recovered report')
-		assert.strictEqual(recoveryLog.args.pendingReportId, pendingReportIdAfterRecovery, 'PendingReportRecovered should expose the cleared pending report id')
-		assert.strictEqual(recoveryLog.args.pendingReportMaxSettlementBaseFeeAttoEthPerGas, pendingMaxSettlementBaseFeeAfterRecovery, 'PendingReportRecovered should expose the cleared basefee guard')
 		assert.strictEqual(recoveryLog.args.lastPrice, lastPriceAfterRecovery, 'PendingReportRecovered should expose the accepted last price')
 		assert.strictEqual(recoveryLog.args.lastSettlementTimestamp, lastSettlementTimestampAfterRecovery, 'PendingReportRecovered should expose the accepted settlement timestamp')
 		assert.strictEqual(await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address), sponsorRepBalanceAfterRequest, 'recovery must not transfer sponsor REP')
@@ -387,7 +387,7 @@ describe('Shared security pool oracle security regressions', () => {
 		const costAttoEth = await getRequestPriceCostAttoEth(client, priceOracle)
 		await requestPriceWithValue(client, priceOracle, costAttoEth)
 
-		await assert.rejects(recoverSettledPendingReport(client, priceOracle), /Report not settled/)
+		await assert.rejects(recoverPendingReport(client, priceOracle), /Report not settled/)
 	})
 
 	test('coordinator uses the configured collateral floor independently of the current base fee', async () => {
@@ -399,19 +399,19 @@ describe('Shared security pool oracle security regressions', () => {
 		})
 		assert.strictEqual(targetPriceErrorForDispute, 500000n, 'the initial target price error should be five percent')
 
-		const minimumToken1ReportAttoEth = await client.readContract({
+		const minimumToken1ReportRawCollateral = await client.readContract({
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
-			functionName: 'minimumToken1ReportAttoEth',
+			functionName: 'minimumToken1ReportRawCollateral',
 			address: priceOracle,
 			args: [],
 		})
 
-		assert.strictEqual(minimumToken1ReportAttoEth, await configuredMinimum(), 'zero-basefee chains retain the configured collateral report floor')
+		assert.strictEqual(minimumToken1ReportRawCollateral, await configuredMinimum(), 'zero-basefee chains retain the configured collateral report floor')
 		await requestPrice(client, priceOracle)
 
 		const reportId = await getPendingReportId(client, priceOracle)
 		const reportMeta = await getOpenOracleReportMeta(client, reportId)
-		assert.strictEqual(reportMeta.exactToken1Report, minimumToken1ReportAttoEth, 'the request should snapshot the dynamic WETH requirement')
+		assert.strictEqual(reportMeta.exactToken1Report, minimumToken1ReportRawCollateral, 'the request should snapshot the dynamic WETH requirement')
 		assert.strictEqual(reportMeta.token1, WETH_ADDRESS, 'WETH should be the exact token1 report side')
 		assert.strictEqual(reportMeta.token2.toLowerCase(), addressString(GENESIS_REPUTATION_TOKEN).toLowerCase(), 'REP should be the price-expressing token2 side')
 
@@ -420,7 +420,7 @@ describe('Shared security pool oracle security regressions', () => {
 		await mockWindow.request({ method: 'evm_mine', params: [] })
 		const sizedForBaseFee = await client.readContract({
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
-			functionName: 'minimumToken1ReportAttoEth',
+			functionName: 'minimumToken1ReportRawCollateral',
 			address: priceOracle,
 			args: [],
 		})
@@ -428,14 +428,15 @@ describe('Shared security pool oracle security regressions', () => {
 	})
 
 	test('caller can voluntarily fund initial WETH above the coordinator minimum', async () => {
-		const proposedRepPerEthPrice = 10n ** 18n
-		const requestedInitialAttoWeth = (await configuredMinimum()) * 2n
+		const proposedRepPerCollateralPrice = 10n ** 18n
+		const requestedInitialRawCollateral = (await configuredMinimum()) * 2n
 		const requestPriceWithMinimumAbi = [
 			{
 				inputs: [
-					{ name: 'proposedRepPerEthPrice', type: 'uint256' },
-					{ name: 'requestedInitialAttoWeth', type: 'uint256' },
+					{ name: 'proposedRepPerCollateralPrice', type: 'uint256' },
+					{ name: 'requestedInitialRawCollateral', type: 'uint256' },
 					{ name: 'bountyAttoEth', type: 'uint256' },
+					{ name: 'inclusionDeadline', type: 'uint256' },
 				],
 				name: 'requestSecurityPoolPrice',
 				outputs: [],
@@ -444,7 +445,7 @@ describe('Shared security pool oracle security regressions', () => {
 			},
 		] as const
 
-		await wrapWeth(client, requestedInitialAttoWeth)
+		await wrapWeth(client, requestedInitialRawCollateral)
 		await approveToken(client, WETH_ADDRESS, priceOracle)
 		await approveToken(client, addressString(GENESIS_REPUTATION_TOKEN), priceOracle)
 
@@ -452,7 +453,7 @@ describe('Shared security pool oracle security regressions', () => {
 			abi: requestPriceWithMinimumAbi,
 			functionName: 'requestSecurityPoolPrice',
 			address: priceOracle,
-			args: [proposedRepPerEthPrice, requestedInitialAttoWeth, await getRequestPriceCostAttoEth(client, priceOracle)],
+			args: [proposedRepPerCollateralPrice, requestedInitialRawCollateral, await getRequestPriceCostAttoEth(client, priceOracle), MAX_UINT256],
 			value: await getRequestPriceCostAttoEth(client, priceOracle),
 		})
 		await client.waitForTransactionReceipt({ hash })
@@ -460,16 +461,16 @@ describe('Shared security pool oracle security regressions', () => {
 		const reportId = await getPendingReportId(client, priceOracle)
 		const reportMeta = await getOpenOracleReportMeta(client, reportId)
 		const reportStatus = await getOpenOracleReportStatus(client, reportId)
-		assert.strictEqual(reportMeta.exactToken1Report, requestedInitialAttoWeth, 'OpenOracle should require the larger caller-selected initial WETH amount')
-		assert.strictEqual(reportMeta.escalationHalt, requestedInitialAttoWeth * 10n, 'the escalation halt should scale from the actual initial WETH amount')
-		assert.strictEqual(reportStatus.currentAmount1, requestedInitialAttoWeth, 'the initial report should contain the caller-selected WETH amount')
-		assert.strictEqual(reportStatus.currentAmount2, requestedInitialAttoWeth, 'the coordinator should derive matching REP from the selected WETH amount and proposed price')
+		assert.strictEqual(reportMeta.exactToken1Report, requestedInitialRawCollateral, 'OpenOracle should require the larger caller-selected initial WETH amount')
+		assert.strictEqual(reportMeta.escalationHalt, requestedInitialRawCollateral * 10n, 'the escalation halt should scale from the actual initial WETH amount')
+		assert.strictEqual(reportStatus.currentAmount1, requestedInitialRawCollateral, 'the initial report should contain the caller-selected WETH amount')
+		assert.strictEqual(reportStatus.currentAmount2, requestedInitialRawCollateral, 'the coordinator should derive matching REP from the selected WETH amount and proposed price')
 	})
 
 	test('coordinator settlement leaves undisputed report liquidity separately withdrawable', async () => {
-		const proposedRepPerEthPrice = 10n ** 18n
-		const requestedInitialAttoWeth = (await configuredMinimum()) * 2n
-		await wrapWeth(client, requestedInitialAttoWeth)
+		const proposedRepPerCollateralPrice = 10n ** 18n
+		const requestedInitialRawCollateral = (await configuredMinimum()) * 2n
+		await wrapWeth(client, requestedInitialRawCollateral)
 		await approveToken(client, WETH_ADDRESS, priceOracle)
 		await approveToken(client, addressString(GENESIS_REPUTATION_TOKEN), priceOracle)
 		const wethBalanceAttoEthBeforeRequest = await getERC20Balance(client, WETH_ADDRESS, client.account.address)
@@ -477,7 +478,7 @@ describe('Shared security pool oracle security regressions', () => {
 		const feedWethBeforeRequest = await getERC20Balance(client, WETH_ADDRESS, priceFeed)
 		const feedRepBeforeRequest = await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), priceFeed)
 
-		await requestPriceWithValue(client, priceOracle, await getRequestPriceCostAttoEth(client, priceOracle), proposedRepPerEthPrice, requestedInitialAttoWeth)
+		await requestPriceWithValue(client, priceOracle, await getRequestPriceCostAttoEth(client, priceOracle), proposedRepPerCollateralPrice, requestedInitialRawCollateral)
 		const reportId = await getPendingReportId(client, priceOracle)
 		// Reporting initializes the sponsor's one-unit OpenOracle sentinels, so credit is measured after the request.
 		const wethCreditAfterRequest = await getOpenOracleHeldBalance(client.account.address, WETH_ADDRESS)
@@ -488,25 +489,25 @@ describe('Shared security pool oracle security regressions', () => {
 		assert.strictEqual(await sponsorFor(reportId), client.account.address, 'the feed must record the requester as sponsor')
 		assert.strictEqual(await getERC20Balance(client, WETH_ADDRESS, priceFeed), feedWethBeforeRequest, 'the feed must pass sponsor WETH through to OpenOracle')
 		assert.strictEqual(await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), priceFeed), feedRepBeforeRequest, 'the feed must pass sponsor REP through to OpenOracle')
-		assert.strictEqual(await getERC20Balance(client, WETH_ADDRESS, client.account.address), wethBalanceAttoEthBeforeRequest - requestedInitialAttoWeth, 'the pending report should hold the sponsored WETH')
-		assert.strictEqual(await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address), repBalanceBeforeRequest - requestedInitialAttoWeth, 'the pending report should hold the sponsored REP')
+		assert.strictEqual(await getERC20Balance(client, WETH_ADDRESS, client.account.address), wethBalanceAttoEthBeforeRequest - requestedInitialRawCollateral, 'the pending report should hold the sponsored WETH')
+		assert.strictEqual(await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address), repBalanceBeforeRequest - requestedInitialRawCollateral, 'the pending report should hold the sponsored REP')
 
 		await mockWindow.advanceTime(BigInt(reportMeta.settlementTime) + 1n)
 		await openOracleSettle(client, reportId)
 		assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'reportOutcome', args: [reportId] }), 1n, 'settlement should accept the report before withdrawal')
-		assert.strictEqual(await getERC20Balance(client, WETH_ADDRESS, client.account.address), wethBalanceAttoEthBeforeRequest - requestedInitialAttoWeth, 'acceptance must not transfer sponsor WETH')
-		assert.strictEqual(await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address), repBalanceBeforeRequest - requestedInitialAttoWeth, 'acceptance must not transfer sponsor REP')
-		assert.strictEqual(await getOpenOracleHeldBalance(client.account.address, WETH_ADDRESS), wethCreditAfterRequest + requestedInitialAttoWeth, 'settlement must credit withdrawable WETH to the sponsor')
-		assert.strictEqual(await getOpenOracleHeldBalance(client.account.address, addressString(GENESIS_REPUTATION_TOKEN)), repCreditAfterRequest + requestedInitialAttoWeth, 'settlement must credit withdrawable REP to the sponsor')
-		await withdrawOpenOracleCredit(client, WETH_ADDRESS, requestedInitialAttoWeth)
-		await withdrawOpenOracleCredit(client, addressString(GENESIS_REPUTATION_TOKEN), requestedInitialAttoWeth)
+		assert.strictEqual(await getERC20Balance(client, WETH_ADDRESS, client.account.address), wethBalanceAttoEthBeforeRequest - requestedInitialRawCollateral, 'acceptance must not transfer sponsor WETH')
+		assert.strictEqual(await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address), repBalanceBeforeRequest - requestedInitialRawCollateral, 'acceptance must not transfer sponsor REP')
+		assert.strictEqual(await getOpenOracleHeldBalance(client.account.address, WETH_ADDRESS), wethCreditAfterRequest + requestedInitialRawCollateral, 'settlement must credit withdrawable WETH to the sponsor')
+		assert.strictEqual(await getOpenOracleHeldBalance(client.account.address, addressString(GENESIS_REPUTATION_TOKEN)), repCreditAfterRequest + requestedInitialRawCollateral, 'settlement must credit withdrawable REP to the sponsor')
+		await withdrawOpenOracleCredit(client, WETH_ADDRESS, requestedInitialRawCollateral)
+		await withdrawOpenOracleCredit(client, addressString(GENESIS_REPUTATION_TOKEN), requestedInitialRawCollateral)
 		assert.strictEqual(await getERC20Balance(client, WETH_ADDRESS, client.account.address), wethBalanceAttoEthBeforeRequest, 'withdrawal should return the reported WETH to the sponsor')
 		assert.strictEqual(await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address), repBalanceBeforeRequest, 'withdrawal should return the reported REP to the sponsor')
 	})
 
 	test('request-block WETH sizing preserves the submitted REP per ETH price after basefee moves', async () => {
 		const requestBaseFeeAttoEthPerGas = 45n * 10n ** 9n
-		const proposedRepPerEthPrice = 1000n * 10n ** 18n
+		const proposedRepPerCollateralPrice = 1000n * 10n ** 18n
 		const maximumMinimumWethReport = await configuredMinimum()
 		await wrapWeth(client, maximumMinimumWethReport)
 		await approveToken(client, WETH_ADDRESS, priceOracle)
@@ -516,7 +517,7 @@ describe('Shared security pool oracle security regressions', () => {
 		await mockWindow.request({ method: 'evm_mine', params: [] })
 		const requestMinimumWethReport = await client.readContract({
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
-			functionName: 'minimumToken1ReportAttoEth',
+			functionName: 'minimumToken1ReportRawCollateral',
 			address: priceOracle,
 			args: [],
 		})
@@ -524,38 +525,15 @@ describe('Shared security pool oracle security regressions', () => {
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 			functionName: 'requestSecurityPoolPrice',
 			address: priceOracle,
-			args: [proposedRepPerEthPrice, requestMinimumWethReport, await getRequestPriceCostAttoEth(client, priceOracle)],
+			args: [proposedRepPerCollateralPrice, requestMinimumWethReport, await getRequestPriceCostAttoEth(client, priceOracle), MAX_UINT256],
 			value: (await getRequestPriceCostAttoEth(client, priceOracle)) + requestMinimumWethReport,
 			gasPrice: requestBaseFeeAttoEthPerGas,
 		})
 		await client.waitForTransactionReceipt({ hash: requestHash })
 
 		const reportStatus = await getOpenOracleReportStatus(client, await getPendingReportId(client, priceOracle))
-		const expectedRepAmount = (reportStatus.currentAmount1 * proposedRepPerEthPrice + 10n ** 18n - 1n) / 10n ** 18n
+		const expectedRepAmount = (reportStatus.currentAmount1 * proposedRepPerCollateralPrice + 10n ** 18n - 1n) / 10n ** 18n
 		assert.strictEqual(reportStatus.currentAmount2, expectedRepAmount, 'the coordinator should derive REP from the proposed price and request-block WETH amount')
-	})
-
-	test('requestPrice should refund excess Ether when overpaid', async () => {
-		// Test that overpayment is refunded, not kept by contract
-		const costAttoEth = await getRequestPriceCostAttoEth(client, priceOracle)
-		const overpayment = costAttoEth * 2n
-		const minimumWethReport = await client.readContract({
-			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
-			functionName: 'minimumToken1ReportAttoEth',
-			address: priceOracle,
-			args: [],
-		})
-
-		await wrapWeth(client, minimumWethReport * 2n)
-		const initialBalance = await getETHBalance(client, client.account.address)
-		const initialWethAttoEth = await getERC20Balance(client, WETH_ADDRESS, client.account.address)
-		// Call requestPrice with overpayment above the committed bounty
-		await requestPriceWithValue(client, priceOracle, overpayment, undefined, 0n, costAttoEth)
-
-		const finalBalance = await getETHBalance(client, client.account.address)
-
-		assert.strictEqual(initialBalance - finalBalance, costAttoEth, 'only the committed native bounty is retained; excess ETH is refunded')
-		assert.strictEqual(initialWethAttoEth - (await getERC20Balance(client, WETH_ADDRESS, client.account.address)), minimumWethReport, 'the report separately transfers its configured collateral stake')
 	})
 
 	test('Sepolia prices expire after one challenge period plus one hour of renewal slack', async () => {
@@ -621,15 +599,15 @@ describe('Shared security pool oracle security regressions', () => {
 		assert.strictEqual(coordinatorWethSurplus, donatedWeth, 'the coordinator should hold the unsolicited WETH outside OpenOracle')
 		assert.strictEqual(coordinatorRepSurplus, donatedRep, 'the coordinator should hold the unsolicited REP outside OpenOracle')
 
-		const proposedRepPerEthPrice = 10n ** 18n
-		const requestedInitialAttoWeth = (await configuredMinimum()) * 2n
-		await wrapWeth(client, requestedInitialAttoWeth)
+		const proposedRepPerCollateralPrice = 10n ** 18n
+		const requestedInitialRawCollateral = (await configuredMinimum()) * 2n
+		await wrapWeth(client, requestedInitialRawCollateral)
 		await approveToken(client, WETH_ADDRESS, priceOracle)
 		await approveToken(client, addressString(GENESIS_REPUTATION_TOKEN), priceOracle)
 		const sponsorWethBeforeRequest = await getERC20Balance(client, WETH_ADDRESS, client.account.address)
 		const sponsorRepBeforeRequest = await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)
 
-		await requestPriceWithValue(client, priceOracle, await getRequestPriceCostAttoEth(client, priceOracle), proposedRepPerEthPrice, requestedInitialAttoWeth)
+		await requestPriceWithValue(client, priceOracle, await getRequestPriceCostAttoEth(client, priceOracle), proposedRepPerCollateralPrice, requestedInitialRawCollateral)
 		const reportId = await getPendingReportId(client, priceOracle)
 		const sponsor = await sponsorFor(reportId)
 		const openOracleWethBeforeDonation = await getOpenOracleHeldBalance(sponsor, WETH_ADDRESS)
@@ -659,16 +637,16 @@ describe('Shared security pool oracle security regressions', () => {
 		await mockWindow.advanceTime(BigInt(reportMeta.settlementTime) + 1n)
 		await openOracleSettle(client, reportId)
 
-		assert.strictEqual(await getERC20Balance(client, WETH_ADDRESS, client.account.address), sponsorWethBeforeRequest - requestedInitialAttoWeth, 'settlement must leave sponsor WETH unchanged until withdrawal')
-		assert.strictEqual(await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address), sponsorRepBeforeRequest - requestedInitialAttoWeth, 'settlement must leave sponsor REP unchanged until withdrawal')
-		assert.strictEqual(await getOpenOracleHeldBalance(sponsor, WETH_ADDRESS), openOracleWethBeforeDonation + requestedInitialAttoWeth + openOracleDonatedWeth, 'sponsor credit must retain settled and donated WETH')
-		assert.strictEqual(await getOpenOracleHeldBalance(sponsor, addressString(GENESIS_REPUTATION_TOKEN)), openOracleRepBeforeDonation + requestedInitialAttoWeth + openOracleDonatedRep, 'sponsor credit must retain settled and donated REP')
-		await withdrawOpenOracleCredit(donor, WETH_ADDRESS, requestedInitialAttoWeth + openOracleDonatedWeth)
-		await withdrawOpenOracleCredit(donor, addressString(GENESIS_REPUTATION_TOKEN), requestedInitialAttoWeth + openOracleDonatedRep)
-		assert.strictEqual(await getOpenOracleHeldBalance(sponsor, WETH_ADDRESS), openOracleWethBeforeDonation + requestedInitialAttoWeth + openOracleDonatedWeth, 'another account cannot withdraw the sponsor WETH credit')
-		assert.strictEqual(await getOpenOracleHeldBalance(sponsor, addressString(GENESIS_REPUTATION_TOKEN)), openOracleRepBeforeDonation + requestedInitialAttoWeth + openOracleDonatedRep, 'another account cannot withdraw the sponsor REP credit')
-		await withdrawOpenOracleCredit(client, WETH_ADDRESS, requestedInitialAttoWeth + openOracleDonatedWeth)
-		await withdrawOpenOracleCredit(client, addressString(GENESIS_REPUTATION_TOKEN), requestedInitialAttoWeth + openOracleDonatedRep)
+		assert.strictEqual(await getERC20Balance(client, WETH_ADDRESS, client.account.address), sponsorWethBeforeRequest - requestedInitialRawCollateral, 'settlement must leave sponsor WETH unchanged until withdrawal')
+		assert.strictEqual(await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address), sponsorRepBeforeRequest - requestedInitialRawCollateral, 'settlement must leave sponsor REP unchanged until withdrawal')
+		assert.strictEqual(await getOpenOracleHeldBalance(sponsor, WETH_ADDRESS), openOracleWethBeforeDonation + requestedInitialRawCollateral + openOracleDonatedWeth, 'sponsor credit must retain settled and donated WETH')
+		assert.strictEqual(await getOpenOracleHeldBalance(sponsor, addressString(GENESIS_REPUTATION_TOKEN)), openOracleRepBeforeDonation + requestedInitialRawCollateral + openOracleDonatedRep, 'sponsor credit must retain settled and donated REP')
+		await withdrawOpenOracleCredit(donor, WETH_ADDRESS, requestedInitialRawCollateral + openOracleDonatedWeth)
+		await withdrawOpenOracleCredit(donor, addressString(GENESIS_REPUTATION_TOKEN), requestedInitialRawCollateral + openOracleDonatedRep)
+		assert.strictEqual(await getOpenOracleHeldBalance(sponsor, WETH_ADDRESS), openOracleWethBeforeDonation + requestedInitialRawCollateral + openOracleDonatedWeth, 'another account cannot withdraw the sponsor WETH credit')
+		assert.strictEqual(await getOpenOracleHeldBalance(sponsor, addressString(GENESIS_REPUTATION_TOKEN)), openOracleRepBeforeDonation + requestedInitialRawCollateral + openOracleDonatedRep, 'another account cannot withdraw the sponsor REP credit')
+		await withdrawOpenOracleCredit(client, WETH_ADDRESS, requestedInitialRawCollateral + openOracleDonatedWeth)
+		await withdrawOpenOracleCredit(client, addressString(GENESIS_REPUTATION_TOKEN), requestedInitialRawCollateral + openOracleDonatedRep)
 		assert.strictEqual(await getERC20Balance(client, WETH_ADDRESS, client.account.address), sponsorWethBeforeRequest + openOracleDonatedWeth, 'withdrawal should send the sponsor every withdrawable WETH credit held internally for it')
 		assert.strictEqual(await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address), sponsorRepBeforeRequest + openOracleDonatedRep, 'withdrawal should send the sponsor every withdrawable REP credit held internally for it')
 		assert.strictEqual(await getOpenOracleHeldBalance(sponsor, WETH_ADDRESS), openOracleWethBeforeDonation, 'withdrawal should drain the settled and donated WETH credit')
@@ -687,15 +665,15 @@ describe('Shared security pool oracle security regressions', () => {
 			}),
 		)
 		const oraclePricePrecision = 10n ** 18n
-		const proposedRepPerEthPrice = 2n
+		const proposedRepPerCollateralPrice = 2n
 		const minimumInitialWeth = await client.readContract({
 			abi: coordinatorAbi,
 			address: priceOracle,
-			functionName: 'minimumToken1ReportAttoEth',
+			functionName: 'minimumToken1ReportRawCollateral',
 			args: [],
 		})
 		const initialWethReport = minimumInitialWeth + oraclePricePrecision
-		const initialRepReport = (initialWethReport * proposedRepPerEthPrice + oraclePricePrecision - 1n) / oraclePricePrecision
+		const initialRepReport = (initialWethReport * proposedRepPerCollateralPrice + oraclePricePrecision - 1n) / oraclePricePrecision
 		const costAttoEth = await getRequestPriceCostAttoEth(client, priceOracle)
 
 		await executeThroughRejectingReceiver(
@@ -749,7 +727,7 @@ describe('Shared security pool oracle security regressions', () => {
 				encodeFunctionData({
 					abi: coordinatorAbi,
 					functionName: 'requestSecurityPoolPrice',
-					args: [proposedRepPerEthPrice, initialWethReport, costAttoEth],
+					args: [proposedRepPerCollateralPrice, initialWethReport, costAttoEth, MAX_UINT256],
 				}),
 				costAttoEth + 1n,
 			),
@@ -774,14 +752,14 @@ describe('Shared security pool oracle security regressions', () => {
 		const expectedSettlementBaseFeeCap = ((requestBaseFeeAttoEthPerGas + DEFAULT_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS) * ORACLE_MAX_SETTLEMENT_BASE_FEE_MULTIPLIER_BPS) / 10000n
 		const minimumWethReport = await configuredMinimum()
 		const requestEthCost = 10n ** 18n
-		const proposedRepPerEthPrice = 10n ** 18n
+		const proposedRepPerCollateralPrice = 10n ** 18n
 
 		await wrapWeth(client, minimumWethReport * 2n)
 		await approveToken(client, WETH_ADDRESS, priceOracle)
 		await approveToken(client, addressString(GENESIS_REPUTATION_TOKEN), priceOracle)
 
 		const requestAtConfiguredBaseFee = async () => {
-			await requestPriceAtBaseFee(proposedRepPerEthPrice, requestEthCost, requestBaseFeeAttoEthPerGas)
+			await requestPriceAtBaseFee(proposedRepPerCollateralPrice, requestEthCost, requestBaseFeeAttoEthPerGas)
 			const reportId = await getPendingReportId(client, priceOracle)
 			assert.ok(reportId > 0n, 'nonzero-basefee request should create a pending report')
 			assert.strictEqual(await getPendingReportMaxSettlementBaseFee(client, priceOracle), expectedSettlementBaseFeeCap, 'request should snapshot the configured nonzero settlement basefee cap')
@@ -848,21 +826,21 @@ describe('Shared security pool oracle security regressions', () => {
 		assert.strictEqual(report.protocolFee, BigInt(ORACLE_PROTOCOL_FEE))
 	})
 
-	test('funding, report widths, and forged callbacks fail atomically while concurrent candidates remain available', async () => {
+	test('funding, report widths, and forged callbacks fail atomically without freeing the pending report', async () => {
 		const target = { abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, address: priceOracle }
 		const cost = await getRequestPriceCostAttoEth(client, priceOracle)
 		const direct = { abi: feedArtifact.abi, address: priceFeed }
-		const minimum = await client.readContract({ ...direct, functionName: 'minimumToken1ReportAttoEth' })
+		const minimum = await client.readContract({ ...direct, functionName: 'minimumToken1ReportRawCollateral' })
 		const nextId = () => client.readContract({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, address: getInfraContractAddresses().openOracle, functionName: 'nextReportId' })
 		const beforeId = await nextId()
-		await assert.rejects(client.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [2n, 0n, cost - 1n], value: cost - 1n }), /Oracle bounty too small/)
-		await assert.rejects(client.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [2n, 0n, cost], value: cost - 1n }), /Not enough ETH for oracle bounty/)
-		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [0n, 0n, cost], value: cost }), /Initial oracle price zero/)
-		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [1n, minimum, cost], value: cost }), /Oracle liquidation price is zero/)
-		await assert.rejects(recoverSettledPendingReport(client, priceOracle), /No report to recover/)
-		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [2n, 1n << 128n, cost], value: cost }), /WETH report exceeds uint128/)
-		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [(1n << 128n) * 10n ** 18n, minimum, cost], value: cost }), /REP report exceeds uint128/)
-		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [2n, (1n << 128n) / 10n + 1n, cost], value: cost }), /Oracle escalation halt amount exceeds uint128 maximum/)
+		await assert.rejects(client.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [2n, 0n, cost - 1n, MAX_UINT256], value: cost - 1n }), /Oracle bounty too small/)
+		await assert.rejects(client.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [2n, 0n, cost, MAX_UINT256], value: cost - 1n }), /Not enough ETH for oracle bounty/)
+		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [0n, 0n, cost, MAX_UINT256], value: cost }), /Initial oracle price zero/)
+		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [1n, minimum, cost, MAX_UINT256], value: cost }), /Oracle liquidation price is zero/)
+		await assert.rejects(recoverPendingReport(client, priceOracle), /No report to recover/)
+		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [2n, 1n << 128n, cost, MAX_UINT256], value: cost }), /Collateral report exceeds uint128/)
+		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [(1n << 128n) * 10n ** 18n, minimum, cost, MAX_UINT256], value: cost }), /REP report exceeds uint128/)
+		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [2n, (1n << 128n) / 10n + 1n, cost, MAX_UINT256], value: cost }), /Oracle escalation halt amount exceeds uint128 maximum/)
 		assert.strictEqual(await nextId(), beforeId)
 		assert.strictEqual(await getPendingReportId(client, priceOracle), 0n)
 		await requestPrice(client, priceOracle)
@@ -877,22 +855,22 @@ describe('Shared security pool oracle security regressions', () => {
 		const relayClient = createWriteClient(mockWindow, BigInt(relay))
 		await assert.rejects(relayClient.writeContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'settleReport', args: [firstId + 1n, 1n, 1n] }), /Unknown report callback/)
 		assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'reportOutcome', args: [firstId] }), 0n)
-		await requestPrice(client, priceOracle)
-		assert.ok((await getPendingReportId(client, priceOracle)) > firstId, 'one pending report must not block other sponsors')
+		await assert.rejects(requestPrice(client, priceOracle), /Price report already pending/)
+		assert.strictEqual(await getPendingReportId(client, priceOracle), firstId)
 	})
 
 	test('an overflowing bounty cannot create a report or consume sponsor funding', async () => {
 		const bounty = 1n << 96n
 		await mockWindow.setBalance(client.account.address, bounty * 2n)
 		const nextId = await client.readContract({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, address: getInfraContractAddresses().openOracle, functionName: 'nextReportId' })
-		const minimum = await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'minimumToken1ReportAttoEth' })
-		await assert.rejects(client.writeContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'requestSecurityPoolPrice', args: [10n ** 18n, minimum, bounty], value: bounty }), /Oracle settler reward exceeds uint96 maximum/)
+		const minimum = await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'minimumToken1ReportRawCollateral' })
+		await assert.rejects(client.writeContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'requestSecurityPoolPrice', args: [10n ** 18n, minimum, bounty, MAX_UINT256], value: bounty }), /Oracle settler reward exceeds uint96 maximum/)
 		assert.strictEqual(await getPendingReportId(client, priceOracle), 0n)
 		assert.strictEqual(await client.readContract({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, address: getInfraContractAddresses().openOracle, functionName: 'nextReportId' }), nextId)
 	})
 	test('the coordinator retains the committed bounty and refunds only the ETH sent above it', async () => {
-		const proposedRepPerEthPrice = await getDefaultInitialReportPrice(client, priceOracle)
-		const { minimumToken1ReportAttoEth } = await fundCoordinatorInitialReport(client, priceOracle, proposedRepPerEthPrice)
+		const proposedRepPerCollateralPrice = await getDefaultInitialReportPrice(client, priceOracle)
+		const { minimumToken1ReportRawCollateral } = await fundCoordinatorInitialReport(client, priceOracle, proposedRepPerCollateralPrice)
 		const bountyAttoEth = (await getRequestPriceCostAttoEth(client, priceOracle)) + 5n * 10n ** 15n
 		const excessAttoEth = 7n * 10n ** 15n
 		const balanceBefore = await getETHBalance(client, client.account.address)
@@ -901,7 +879,7 @@ describe('Shared security pool oracle security regressions', () => {
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 			functionName: 'requestSecurityPoolPrice',
 			address: priceOracle,
-			args: [proposedRepPerEthPrice, minimumToken1ReportAttoEth, bountyAttoEth],
+			args: [proposedRepPerCollateralPrice, minimumToken1ReportRawCollateral, bountyAttoEth, MAX_UINT256],
 			value: bountyAttoEth + excessAttoEth,
 		})
 		const requestReceipt = await client.waitForTransactionReceipt({ hash: requestHash })
@@ -911,20 +889,19 @@ describe('Shared security pool oracle security regressions', () => {
 		if (requestReceipt.effectiveGasPrice === undefined) throw new Error('request receipt is missing its effective gas price')
 		const gasAttoEth = requestReceipt.gasUsed * requestReceipt.effectiveGasPrice
 		assert.strictEqual(balanceBefore - balanceAfter, bountyAttoEth + gasAttoEth, 'the sponsor should pay exactly the committed bounty plus gas and receive the excess back')
-		const reportMeta = await getOpenOracleReportMeta(client, await getPendingReportId(client, priceOracle))
-		assert.strictEqual(reportMeta.settlerRewardAttoEth, bountyAttoEth, 'the retained bounty should fund the settler reward without the refunded excess')
+		assert.strictEqual(await heldBounty(await getPendingReportId(client, priceOracle)), bountyAttoEth, 'the retained bounty should fund the settlement payment without the refunded excess')
 	})
 
 	test('direct capital commitments increase the report floor without a per-question synchronization', async () => {
 		const exposure = 100n * 10n ** 18n + 1n
 		await fixture.prepare(1_000n * 10n ** 18n, exposure)
 		// Unused accepted capacity does not affect the live-exposure floor.
-		const acceptedLimit = await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'acceptedExposureLimitAttoEth' })
+		const acceptedLimit = await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'acceptedExposureLimitRawCollateral' })
 		assert.ok(acceptedLimit > exposure, 'setup should leave unused accepted headroom')
-		assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'minimumToken1ReportAttoEth' }), await configuredMinimum(exposure))
+		assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'minimumToken1ReportRawCollateral' }), await configuredMinimum(exposure))
 		await mockWindow.advanceTime(BigInt(await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'priceValidityWindowSeconds' })))
 		const expected = await configuredMinimum(exposure)
-		assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'minimumToken1ReportAttoEth' }), expected)
+		assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'minimumToken1ReportRawCollateral' }), expected)
 		await requestPrice(client, priceOracle)
 		const report = await getOpenOracleReportMeta(client, await getPendingReportId(client, priceOracle))
 		// At one REP per ETH, funding all 1,000 pledged REP binds above the collateral floor.
@@ -937,8 +914,7 @@ describe('Shared security pool oracle security regressions', () => {
 		const bounty = 10n ** 18n
 		await requestPriceWithValue(client, priceOracle, bounty)
 		const id = await getPendingReportId(client, priceOracle)
-		const report = await getOpenOracleReportMeta(client, id)
-		assert.strictEqual(report.settlerRewardAttoEth, bounty)
+		assert.strictEqual(await heldBounty(id), bounty)
 		assert.strictEqual(await getPendingReportMaxSettlementBaseFee(client, priceOracle), (DEFAULT_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS * ORACLE_MAX_SETTLEMENT_BASE_FEE_MULTIPLIER_BPS) / 10_000n)
 	})
 })

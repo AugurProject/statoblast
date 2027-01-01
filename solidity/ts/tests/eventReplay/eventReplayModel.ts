@@ -15,7 +15,7 @@ export type ReplayLog = {
 
 export type QuestionAccountingReplay = {
 	reason: bigint
-	settlementCollateralAttoEth: bigint
+	settlementRawCollateral: bigint
 	shareTokenSupplyAttoShares: bigint
 	lastSettlementSecurityPoolTime: bigint
 }
@@ -32,7 +32,7 @@ export type AuctionBidReplay = {
 	lots: bigint
 	minimumAttoRepPerLot: bigint
 	filledLots?: bigint
-	refundAttoEth?: bigint
+	refundRawCollateral?: bigint
 }
 
 export type PoolDeploymentReplay = {
@@ -48,15 +48,13 @@ export type PoolDeploymentReplay = {
 
 export type AuctionLifecycleReplay = {
 	closesAt?: bigint
-	lotAttoEth?: bigint
+	lotRawCollateral?: bigint
 	targetLots?: bigint
 	inventoryAttoRep?: bigint
-	conservativePrice?: bigint
-	minimumCollateralAttoRepPerLot?: bigint
 	maximumBidAttoRepPerLot?: bigint
 	attoRepPerLot?: bigint
 	filledLots?: bigint
-	raisedAttoEth?: bigint
+	raisedRawCollateral?: bigint
 	soldAttoRep?: bigint
 }
 
@@ -69,7 +67,6 @@ export type DisputeStakedRepDepositReplay = {
 	depositIndex: bigint
 	cumulativeRepAmountAttoRep: bigint
 	consumed: boolean
-	consumption?: 'winningClaim' | 'losingSettlement'
 }
 
 export type QuestionReplay = {
@@ -104,8 +101,8 @@ export type UniverseForkReplay = {
 }
 
 export type EscalationLifecycleReplay = {
-	ordinarySettlementOutcome?: bigint
-	ordinaryWinningReserveAttoRep?: bigint
+	settlementOutcome?: bigint
+	winningReserveAttoRep?: bigint
 	/** Curve start in security pool time; a continuation keeps its source game's. */
 	startTime?: bigint
 	startBondAttoRep?: bigint
@@ -125,7 +122,6 @@ export type EscalationClaimReplay = {
 	originalDepositAmountAttoRep: bigint
 	amountToWithdrawAttoRep: bigint
 	burnAmountAttoRep: bigint
-	transferredRep: boolean
 }
 
 export type CoordinatorReportReplay = {
@@ -283,12 +279,6 @@ function requireBigInt(args: Readonly<Record<string, unknown>>, field: string) {
 	return value
 }
 
-function requireBoolean(args: Readonly<Record<string, unknown>>, field: string) {
-	const value = args[field]
-	if (typeof value !== 'boolean') throw new Error(`${field} must be a boolean`)
-	return value
-}
-
 function requireNumber(args: Readonly<Record<string, unknown>>, field: string) {
 	const value = args[field]
 	if (typeof value !== 'number') throw new Error(`${field} must be a number`)
@@ -355,14 +345,13 @@ function decodeEscalationDepositId(depositId: bigint) {
 }
 
 /** Marks one of the emitter's own deposits consumed and releases its local unresolved principal. */
-function consumeLocalDeposit(state: ReplayState, emitter: Address, depositId: bigint, consumption: 'winningClaim' | 'losingSettlement') {
+function consumeLocalDeposit(state: ReplayState, emitter: Address, depositId: bigint) {
 	const { game, outcome, depositIndex } = decodeEscalationDepositId(depositId)
 	if (game !== emitter) return
 	const deposit = state.escalationDeposits.get(emitter)?.get(`${outcome.toString()}:${depositIndex.toString()}`)
 	if (deposit === undefined) throw new Error('consumed escalation deposit was never replayed')
 	if (deposit.consumed) throw new Error('escalation deposit consumed twice')
 	deposit.consumed = true
-	deposit.consumption = consumption
 	const index = Number(outcome)
 	const totals = state.escalationLocalUnresolvedTotals.get(emitter)
 	const total = totals?.[index]
@@ -591,7 +580,7 @@ export function reduceQuestionLedgerEvent(state: ReplayState, log: ReplayLog) {
 	if (log.eventName === 'QuestionAccountingCheckpoint') {
 		state.pools.set(log.emitter, {
 			reason: requireBigInt(log.args, 'reason'),
-			settlementCollateralAttoEth: requireBigInt(log.args, 'settlementCollateralAttoEth'),
+			settlementRawCollateral: requireBigInt(log.args, 'settlementRawCollateral'),
 			shareTokenSupplyAttoShares: requireBigInt(log.args, 'shareTokenSupplyAttoShares'),
 			lastSettlementSecurityPoolTime: requireBigInt(log.args, 'lastSettlementSecurityPoolTime'),
 		})
@@ -620,12 +609,12 @@ export function reduceQuestionLedgerEvent(state: ReplayState, log: ReplayLog) {
 }
 
 export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
-	if (log.eventName === 'OrdinarySettlementInitialized') {
+	if (log.eventName === 'GameSettlementInitialized') {
 		const outcome = requireBigInt(log.args, 'outcome')
-		if (outcome < 0n || outcome > 2n) throw new Error('ordinary settlement outcome is out of range')
+		if (outcome < 0n || outcome > 2n) throw new Error('game settlement outcome is out of range')
 		const lifecycle = state.escalationLifecycles.get(log.emitter) ?? {}
-		lifecycle.ordinarySettlementOutcome = outcome
-		lifecycle.ordinaryWinningReserveAttoRep = requireBigInt(log.args, 'reservedAttoRep')
+		lifecycle.settlementOutcome = outcome
+		lifecycle.winningReserveAttoRep = requireBigInt(log.args, 'reservedAttoRep')
 		state.escalationLifecycles.set(log.emitter, lifecycle)
 		// These maps expose effective rights; immutable deposit evidence stays intact.
 		for (const index of [0, 1, 2] as const) {
@@ -719,20 +708,16 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 		getOrCreateNestedMap(state.escalationVaultEscrowedRep, log.emitter).set(depositor, requireBigInt(log.args, 'resultingVaultDisputeStakedAttoRep'))
 		return
 	}
-	if (log.eventName === 'LosingDepositSettled') {
-		consumeLocalDeposit(state, log.emitter, requireBigInt(log.args, 'depositId'), 'losingSettlement')
-		return
-	}
 	if (log.eventName === 'ClaimDeposit') {
 		const outcome = requireBigInt(log.args, 'outcome')
 		const lifecycle = state.escalationLifecycles.get(log.emitter)
-		if (lifecycle?.ordinaryWinningReserveAttoRep !== undefined) {
+		if (lifecycle?.winningReserveAttoRep !== undefined) {
 			const consumedReserve = requireBigInt(log.args, 'amountToWithdrawAttoRep') + requireBigInt(log.args, 'burnAmountAttoRep')
-			if (consumedReserve > lifecycle.ordinaryWinningReserveAttoRep) throw new Error('ordinary winning reserve cannot become negative')
-			lifecycle.ordinaryWinningReserveAttoRep -= consumedReserve
+			if (consumedReserve > lifecycle.winningReserveAttoRep) throw new Error('winning reserve cannot become negative')
+			lifecycle.winningReserveAttoRep -= consumedReserve
 		}
 		const depositId = requireBigInt(log.args, 'depositId')
-		consumeLocalDeposit(state, log.emitter, depositId, 'winningClaim')
+		consumeLocalDeposit(state, log.emitter, depositId)
 		getOrCreateNestedMap(state.escalationClaims, log.emitter).set(depositId.toString(), {
 			depositor: requireAddress(log.args, 'depositor'),
 			outcome,
@@ -740,7 +725,6 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 			originalDepositAmountAttoRep: requireBigInt(log.args, 'originalDepositAmountAttoRep'),
 			amountToWithdrawAttoRep: requireBigInt(log.args, 'amountToWithdrawAttoRep'),
 			burnAmountAttoRep: requireBigInt(log.args, 'burnAmountAttoRep'),
-			transferredRep: requireBoolean(log.args, 'transferredRep'),
 		})
 		return
 	}
@@ -751,7 +735,7 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 	if (log.eventName === 'EscalationSurplusBurned') {
 		state.escalationSurplusBurned.set(log.emitter, requireBigInt(log.args, 'cumulativeSurplusAttoRep'))
 	}
-	if (log.eventName === 'OrdinaryResidualRepBurned' || log.eventName === 'ForkContinuationResidualRepBurned') {
+	if (log.eventName === 'ResidualRepBurned') {
 		state.escalationResidualRepBurned.set(log.emitter, (state.escalationResidualRepBurned.get(log.emitter) ?? 0n) + requireBigInt(log.args, 'amountAttoRep'))
 	}
 }
@@ -760,11 +744,9 @@ export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
 	if (log.eventName === 'RepairAuctionOpened') {
 		state.auctions.set(log.emitter, {
 			closesAt: requireBigInt(log.args, 'closesAt'),
-			lotAttoEth: requireBigInt(log.args, 'lotAttoEth'),
+			lotRawCollateral: requireBigInt(log.args, 'lotRawCollateral'),
 			targetLots: requireBigInt(log.args, 'targetLots'),
 			inventoryAttoRep: requireBigInt(log.args, 'inventoryAttoRep'),
-			conservativePrice: requireBigInt(log.args, 'conservativePrice'),
-			minimumCollateralAttoRepPerLot: requireBigInt(log.args, 'minimumCollateralAttoRepPerLot'),
 			maximumBidAttoRepPerLot: requireBigInt(log.args, 'maximumBidAttoRepPerLot'),
 		})
 		return
@@ -773,7 +755,7 @@ export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
 		const auction = state.auctions.get(log.emitter) ?? {}
 		auction.attoRepPerLot = requireBigInt(log.args, 'attoRepPerLot')
 		auction.filledLots = requireBigInt(log.args, 'filledLots')
-		auction.raisedAttoEth = requireBigInt(log.args, 'raisedAttoEth')
+		auction.raisedRawCollateral = requireBigInt(log.args, 'raisedRawCollateral')
 		auction.soldAttoRep = requireBigInt(log.args, 'soldAttoRep')
 		state.auctions.set(log.emitter, auction)
 		return
@@ -798,7 +780,7 @@ export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
 	const bid = bids.get(key)
 	if (bid === undefined) throw new Error(`BidSettled references unknown bid ${key}`)
 	bid.filledLots = requireBigInt(log.args, 'filledLots')
-	bid.refundAttoEth = requireBigInt(log.args, 'refundAttoEth')
+	bid.refundRawCollateral = requireBigInt(log.args, 'refundRawCollateral')
 }
 
 export function reduceCoordinatorEvent(state: ReplayState, log: ReplayLog) {
@@ -826,10 +808,8 @@ export function reduceCoordinatorEvent(state: ReplayState, log: ReplayLog) {
 		const reportId = requireBigInt(log.args, 'reportId')
 		const price = requireBigInt(log.args, 'price')
 		const settlementTimestamp = requireBigInt(log.args, 'lastSettlementTimestamp')
-		if (coordinator.pendingReportId === reportId) {
-			coordinator.pendingReportId = 0n
-			coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = 0n
-		}
+		coordinator.pendingReportId = 0n
+		coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = 0n
 		coordinator.lastPrice = price
 		coordinator.lastSettlementTimestamp = settlementTimestamp
 		coordinator.reports.set(reportId, { status: 'Reported', price, settlementTimestamp })
@@ -837,8 +817,8 @@ export function reduceCoordinatorEvent(state: ReplayState, log: ReplayLog) {
 	}
 	if (log.eventName === 'PriceReportRejected') {
 		const reportId = requireBigInt(log.args, 'reportId')
-		coordinator.pendingReportId = requireBigInt(log.args, 'pendingReportId')
-		coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = requireBigInt(log.args, 'pendingReportMaxSettlementBaseFeeAttoEthPerGas')
+		coordinator.pendingReportId = 0n
+		coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = 0n
 		coordinator.lastPrice = requireBigInt(log.args, 'lastPrice')
 		coordinator.lastSettlementTimestamp = requireBigInt(log.args, 'lastSettlementTimestamp')
 		coordinator.reports.set(reportId, { status: 'Rejected', reason: priceReportRejectionReason(requireNumber(log.args, 'reason')) })
@@ -847,8 +827,8 @@ export function reduceCoordinatorEvent(state: ReplayState, log: ReplayLog) {
 	if (log.eventName === 'PendingReportRecovered') {
 		const reportId = requireBigInt(log.args, 'reportId')
 		const settlementTimestamp = requireBigInt(log.args, 'settlementTimestamp')
-		coordinator.pendingReportId = requireBigInt(log.args, 'pendingReportId')
-		coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = requireBigInt(log.args, 'pendingReportMaxSettlementBaseFeeAttoEthPerGas')
+		coordinator.pendingReportId = 0n
+		coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = 0n
 		coordinator.lastPrice = requireBigInt(log.args, 'lastPrice')
 		coordinator.lastSettlementTimestamp = requireBigInt(log.args, 'lastSettlementTimestamp')
 		const decision = coordinator.reports.get(reportId)

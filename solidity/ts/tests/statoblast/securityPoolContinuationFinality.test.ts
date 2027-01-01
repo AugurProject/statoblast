@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
@@ -9,8 +10,8 @@ import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 } from '../../types/contractArtifact'
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
@@ -24,6 +25,27 @@ import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 
 describe('Statoblast: inherited activation delay and finality', () => {
 	const fixture = useSecurityPoolFixture({})
+	test('unknown pool questions and universes are distinct from registered questions without reports', async () => {
+		await fixture.prepare()
+		const owner = fixture.owner()
+		const { genesisUniverse, questionId } = fixture.base
+		const coordinator = await forkCoordinatorOf(owner, fixture.securityPool)
+		const address = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'reporters' })
+		const report = (universe: bigint, id: bigint) => owner.readContract({ abi: reporterArtifact.abi, address, functionName: 'question', args: [universe, id] })
+		const deadline = (universe: bigint, id: bigint) => owner.readContract({ ...coordinator, functionName: 'fixedQuestionFinalAfter', args: [universe, id] })
+		expect((await report(genesisUniverse, questionId)).state.finalAfter).toBe(0n)
+		expect(await deadline(genesisUniverse, questionId)).toBe(0n)
+		await expect(report(genesisUniverse, questionId + 1n)).rejects.toThrow('Question not registered')
+		await expect(deadline(genesisUniverse, questionId + 1n)).rejects.toThrow('Question not registered')
+		await expect(report(123456n, questionId)).rejects.toThrow('Reporter universe is not registered')
+		await expect(deadline(123456n, questionId)).rejects.toThrow('Unknown security pool universe')
+
+		const { child } = await fixture.forkAndStartYesBranch()
+		expect((await report(child, fixture.secondQuestionId)).state.finalAfter).toBe(0n)
+		expect(await deadline(child, fixture.secondQuestionId)).toBe(0n)
+		expect(await deadline(child, questionId)).toBeGreaterThan(0n)
+	})
+
 	test('an activation-boundary lead flip keeps reporter and settlement finality on the curve deadline', async () => {
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
@@ -32,22 +54,24 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		const pool = fixture.poolFor(base.questionId).questionLedger
 		const p = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const bond = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'initialEscalationGameDepositAttoRep' })
+		const opening = (bond * 13n + 9n) / 10n
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		await approveToken(owner, getRepTokenAddress(base.genesisUniverse), pool)
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [1, bond] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [1, opening] }))
 		const game = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'escalationGame' })
 		const activation = await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'startTime' })
 		await base.mockWindow.setTime(activation - 1n)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [2, 2n * bond] }))
 		expect((await owner.getBlock()).timestamp).toBe(activation)
 		const end = await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'getEscalationGameEndDate' })
-		// The flip restarts no response period: the deadline is the curve crossing of the start-bond median.
+		// The flip restarts no response period: the deadline is the curve crossing of the opening stake.
+		expect(end).toBeGreaterThanOrEqual(activation + DAY)
 		expect(end).toBeLessThan(activation + 3n * DAY)
-		expect(end).toBe(activation + (await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'computeTimeSinceStartFromAttritionCostAttoRep', args: [bond + 1n] })) - 1n)
-		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
-		const collateralLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		expect(end).toBe(activation + (await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'computeTimeSinceStartFromAttritionCostAttoRep', args: [opening + 1n] })) - 1n)
+		const engine = await owner.readContract({ ...p, functionName: 'collateralCustody' })
+		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [base.genesisUniverse] })
-		const [question] = await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, base.questionId] })
+		const [question] = await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, base.questionId] })
 		const ledger = await owner.readContract({ ...p, functionName: 'reporters' })
 		const [reporter] = await owner.readContract({ abi: reporterArtifact.abi, address: ledger, functionName: 'question', args: [base.genesisUniverse, base.questionId] })
 		expect(reporter.finalAfter).toBe(question.finalAfter)
@@ -96,7 +120,7 @@ describe('Statoblast: inherited activation delay and finality', () => {
 			earliestActivation = firstFork + 63n * DAY
 		await base.mockWindow.setTime(earliestActivation)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [base.genesisUniverse, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [child] }))
 		const W = (await owner.getBlock()).timestamp
 		// Activation counts as the child's first second of security pool time, so the inherited game resumes one second before it.
 		const resumedAt = W - 1n
@@ -110,10 +134,10 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		const game = await owner.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'escalationGame' })
 		const gameEnd = await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'getEscalationGameEndDate' })
 		const resolution = await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'getFinalQuestionResolution' })
-		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
-		const collateralLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const engine = await owner.readContract({ ...p, functionName: 'collateralCustody' })
+		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })
-		const [question, frozen] = await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, base.questionId] })
+		const [question, frozen] = await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, base.questionId] })
 		const collateralStateEnd = await owner.readContract({ ...(await forkCoordinatorOf(owner, p.address)), functionName: 'nativeTimeForSecurityPoolTime', args: [child, question.finalAfter] })
 
 		expect(gameEnd).toBe(collateralStateEnd)
@@ -128,18 +152,18 @@ describe('Statoblast: inherited activation delay and finality', () => {
 			// The continuation keeps the source's start on the shared security pool timeline.
 			expect(await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'startTime' })).toBe(activation)
 			const elapsed = firstFork - activation
-			const cost = () => owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'totalCostAttoRep' })
+			const cost = () => owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'requiredSupportAttoRep' })
 			expect(await cost()).toBe(0n)
 			await base.mockWindow.setTime(resumedAt - elapsed)
 			expect(await cost()).toBe(0n)
 			await base.mockWindow.advanceTime(1n)
 			expect(await cost()).toBeGreaterThan(0n)
 			// Fork the child once the inherited game has run a week past the origin fork's activation deadline.
-			await base.mockWindow.setTime((await owner.readContract({ ...coordinator, functionName: 'getForkRecapitalizationDeadline', args: [base.genesisUniverse] })) + 7n * DAY)
+			await base.mockWindow.setTime((await owner.readContract({ ...coordinator, functionName: 'getForkSchedule', args: [base.genesisUniverse] })).activationDeadline + 7n * DAY)
 		}
 		const shares = { abi: shareArtifact.abi, address: fixture.poolFor(base.questionId).shareToken }
-		await writeContractAndWait(trader, () => trader.writeContract({ ...shares, functionName: 'migrate', args: [base.genesisUniverse * 256n + 1n, [1n]] }))
-		const childBalance = await trader.readContract({ ...shares, functionName: 'balanceOf', args: [trader.account.address, child * 256n + 1n] })
+		await writeContractAndWait(trader, () => trader.writeContract({ ...shares, functionName: 'migrate', args: [base.genesisUniverse, 1, [1n]] }))
+		const childBalance = await trader.readContract({ ...shares, functionName: 'balanceOf', args: [trader.account.address, getShareId(child, 1)] })
 		expect(childBalance).toBeGreaterThan(0n)
 		const second = { ...base.questionData, title: 'Unrelated second fork reproducer' }
 		await createQuestion(owner, second, base.outcomes)
@@ -150,11 +174,11 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		const secondFork = (await getUniverseData(owner, child)).forkTime
 		if ((materializationOffset ?? 0n) > 0n) {
 			expect(secondFork).toBeGreaterThan(gameEnd)
-			await expect(trader.simulateContract({ ...shares, functionName: 'migrate', args: [child * 256n + 1n, [1n]] })).rejects.toThrow('ShareToken question finalized before fork')
+			await expect(trader.simulateContract({ ...shares, functionName: 'migrate', args: [child, 1, [1n]] })).rejects.toThrow('ShareToken question finalized before fork')
 			const cashBefore = await collateralBalance(owner, fixture.securityPool, engine)
 			await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 			expect(await collateralBalance(owner, fixture.securityPool, engine)).toBeLessThan(cashBefore)
-			expect(await trader.readContract({ ...shares, functionName: 'balanceOf', args: [trader.account.address, child * 256n + 1n] })).toBe(0n)
+			expect(await trader.readContract({ ...shares, functionName: 'balanceOf', args: [trader.account.address, getShareId(child, 1)] })).toBe(0n)
 			return
 		}
 		expect(secondFork).toBeLessThan(gameEnd)
@@ -163,17 +187,17 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		const grandchild = getChildUniverseId(child, 1)
 		await base.mockWindow.setTime(secondFork + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [child, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [grandchild] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [grandchild] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forker, functionName: 'materialize', args: [childPool, grandchild, false] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forker, functionName: 'materialize', args: [childPool, grandchild, true] }))
-		await writeContractAndWait(trader, () => trader.writeContract({ ...shares, functionName: 'migrate', args: [child * 256n + 1n, [1n]] }))
-		expect(await trader.readContract({ ...shares, functionName: 'balanceOf', args: [trader.account.address, grandchild * 256n + 1n] })).toBe(childBalance)
+		await writeContractAndWait(trader, () => trader.writeContract({ ...shares, functionName: 'migrate', args: [child, 1, [1n]] }))
+		expect(await trader.readContract({ ...shares, functionName: 'balanceOf', args: [trader.account.address, getShareId(grandchild, 1)] })).toBe(childBalance)
 		const grandPool = await owner.readContract({ ...p, functionName: 'getQuestionLedger', args: [base.questionId, grandchild] })
 		const grandGame = await owner.readContract({ abi: poolArtifact.abi, address: grandPool, functionName: 'escalationGame' })
 		const grandEnd = await owner.readContract({ abi: gameArtifact.abi, address: grandGame, functionName: 'getEscalationGameEndDate' })
 		// Leave room for the fixed-point attrition curve's inverse-rounding boundary.
 		await base.mockWindow.setTime(grandEnd + DAY)
 		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: grandPool, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
-		expect(await trader.readContract({ ...shares, functionName: 'balanceOf', args: [trader.account.address, grandchild * 256n + 1n] })).toBe(0n)
+		expect(await trader.readContract({ ...shares, functionName: 'balanceOf', args: [trader.account.address, getShareId(grandchild, 1)] })).toBe(0n)
 	})
 })

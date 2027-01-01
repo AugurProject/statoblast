@@ -13,7 +13,6 @@ export const createDemoClaimFixtures = (claimState: string | null) => {
 		reward_amount_atto_rep: '1200000000000000000',
 		reward_cumulative_atto_rep: '5000000000000000000',
 		...(claimState === 'pending' ? {} : { payout_atto_rep: '1440000000000000000', burn_atto_rep: '160000000000000000' }),
-		claim: { originGame: '0x7777777777777777777777777777777777777777', depositIndex: '4' },
 	}
 	const claimEvidence = claimState === 'unavailable' ? { status: 'unavailable', reason: 'Historical claim state is unavailable on this provider' } : { status: 'available', positions: [claimPosition], truncated: false }
 	return { claimPosition, claimEvidence }

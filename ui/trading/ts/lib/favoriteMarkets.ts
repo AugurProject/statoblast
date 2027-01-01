@@ -15,7 +15,7 @@ function decodeCachedLiveMarket(value: unknown) {
 		const collateral = { token: asset.address('token'), symbol: asset.string('symbol'), decimals, native: asset.boolean('native') }
 		const mintFees = read.optional('mintFees', key => {
 			const fees = read.record(key)
-			return { annualFeeBps: fees.bigint('annualFeeBps'), minimumPurchaseFeeAttoEth: fees.bigint('minimumPurchaseFeeAttoEth'), purchaseFeePeriod: fees.bigint('purchaseFeePeriod'), feePrincipalAttoEth: fees.bigint('feePrincipalAttoEth') }
+			return { annualFeeBps: fees.bigint('annualFeeBps'), minimumPurchaseFeeRawCollateral: fees.bigint('minimumPurchaseFeeRawCollateral'), purchaseFeePeriod: fees.bigint('purchaseFeePeriod'), feePrincipalRawCollateral: fees.bigint('feePrincipalRawCollateral') }
 		})
 		const valuation = read.optional('valuation', key => {
 			const stored = read.record(key)
@@ -24,7 +24,7 @@ function decodeCachedLiveMarket(value: unknown) {
 				const linearFee = accounting.optional('linearFee', key => {
 					const stream = accounting.record(key)
 					const rateScale = stream.optional('rateScale', stream.bigint)
-					return { rateAttoEthPerSecond: stream.bigint('rateAttoEthPerSecond'), endTime: stream.bigint('endTime'), ...(rateScale === undefined ? {} : { rateScale }) }
+					return { rateRawCollateralPerSecond: stream.bigint('rateRawCollateralPerSecond'), endTime: stream.bigint('endTime'), ...(rateScale === undefined ? {} : { rateScale }) }
 				})
 				const centralSettlement = accounting.optional('centralSettlement', accounting.boolean)
 				const centralCheckpointTimestamp = accounting.optional('centralCheckpointTimestamp', accounting.bigint)
@@ -32,37 +32,37 @@ function decodeCachedLiveMarket(value: unknown) {
 					...(centralSettlement === undefined ? {} : { centralSettlement }),
 					...(centralCheckpointTimestamp === undefined ? {} : { centralCheckpointTimestamp }),
 					...(linearFee === undefined ? {} : { linearFee }),
-					settlementCollateralAttoEth: accounting.bigint('settlementCollateralAttoEth'),
-					totalUnderwritingLimitAttoEth: accounting.bigint('totalUnderwritingLimitAttoEth'),
-					healthyUnderwritingLimitAttoEth: accounting.optional('healthyUnderwritingLimitAttoEth', accounting.bigint) ?? accounting.bigint('feeEligibleUnderwritingLimitAttoEth'),
+					settlementRawCollateral: accounting.bigint('settlementRawCollateral'),
+					totalUnderwritingLimitRawCollateral: accounting.bigint('totalUnderwritingLimitRawCollateral'),
+					healthyUnderwritingLimitRawCollateral: accounting.bigint('healthyUnderwritingLimitRawCollateral'),
 					lastFeeCheckpointNativeTime: accounting.bigint('lastFeeCheckpointNativeTime'),
 				}
 			})
-			return { feeEndTime: stored.bigint('feeEndTime'), projectedCollateralAttoEth: stored.bigint('projectedCollateralAttoEth'), timestamp: stored.bigint('timestamp'), ...(feeAccounting === undefined ? {} : { feeAccounting }) }
+			return { feeEndTime: stored.bigint('feeEndTime'), projectedRawCollateral: stored.bigint('projectedRawCollateral'), timestamp: stored.bigint('timestamp'), ...(feeAccounting === undefined ? {} : { feeAccounting }) }
 		})
 		return {
 			collateral,
 			...(mintFees === undefined ? {} : { mintFees }),
-			availableMintingCapacityAttoEth: read.bigint('availableMintingCapacityAttoEth'),
+			availableMintingCapacityRawCollateral: read.bigint('availableMintingCapacityRawCollateral'),
 			description: read.string('description'),
 			endTime: read.bigint('endTime'),
 			feeBps: read.bigint('feeBps'),
-			healthyUnderwritingLimitAttoEth: read.optional('healthyUnderwritingLimitAttoEth', read.bigint) ?? read.bigint('feeEligibleUnderwritingLimitAttoEth'),
+			healthyUnderwritingLimitRawCollateral: read.bigint('healthyUnderwritingLimitRawCollateral'),
 			initialReportPriorityFeeAttoEthPerGas: read.bigint('initialReportPriorityFeeAttoEthPerGas'),
 			lpTotalSupply: read.bigint('lpTotalSupply'),
-			mintingCapacityCeilingAttoEth: read.bigint('mintingCapacityCeilingAttoEth'),
+			mintingCapacityCeilingRawCollateral: read.bigint('mintingCapacityCeilingRawCollateral'),
 			noReserve: read.bigint('noReserve'),
 			pair,
 			pool: read.address('pool'),
 			questionId: read.bigint('questionId'),
 			questionOutcome: read.number('questionOutcome'),
-			settlementCollateralAttoEth: read.bigint('settlementCollateralAttoEth'),
+			settlementRawCollateral: read.bigint('settlementRawCollateral'),
 			shareToken: read.address('shareToken'),
 			shareTokenSupplyAttoShares: read.bigint('shareTokenSupplyAttoShares'),
 			statoblastSecurityMultiplierBps: read.bigint('statoblastSecurityMultiplierBps'),
 			systemState: read.number('systemState'),
 			title: read.string('title'),
-			totalUnderwritingLimitAttoEth: read.bigint('totalUnderwritingLimitAttoEth'),
+			totalUnderwritingLimitRawCollateral: read.bigint('totalUnderwritingLimitRawCollateral'),
 			tradingStatus,
 			universeForkTime: read.bigint('universeForkTime'),
 			universeId: read.bigint('universeId'),

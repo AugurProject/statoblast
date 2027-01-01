@@ -16,7 +16,7 @@ export const inventory = [
 	},
 	{
 		property: 'Redemption quotes match execution through fee accrual, expiry and fork pauses',
-		suites: ['statoblast/securityPoolCollateralLedger', 'statoblast/securityPoolSettlementSnapshot'],
+		suites: ['statoblast/securityPoolClaimLedger', 'statoblast/securityPoolSettlementSnapshot'],
 	},
 	{
 		property: 'Replayed question checkpoints match on-chain balances and time without duplicate refresh events',
@@ -24,7 +24,7 @@ export const inventory = [
 	},
 	{
 		property: 'Valid claim orders preserve payouts, burns and the remaining reserve',
-		suites: ['statoblast/ordinarySettlementRecovery', 'auditE2EContinuationMixedClaims', 'statoblast/securityPoolBasketRecovery'],
+		suites: ['statoblast/ordinarySettlementRecovery', 'security/continuationMixedClaims', 'statoblast/securityPoolBasketRecovery'],
 	},
 	{
 		property: 'Partial and failed repair sales account for sold lots, refunds and unsold REP',
@@ -32,7 +32,7 @@ export const inventory = [
 	},
 	{
 		property: 'Ordinary and forked escalation claims cannot exceed escrow or replay principal',
-		suites: ['statoblast/escalationMigration', 'escalationGame/localAccounting', 'audit4EscalationPayoutConservation'],
+		suites: ['statoblast/escalationMigration', 'escalationGame/localAccounting', 'security/escalationPayoutConservation'],
 	},
 	{
 		property: 'Trading conserves assets, holds no Invalid shares in the pair and rounds quotes in the required direction',
@@ -94,7 +94,7 @@ async function launch(report: boolean) {
 	try {
 		const junit = join(directory, 'results.xml')
 		const files = inventory.flatMap(group => group.files)
-		const env: NodeJS.ProcessEnv = { ...process.env, TRADING_REPORT_GAS: '1' }
+		const env: NodeJS.ProcessEnv = { ...process.env, TRADING_REPORT_GAS: '1', ZOLTAR_FULL_FUZZ: '1' }
 		delete env['ZOLTAR_TEST_COVERAGE_DIRECTORY']
 		// A developer's single-seed replay must never replace the release corpus.
 		if (report) for (const key of ['AUDIT_FUZZ_SEEDS', 'AUDIT_FUZZ_SEED_START', 'CAPITAL_MODEL_SEED']) delete env[key]

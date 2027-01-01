@@ -6,6 +6,8 @@ import { normalizeSnapshotTarget, type StateRead, sampleEntityStateWithRead } fr
 const pool = getAddress('0x1111111111111111111111111111111111111111')
 const vault = getAddress('0x2222222222222222222222222222222222222222')
 const coordinator = getAddress('0x3333333333333333333333333333333333333333')
+const securityPool = getAddress('0x5555555555555555555555555555555555555555')
+const settlement = getAddress('0x6666666666666666666666666666666666666666')
 
 for (const [entityType, contractKind] of [
 	['pool', 'questionLedger'],
@@ -16,15 +18,18 @@ for (const [entityType, contractKind] of [
 		const mismatches: string[] = []
 		const outputValues: Readonly<Record<string, readonly unknown[]>> = {
 			getOutcomeBalancesAttoRep: [[1n, 2n, 3n]],
-			clearing: [2n, 200n, 400n, 800n, true],
-			opened: [true],
+			clearing: [4n, 200n],
+			hasReachedNonDecision: [false],
 			isEscalationResolved: [false],
 			isPriceValid: [false],
 			priceFeed: [coordinator],
+			securityPool: [securityPool],
+			collateralCustody: [settlement],
+			snapshotQuestion: [{ outcomeSupplyAttoShares: 1n, questionCash: 1n, poolTime: 1n }],
 			finalized: [false],
 		}
 		const read: StateRead = async (address, abi, functionName, args = []) => {
-			const kind = address === coordinator ? 'sharedPoolPriceFeed' : contractKind
+			const kind = ({ [coordinator]: 'sharedPoolPriceFeed', [securityPool]: 'securityPool', [settlement]: 'securityPoolCollateralCustody' } as const)[address] ?? contractKind
 			const compiled = abiForKind(kind)
 			if (compiled === undefined) throw new Error(`Missing compiled ABI ${kind}`)
 			for (const item of abi) {
@@ -45,6 +50,21 @@ for (const [entityType, contractKind] of [
 	})
 }
 
+test.each([
+	{ reached: false, final: 3n, end: '100' },
+	{ reached: true, final: 3n, end: undefined },
+	{ reached: true, final: 1n, end: '100' },
+])('an escalation snapshot has an end time unless the game is undecided (%o)', async ({ reached, final, end }) => {
+	const read: StateRead = async (_address, _abi, functionName) => {
+		if (functionName === 'hasReachedNonDecision') return reached
+		if (functionName === 'getFinalQuestionResolution') return final
+		return functionName === 'getOutcomeBalancesAttoRep' ? [1n, 2n, 3n] : 100n
+	}
+	const snapshot = await sampleEntityStateWithRead({ entityType: 'escalation', entityIdentity: vault, address: vault }, read)
+	expect(snapshot.readResult).toMatchObject({ hasReachedNonDecision: reached })
+	expect(snapshot.readResult?.['endTimestamp']).toBe(end)
+})
+
 test('normalizes chain snapshot targets and rejects unsupported entity types', () => {
 	expect(
 		normalizeSnapshotTarget({
@@ -63,16 +83,15 @@ test('normalizes chain snapshot targets and rejects unsupported entity types', (
 test('samples a complete auction state through tagged reads', async () => {
 	const values: Readonly<Record<string, unknown>> = {
 		closesAt: 200n,
-		lotAttoEth: 2n,
-		targetLots: 250n,
+		lotRawCollateral: 2n,
+		targetLots: 200n,
 		inventoryAttoRep: 1_000n,
 		maximumBidAttoRepPerLot: 100n,
 		repGrid: 1n,
-		depositedAttoEth: 400n,
+		depositedRawCollateral: 400n,
 		bidCount: 3n,
-		opened: true,
 		finalized: true,
-		clearing: [2n, 200n, 400n, 800n, true],
+		clearing: [4n, 200n],
 	}
 	const read: StateRead = async (_address, _abi, functionName) => {
 		const value = values[functionName]
@@ -85,14 +104,14 @@ test('samples a complete auction state through tagged reads', async () => {
 		sourceMethod: 'augurscan.auction-state.v1',
 		readResult: {
 			closesAt: '200',
-			clearing: { attoRepPerLot: '2', filledLots: '200', raisedAttoEth: '400', soldAttoRep: '800', raiseLimitReached: true },
+			clearing: { attoRepPerLot: '4', filledLots: '200', raisedRawCollateral: '400', soldAttoRep: '800', raiseLimitReached: true },
 		},
 	})
 })
 
 test('records the auction collateral token metadata so attoEth amounts use its decimals', async () => {
 	const token = getAddress('0x5555555555555555555555555555555555555555')
-	const metadata: Readonly<Record<string, unknown>> = { collateralToken: token, symbol: 'USDC', decimals: 6n, opened: true, finalized: false, clearing: [0n, 0n, 0n, 0n, false] }
+	const metadata: Readonly<Record<string, unknown>> = { collateralToken: token, symbol: 'USDC', decimals: 6n, finalized: false, clearing: [0n, 0n] }
 	const read: StateRead = async (_address, _abi, functionName) => metadata[functionName] ?? 1n
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'auction', entityIdentity: pool.toLowerCase(), address: pool }, read)
 	expect(snapshot.readStatus).toBe('success')
@@ -158,6 +177,7 @@ test('unavailable claim reconstruction preserves the tagged basic escalation sta
 	const read: StateRead = async (_address, _abi, name) => {
 		if (name === 'questionLedger') throw new Error('Claim ancestry unavailable')
 		if (name === 'getOutcomeBalancesAttoRep') return [1n, 2n, 3n]
+		if (name === 'hasReachedNonDecision') return false
 		return 1n
 	}
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'escalation', entityIdentity: pool, address: pool }, read)
@@ -169,11 +189,13 @@ test('attributes a member ledger snapshot to its shared pool price feed', async 
 	const feed = getAddress('0x4444444444444444444444444444444444444444')
 	const read: StateRead = async (_address, _abi, name) => {
 		if (name === 'priceFeed') return feed
+		if (name === 'securityPool' || name === 'collateralCustody') return securityPool
+		if (name === 'snapshotQuestion') return { outcomeSupplyAttoShares: 1n, questionCash: 1n, poolTime: 1n }
 		if (name === 'isPriceValid') return true
 		if (name === 'isEscalationResolved') return false
 		return 1n
 	}
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool, coordinatorAddress: coordinator }, read)
 	expect(snapshot.readStatus).toBe('success')
-	expect(snapshot.readResult?.['price']).toEqual({ repPerEth1e18: '1', settlementTimestamp: '1', protocolValid: true, sourceContract: coordinator.toLowerCase() })
+	expect(snapshot.readResult?.['price']).toEqual({ repPerCollateralScaled: '1', settlementTimestamp: '1', protocolValid: true, sourceContract: coordinator.toLowerCase() })
 })

@@ -1,40 +1,137 @@
 import { expect, test } from 'bun:test'
-import { securityPoolCapitalLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeEventTopics } from '@zoltar/core-shared/evm/ethereum'
-import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
-import { RpcError, createRpcEndpointPool, encodeAbiParameters, getAddress, toHex, type Address, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
+import { encodeAbiParameters, encodeFunctionData, getAddress, privateKeyToAccount, zeroAddress, type Address, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { initialRuntimeState, loadDurableState, saveDurableState } from '#state/operator-state'
 import { resolveFinalizedReceipt } from '#execution/receipt-transition'
+import { FinalizedTakeoverExpired } from '#execution/execution-safety'
 import { validateReceiptExpectation } from '#execution/receipt-validation'
 import { securityPoolReceiptIntent } from './security-pool-receipt-fixture.ts'
 import { explainTakeoverReceiptExpiry } from '#execution/takeover-receipt-expiry'
 import { securityPoolClient } from '../support/security-pool-client.ts'
 
+const MULTICALL = getAddress('0xcA11bde05977b3631167028862bE2a173976CA11')
+
 test('takeover expiry requires consistent final receipt-block evidence (#1372)', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
-	const newEpoch = securityPoolClient({ acceptedPriceEpoch: 3n })
-	const unchanged = securityPoolClient({ acceptedPriceEpoch: 2n })
+	const newEpoch = securityPoolClient({ latestObservationEpoch: 3n })
+	const unchanged = securityPoolClient({ latestObservationEpoch: 2n })
 	receipt.blockHash = newEpoch.observation.snapshot.blockHash
 	const updatedReaders = [{ client: newEpoch.client, endpoint: 'https://read.example' }]
-	expect(await explainTakeoverReceiptExpiry(intent, receipt, updatedReaders, 1)).toBe('Accepted price epoch changed')
-	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: unchanged.client, endpoint: 'https://read.example' }], 1)).toBeUndefined()
-	await expect(explainTakeoverReceiptExpiry(intent, receipt, [...updatedReaders, { client: unchanged.client, endpoint: 'https://other.example' }], 2)).rejects.toThrow('RPC disagreement')
-	await expect(explainTakeoverReceiptExpiry(intent, { ...receipt, blockHash: `0x${'fe'.repeat(32)}` }, updatedReaders, 1)).rejects.toThrow('receipt block changed')
-	expect(await explainTakeoverReceiptExpiry(intent, { ...receipt, gasUsed: 1_000_000n }, updatedReaders, 1)).toBeUndefined()
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, updatedReaders, 1, MULTICALL)).toBe('Accepted price epoch changed')
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: unchanged.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBeUndefined()
+	await expect(explainTakeoverReceiptExpiry(intent, receipt, [...updatedReaders, { client: unchanged.client, endpoint: 'https://other.example' }], 2, MULTICALL)).rejects.toThrow('RPC disagreement')
+	await expect(explainTakeoverReceiptExpiry(intent, { ...receipt, blockHash: `0x${'fe'.repeat(32)}` }, updatedReaders, 1, MULTICALL)).rejects.toThrow('receipt block changed')
+	expect(await explainTakeoverReceiptExpiry(intent, { ...receipt, gasUsed: 1_000_000n }, updatedReaders, 1, MULTICALL)).toBeUndefined()
+})
+
+test('a reverted price report expires only when its deadline, size or reporting window explains it', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)
+	if (account.signTransaction === undefined) throw new Error('Test signer unavailable')
+	const explain = async (overrides: Record<string, unknown> = {}, inclusionDeadline = 7_300n) => {
+		const batch = { gasLimit: 3_600_000, minimumPrice: 3n, maximumPrice: 5n, deadline: 9_000, operations: [{ gasLimit: 3_500_000, data: '0x12345678' as const }] }
+		const data = encodeFunctionData({ abi: sharedPoolPriceFeedAbi, functionName: 'requestSecurityPoolPriceWithOperations', args: [4n, 100n, 1n, inclusionDeadline, batch] })
+		const serializedTransaction = await account.signTransaction?.({ chainId: 1, data, gas: 1_000_000n, maxFeePerGas: 2n, maxPriorityFeePerGas: 1n, nonce: 0n, to: getAddress('0x0000000000000000000000000000000000000011'), value: 1n })
+		if (serializedTransaction === undefined) throw new Error('Report signature missing')
+		const { client, observation } = securityPoolClient({ isPriceReportingOpen: true, minimumToken1ReportRawCollateralForPrice: 100n, ...overrides })
+		receipt.blockHash = observation.snapshot.blockHash
+		return explainTakeoverReceiptExpiry({ ...intent, serializedTransaction }, receipt, [{ client, endpoint: 'https://read.example' }], 1, MULTICALL)
+	}
+	expect(await explain()).toBeUndefined()
+	expect(await explain({}, 7_299n)).toBe('Price report was included after its deadline')
+	expect(await explain({ isPriceReportingOpen: false })).toBe('Price reporting closed')
+	expect(await explain({ minimumToken1ReportRawCollateralForPrice: 101n })).toBe('Minimum price report size rose')
+})
+
+test('a settlement that lost its race expires without using the takeover revert budget; any other revert fails', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	intent.reportOperations = { feed: getAddress('0x0000000000000000000000000000000000000011'), reportId: 7n }
+	const resolve = async (outcome: bigint, reportedAt: bigint) => {
+		const { client, observation } = securityPoolClient({ reportOutcome: outcome, openOracle: getAddress('0x0000000000000000000000000000000000000022'), storedGame: (_args: readonly unknown[], blockNumber: bigint) => [1n, 2n, zeroAddress, blockNumber === intent.submissionBlock ? 100n : reportedAt, 0n] })
+		receipt.blockHash = observation.snapshot.blockHash
+		const directory = await mkdtemp(join(tmpdir(), 'settlement-race-'))
+		const state = initialRuntimeState(false, intent.sender, 1)
+		state.lastExpiredTakeoverBlock = 122n
+		state.pendingTransactions = [intent]
+		try {
+			await resolveFinalizedReceipt(join(directory, 'state.json'), state, intent, receipt, () => explainTakeoverReceiptExpiry(intent, receipt, [{ client, endpoint: 'https://read.example' }], 1, MULTICALL))
+		} finally {
+			expect(state.pendingTransactions).toHaveLength(0)
+			expect(state.lastExpiredTakeoverBlock).toBe(122n)
+			await rm(directory, { recursive: true, force: true })
+		}
+	}
+	for (const [outcome, reportedAt] of [
+		[1n, 100n],
+		[0n, 160n],
+	] as const)
+		await expect(resolve(outcome, reportedAt)).rejects.toBeInstanceOf(FinalizedTakeoverExpired)
+	await expect(resolve(0n, 100n)).rejects.toThrow('failed')
+	await expect(resolve(0n, 100n)).rejects.not.toBeInstanceOf(FinalizedTakeoverExpired)
+})
+
+test.each(['takeOverWithBounds', 'takeOverBatch', 'takeOverRepairAuctionBid'] as const)('%s expires when another provider restores pool backing after signing', async action => {
+	const { intent, receipt } = await securityPoolReceiptIntent(action)
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	const explain = async (before: bigint, after: bigint) => {
+		const fixture = securityPoolClient({ latestObservationEpoch: 2n, demandRawCollateral: 100n, liquidationStarted: 5n, repairAuctionPositions: [], totals: (_args: readonly unknown[], blockNumber: bigint) => [500n, 200n, blockNumber === intent.submissionBlock ? before : after] })
+		receipt.blockHash = fixture.observation.snapshot.blockHash
+		return explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1, MULTICALL)
+	}
+	expect(await explain(99n, 100n)).toBe('Security pool backing covers demand')
+	expect(await explain(98n, 99n)).toBeUndefined()
+	expect(await explain(100n, 100n)).toBeUndefined()
+})
+
+test.each(['takeOverWithBounds', 'takeOverBatch', 'takeOverRepairAuctionBid'] as const)('%s expires when a question became final after signing', async action => {
+	const { intent, receipt } = await securityPoolReceiptIntent(action)
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	const explain = async (before: bigint, after: bigint) => {
+		const fixture = securityPoolClient({ latestObservationEpoch: 2n, liquidationStarted: 5n, repairAuctionPositions: [], maturedDemand: (blockNumber: bigint) => (blockNumber === intent.submissionBlock ? before : after) })
+		receipt.blockHash = fixture.observation.snapshot.blockHash
+		return explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1, MULTICALL)
+	}
+	expect(await explain(0n, 40n)).toBe('A question became final after signing')
+	expect(await explain(40n, 40n)).toBeUndefined()
+	expect(await explain(40n, 41n)).toBeUndefined()
+	expect(await explain(41n, 40n)).toBeUndefined()
+})
+
+test('a queued auction position at receipt alone cannot establish a queue change', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverRepairAuctionBid')
+	const bidder = getAddress('0x0000000000000000000000000000000000000077')
+	const fixture = securityPoolClient({
+		latestObservationEpoch: 2n,
+		repairAuctionPositions: [{ bidder, principal: 5n, commitment: 5n, liquidationStarted: 5n, claimed: true, earnedRawCollateral: 0n }],
+		ownerAccount: { positionId: 7n },
+		accountOf: { owner: bidder, queued: true, rep: 105n, commitment: 100n, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 99n },
+		liquidationStarted: 5n,
+	})
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	receipt.blockHash = fixture.observation.snapshot.blockHash
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBeUndefined()
 })
 
 test('an inactive universe explains a reverted auction fill but price expiry alone does not', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
-	const fresh = securityPoolClient({ acceptedPriceEpoch: 2n })
+	const fresh = securityPoolClient({ latestObservationEpoch: 2n })
 	receipt.blockHash = fresh.observation.snapshot.blockHash
-	const explain = async (overrides: Record<string, unknown>) => explainTakeoverReceiptExpiry(intent, receipt, [{ client: securityPoolClient({ acceptedPriceEpoch: 2n, ...overrides }).client, endpoint: 'https://read.example' }], 1)
+	const explain = async (overrides: Record<string, unknown>) => explainTakeoverReceiptExpiry(intent, receipt, [{ client: securityPoolClient({ latestObservationEpoch: 2n, ...overrides }).client, endpoint: 'https://read.example' }], 1, MULTICALL)
 	const timestamp = fresh.observation.snapshot.timestamp
 	expect(await explain({})).toBeUndefined()
 	expect(await explain({ priceValidUntil: timestamp + 1n })).toBeUndefined()
@@ -45,18 +142,18 @@ test('an inactive universe explains a reverted auction fill but price expiry alo
 	expect(await explain({ getForkTime: 1n })).toBe('Capital universe inactive')
 })
 
-test('an owner rescuing its position in place one transaction ahead explains the reverted takeover (#1448)', async () => {
+test('a competing repair one transaction ahead explains the reverted takeover (#1448)', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
-	// Liquidating when the takeover was signed, rescued before it landed.
-	const rescued = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: (_args: readonly unknown[], blockNumber?: bigint) => (blockNumber === intent.submissionBlock ? 100n : 0n) })
-	receipt.blockHash = rescued.observation.snapshot.blockHash
-	// The rescue only adds REP: owner, commitment, cohort, demand and price epoch are unchanged.
-	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: rescued.client, endpoint: 'https://read.example' }], 1)).toBe('Target position is no longer liquidating')
+	// Liquidating when the takeover was signed, repaired before it landed.
+	const repaired = securityPoolClient({ latestObservationEpoch: 2n, liquidationStarted: (_args: readonly unknown[], blockNumber?: bigint) => (blockNumber === intent.submissionBlock ? 100n : 0n) })
+	receipt.blockHash = repaired.observation.snapshot.blockHash
+	// Verify the clock transition independently of the commitment-change fallback.
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: repaired.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBe('Target position is no longer liquidating')
 	// A takeover signed against a position that was never liquidating is not an expiry: it must still pause.
-	const neverLiquidating = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: 0n })
-	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: neverLiquidating.client, endpoint: 'https://read.example' }], 1)).toBeUndefined()
+	const neverLiquidating = securityPoolClient({ latestObservationEpoch: 2n, liquidationStarted: 0n })
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: neverLiquidating.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBeUndefined()
 })
 
 test('a claimed repair auction bid that won no lots reports no position change for a reverted takeover', async () => {
@@ -64,16 +161,19 @@ test('a claimed repair auction bid that won no lots reports no position change f
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
 	const bidder = getAddress('0x0000000000000000000000000000000000000077')
-	const claimedBid = (principal: bigint) => [{ bidder, principal, commitment: principal, liquidationStarted: 0, claimed: true, earnedAttoEth: 0n }]
+	const claimedBid = (principal: bigint) => [{ bidder, principal, commitment: principal, liquidationStarted: 0, claimed: true, earnedRawCollateral: 0n }]
 	// The bidder's own position closed, so reading it would wrongly report the target as no longer live.
-	const closedOwnPosition = { ownerAccount: { positionId: 7n }, accountOf: { owner: bidder, batch: 0n, rep: 0n, commitment: 0n, maxHealthyPrice: 0n, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n } }
+	const closedOwnPosition = { ownerAccount: { positionId: 7n }, accountOf: { owner: bidder, queued: false, rep: 0n, commitment: 0n, maxHealthyPrice: 0n, feesRawCollateral: 0n, targetCommitment: 0n } }
 	const explain = async (principal: bigint) => {
-		const fixture = securityPoolClient({ acceptedPriceEpoch: 2n, repairAuctionPositions: claimedBid(principal), ...closedOwnPosition })
+		const fixture = securityPoolClient({ latestObservationEpoch: 2n, repairAuctionPositions: claimedBid(principal), ...closedOwnPosition })
 		receipt.blockHash = fixture.observation.snapshot.blockHash
-		return explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1)
+		return explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1, MULTICALL)
 	}
 	expect(await explain(0n)).toBeUndefined()
 	expect(await explain(5n)).toBe('Target position is no longer live')
+	const isolated = securityPoolClient({ latestObservationEpoch: 2n, repairAuctionPositions: [{ bidder, principal: 0n, commitment: 0n, liquidationStarted: 0, claimed: false, earnedRawCollateral: 0n }], isolatedBidPosition: 8n, ...closedOwnPosition })
+	receipt.blockHash = isolated.observation.snapshot.blockHash
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: isolated.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBe('Target position is no longer live')
 })
 
 test('a finalized takeover whose terms expired is recorded as failed and retires its intent (#1372)', async () => {
@@ -141,7 +241,7 @@ for (const status of ['success', 'reverted'] as const) {
 			await saveDurableState(path, state)
 			const blocker = join(directory, 'not-a-directory')
 			await writeFile(blocker, '')
-			await expect(resolveFinalizedReceipt(join(blocker, 'state.json'), state, intent, receipt)).rejects.toThrow()
+			await expect(resolveFinalizedReceipt(join(blocker, 'state.json'), state, intent, receipt)).rejects.toThrow('not-a-directory')
 			expect(state.pendingTransactions).toHaveLength(1)
 			expect(state.activities).toHaveLength(0)
 			state.pendingTransactions = (await loadDurableState(path, 1)).pendingTransactions
@@ -239,7 +339,7 @@ test('a settlement above the report base-fee ceiling is recorded as deferred', a
 })
 
 test.each([
-	[6, 'Report stale'],
+	[5, 'Report stale'],
 	[3, 'Report uneconomic'],
 ] as const)('journals a finalized report rejection with no operations (%i: %s)', async (reasonCode, reason) => {
 	const directory = await mkdtemp(join(tmpdir(), 'report-rejection-'))
@@ -254,7 +354,7 @@ test.each([
 				blockHash: receipt.blockHash,
 				blockNumber: receipt.blockNumber,
 				topics: encodeEventTopics({ abi: sharedPoolPriceFeedAbi, eventName: 'PriceReportRejected', args: { reportId: 7n } }).filter(topic => topic !== null),
-				data: encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [reasonCode, 0n, 0n, 5n, 10n]),
+				data: encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }, { type: 'uint256' }], [reasonCode, 5n, 10n]),
 			},
 		]
 		const state = initialRuntimeState(false, intent.sender, 1)
@@ -268,21 +368,21 @@ test.each([
 	}
 })
 
-function takenOverLog(receipt: TransactionReceipt, ledger: Address, sourceId: bigint) {
+function takenOverLog(receipt: TransactionReceipt, ledger: Address, sourceId: bigint, reward = 0n) {
 	return {
 		address: ledger,
 		blockHash: receipt.blockHash,
 		blockNumber: receipt.blockNumber,
-		topics: encodeEventTopics({ abi: securityPoolCapitalLedgerAbi, eventName: 'CommitmentTakenOver', args: { sourceId, receiverId: 9n } }).filter(topic => topic !== null),
-		data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [10n, 0n]),
+		topics: encodeEventTopics({ abi: securityPoolUnderwriterLedgerAbi, eventName: 'CommitmentTakenOver', args: { sourceId, receiverId: 9n } }).filter(topic => topic !== null),
+		data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [10n, reward]),
 	}
 }
 
-async function resolveConsumedTakeover(logs: (receipt: TransactionReceipt, ledger: Address) => TransactionReceipt['logs']) {
+async function resolveConsumedTakeover(logs: (receipt: TransactionReceipt, ledger: Address) => TransactionReceipt['logs'], action: 'takeOverWithBounds' | 'takeOverBatch' = 'takeOverWithBounds') {
 	const directory = await mkdtemp(join(tmpdir(), 'takeover-consume-'))
 	try {
 		const path = join(directory, 'state.json')
-		const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
+		const { intent, receipt } = await securityPoolReceiptIntent(action)
 		const ledger = receipt.to
 		if (ledger === null || ledger === undefined) throw new Error('Missing ledger')
 		const fundingKey = `${ledger.toLowerCase()}:${intent.sender.toLowerCase()}`
@@ -299,12 +399,9 @@ async function resolveConsumedTakeover(logs: (receipt: TransactionReceipt, ledge
 	}
 }
 
-test('#1473 a successful takeover that the in-call cure healed keeps its funding journal and is not booked as completed', async () => {
+test('#1473 a successful receipt without the signed takeover transfer is rejected as incomplete evidence', async () => {
 	for (const logs of [() => [], (receipt: TransactionReceipt, ledger: Address) => [takenOverLog(receipt, ledger, 2n)], (receipt: TransactionReceipt) => [takenOverLog(receipt, getAddress('0x0000000000000000000000000000000000000041'), 1n)]]) {
-		const { saved, fundingKey } = await resolveConsumedTakeover(logs)
-		expect(saved.securityPoolFunding).toEqual({ [fundingKey]: { amount: 500n, target: 1n } })
-		expect(saved.pendingTransactions).toHaveLength(0)
-		expect(saved.activities[0]).toMatchObject({ status: 'info', message: 'Take over security pool position 1: takeover cured target; no position acquired' })
+		await expect(resolveConsumedTakeover(logs)).rejects.toThrow('Missing security pool takeover transfer evidence')
 	}
 })
 
@@ -314,80 +411,28 @@ test('#1473 a successful takeover that acquired the target consumes its funding 
 	expect(saved.activities[0]).toMatchObject({ status: 'confirmed', message: 'Take over security pool position 1: completed' })
 })
 
-test('#1911 only a newly stranded fill explains an otherwise unchanged receipt', async () => {
-	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
-	receipt.status = 'reverted'
-	receipt.blockNumber = 123n
-	const fixture = securityPoolClient({ acceptedPriceEpoch: 2n })
-	receipt.blockHash = fixture.observation.snapshot.blockHash
-	const explain = (reason: string, alreadyFailed = false) => {
-		const transport = custom({
-			request: async ({ method, params }) => {
-				if (method !== 'eth_call' || !Array.isArray(params) || params[0].from !== intent.sender) throw new Error('Unexpected replay')
-				if (!alreadyFailed && params[1] === toHex(intent.submissionBlock)) return toHex(1n, { size: 32 })
-				throw new RpcError('execution reverted', { cause: `0x08c379a0${encodeAbiParameters([{ type: 'string' }], [reason]).slice(2)}` })
-			},
-		})
-		const client = new Proxy(fixture.client, { get: (target, key) => (key === 'transport' ? transport : Reflect.get(target, key)) })
-		return explainTakeoverReceiptExpiry(intent, receipt, [{ client, endpoint: 'https://read.example' }], 1)
+test('batch receipt recovery needs every ordered transfer and its promised reward before consuming funding', async () => {
+	const { saved } = await resolveConsumedTakeover((receipt, ledger) => [takenOverLog(receipt, ledger, 1n, 1n), takenOverLog(receipt, ledger, 2n, 2n)], 'takeOverBatch')
+	expect(saved.securityPoolFunding).toEqual({})
+	expect(saved.pendingTransactions).toHaveLength(0)
+	for (const [id, reward] of [
+		[2n, 0n],
+		[1n, 1n],
+		[3n, 1n],
+	] as const) {
+		await expect(resolveConsumedTakeover((receipt, ledger) => [takenOverLog(receipt, ledger, 1n, 1n), takenOverLog(receipt, ledger, id, reward)], 'takeOverBatch')).rejects.toThrow('batch transfer evidence')
 	}
-	const stranded = 'Takeover would strand source between prices'
-	expect(await explain(stranded)).toBe(stranded)
-	expect(await explain(stranded, true)).toBeUndefined()
-	expect(await explain('Unexpected failure')).toBeUndefined()
 })
 
-test('#2031 a newly stranded fill is recognized through the endpoint pool that recovery reads from', async () => {
-	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
+test('an atomic batch expiry requires a proven change to a signed leg', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverBatch')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
-	const fixture = securityPoolClient({ acceptedPriceEpoch: 2n })
+	const fixture = securityPoolClient({ latestObservationEpoch: 2n })
 	receipt.blockHash = fixture.observation.snapshot.blockHash
-	const revertData = (reason: string) => `0x08c379a0${encodeAbiParameters([{ type: 'string' }], [reason]).slice(2)}`
-	const stranded = 'Takeover would strand source between prices'
-	const explain = async (failure: { error: { code: number; message: string; data?: string } } | { status: number }, failsAtSubmission = false) => {
-		const server = Bun.serve({
-			hostname: '127.0.0.1',
-			port: 0,
-			async fetch(request) {
-				const body: unknown = await request.json()
-				if (typeof body !== 'object' || body === null || !('method' in body) || body.method !== 'eth_call' || !('params' in body) || !Array.isArray(body.params)) throw new Error('Unexpected replay')
-				if (!failsAtSubmission && body.params[1] === toHex(intent.submissionBlock)) return Response.json({ jsonrpc: '2.0', id: 1, result: toHex(1n, { size: 32 }) })
-				return 'status' in failure ? new Response('unavailable', { status: failure.status }) : Response.json({ jsonrpc: '2.0', id: 1, error: failure.error })
-			},
-		})
-		try {
-			const url = `http://127.0.0.1:${server.port}`
-			const transport = createRpcEndpointPool([url]).transportFor(url)
-			const client = new Proxy(fixture.client, { get: (target, key) => (key === 'transport' ? transport : Reflect.get(target, key)) })
-			return await explainTakeoverReceiptExpiry(intent, receipt, [{ client, endpoint: url }], 1)
-		} finally {
-			await server.stop(true)
-		}
-	}
-	const reverted = (data?: string) => ({ error: { code: 3, message: `execution reverted: ${stranded}`, ...(data === undefined ? {} : { data }) } })
-	expect(await explain(reverted(revertData(stranded)))).toBe(stranded)
-	expect(await explain(reverted(revertData(stranded)), true)).toBeUndefined()
-	expect(await explain(reverted(revertData('Takeover reward below minimum')))).toBeUndefined()
-	expect(await explain(reverted(`${revertData(stranded)}00`))).toBeUndefined()
-	// The reason text alone or an unavailable endpoint is not revert evidence.
-	expect(await explain(reverted())).toBeUndefined()
-	expect(await explain({ status: 503 })).toBeUndefined()
-})
-
-test('#2031 a cyclic cause chain without the revert data ends the search', async () => {
-	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
-	receipt.status = 'reverted'
-	receipt.blockNumber = 123n
-	const fixture = securityPoolClient({ acceptedPriceEpoch: 2n })
-	receipt.blockHash = fixture.observation.snapshot.blockHash
-	const transport = custom({
-		request: async () => {
-			const failure = new RpcError('execution reverted')
-			failure.cause = new Error('wrapped', { cause: failure })
-			throw failure
-		},
-	})
-	const client = new Proxy(fixture.client, { get: (target, key) => (key === 'transport' ? transport : Reflect.get(target, key)) })
-	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client, endpoint: 'https://read.example' }], 1)).toBeUndefined()
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBeUndefined()
+	const restored = securityPoolClient({ latestObservationEpoch: 2n, liquidationStarted: (args: readonly unknown[], blockNumber?: bigint) => (args[0] === 2n && blockNumber === receipt.blockNumber ? 0n : 100n) })
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: restored.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBe('Target position is no longer liquidating')
+	const updated = securityPoolClient({ latestObservationEpoch: 3n })
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: updated.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBe('Accepted price epoch changed')
 })

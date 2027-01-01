@@ -23,7 +23,6 @@ library SecurityPoolFrozenHistory {
 	}
 
 	function append(Store storage self, uint64 head, uint48 timestamp, uint256 value) internal returns (uint64 id) {
-		// Callers pass a checked, incremented frozen state ID or uint256(universeId) + 1; both are nonzero.
 		Node storage first = self.nodes[head];
 		require(head == 0 || timestamp > first.timestamp, 'Frozen checkpoints must advance');
 		uint64 left;
@@ -44,7 +43,7 @@ library SecurityPoolFrozenHistory {
 		self.nodes[id] = Node({ timestamp: timestamp, size: size, left: left, right: right, next: next, value: value });
 	}
 
-	/// @notice The earliest checkpoint at or after a question's finality deadline.
+	/// @notice The earliest checkpoint at or after a question's finality deadline, or zero.
 	function ceiling(Store storage self, uint64 head, uint48 timestamp) internal view returns (uint256 value) {
 		if (head == 0 || self.nodes[head].timestamp < timestamp) return 0;
 		while (self.nodes[head].next != 0 && self.nodes[self.nodes[head].next].timestamp >= timestamp) head = self.nodes[head].next;

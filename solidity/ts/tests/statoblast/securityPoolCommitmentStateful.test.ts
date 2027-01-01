@@ -8,7 +8,7 @@ import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 
-type Position = { id: bigint; rep: bigint; commitment: bigint; price: bigint; batch: bigint; remaining: bigint; order: bigint; released: bigint; paid: bigint; eth: bigint; paidEth: bigint }
+type Position = { id: bigint; rep: bigint; commitment: bigint; price: bigint; queued: boolean; remaining: bigint; order: bigint; released: bigint; eth: bigint; paidEth: bigint }
 const sum = (positions: Position[], value: (position: Position) => bigint) => positions.reduce((total, position) => total + value(position), 0n)
 const priority = (a: Position, b: Position) => {
 	if (a.order < b.order) return -1
@@ -18,7 +18,7 @@ const priority = (a: Position, b: Position) => {
 // The oracle is a flat owner list. It has no nodes, rotations, lazy fee tags,
 // subtree aggregates, or production preview calls. Exact divisible fee budgets
 // isolate entitlement errors from the tree's intentionally flexible rounding.
-describe('Statoblast: replayable mixed retirement reference model', () => {
+describe('Statoblast: replayable mixed reduction reference model', () => {
 	const node = useIsolatedAnvilNode()
 	let client: WriteClient
 	let harness: Address
@@ -42,27 +42,22 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 			}
 			const entries: Position[] = []
 			const trace: string[] = []
-			let current = 0n
-			let next = 1n
 			let lastOrder = 0n
 			let price = 5n
+			let feePrice = 0n
 			let principal = 0n
 			let fundedEth = 0n
+			let unassigned = 0n
 			const live = () => entries.filter(entry => entry.commitment !== 0n)
 			const healthy = () => live().filter(entry => entry.price >= price)
+			// Exits are measured after REP loses the 20% safety buffer.
+			const bufferedPrice = () => (price * 5n + 3n) / 4n
+			const buffered = () => live().filter(entry => entry.price >= bufferedPrice())
 			const queued = () =>
 				live()
-					.filter(entry => entry.batch !== 0n)
+					.filter(entry => entry.queued)
 					.sort(priority)
 			const pick = (values: Position[]) => (values.length === 0 ? undefined : values[Number(random(BigInt(values.length)))])
-			const promote = () => {
-				if (live().some(entry => entry.batch === current && current !== 0n)) return
-				current = 0n
-				if (live().some(entry => entry.batch === next)) {
-					current = next
-					next++
-				}
-			}
 			const reduce = (entry: Position, amount: bigint) => {
 				entry.commitment -= amount
 				if (entry.commitment === 0n) {
@@ -70,13 +65,12 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 					entry.rep = 0n
 				} else if (entry.remaining !== 0n && entry.commitment === entry.remaining) {
 					entry.remaining = 0n
-					entry.batch = 0n
+					entry.queued = false
 				}
 			}
-			const serve = (demand: bigint, target?: Position) => {
+			const tryExecuteReduction = (demand: bigint, target?: Position) => {
 				if (target === undefined) return
-				if (target !== undefined) promote()
-				const eligible = sum(healthy(), entry => entry.commitment)
+				const eligible = sum(buffered(), entry => entry.commitment)
 				if (eligible < demand) return
 				const available = eligible - demand
 				if (target !== undefined) {
@@ -85,7 +79,7 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 						entry => entry.commitment - entry.remaining,
 					)
 					const reduction = target.commitment - target.remaining
-					if (available >= ahead + (target.price >= price ? reduction : 0n)) reduce(target, reduction)
+					if (available >= ahead + (target.price >= bufferedPrice() ? reduction : 0n) && sum(live(), entry => entry.commitment) >= demand + ahead + reduction) reduce(target, reduction)
 					return
 				}
 			}
@@ -95,16 +89,18 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 					const entry = entries[i]
 					const state = actual[i]
 					if (entry === undefined || state === undefined) throw new Error('Model entry missing')
-					expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, releasedRep: entry.released, ethFees: entry.eth })
-					if (entry.commitment !== 0n) expect(state).toMatchObject({ batch: entry.batch, maxHealthyPrice: entry.price, remainingCommitment: entry.remaining })
+					expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, feesRawCollateral: entry.eth })
+					if (entry.commitment !== 0n) expect(state).toMatchObject({ queued: entry.queued, maxHealthyPrice: entry.price, targetCommitment: entry.remaining })
 				}
 				expect([...(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'totals' }))]).toEqual([sum(live(), entry => entry.rep), sum(live(), entry => entry.commitment)])
-				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'eligibleCommitment', args: [price] })).toBe(sum(healthy(), entry => entry.commitment))
-				const retained = sum(healthy(), entry => (entry.batch === 0n ? entry.commitment : entry.remaining))
-				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'eligibleActiveCommitment', args: [price] })).toBe(retained)
-				expect(sum(entries, entry => entry.rep + entry.released + entry.paid)).toBe(principal)
-				expect(sum(entries, entry => entry.eth + entry.paidEth)).toBe(fundedEth)
-				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedEth' })).toBe(0n)
+				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [price] })).toBe(sum(healthy(), entry => entry.commitment))
+				const net = sum(healthy(), entry => entry.commitment) - sum(queued(), entry => entry.commitment - entry.remaining)
+				const retained = net > 0n ? net : 0n
+				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(retained)
+				expect(sum(entries, entry => entry.rep + entry.released)).toBe(principal)
+				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releasedRep' })).toBe(sum(entries, entry => entry.released))
+				expect(sum(entries, entry => entry.eth + entry.paidEth) + unassigned).toBe(fundedEth)
+				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })).toBe(unassigned)
 				await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'validateAll' })
 			}
 			try {
@@ -117,47 +113,49 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 						const id = BigInt(entries.length + 1)
 						trace.push(`${step}:create(${id},${rep},${commitment},${threshold})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args: [addressString(0x1000n + id), rep, commitment, threshold] }))
-						entries.push({ id, rep, commitment, price: threshold, batch: 0n, remaining: 0n, order: 0n, released: 0n, paid: 0n, eth: 0n, paidEth: 0n })
+						entries.push({ id, rep, commitment, price: threshold, queued: false, remaining: 0n, order: 0n, released: 0n, eth: 0n, paidEth: 0n })
 						principal += rep
 					} else if (operation === 1) {
-						price = random(12n) + 1n
+						price = step % 30 === 1 ? 1n : random(12n) + 1n
+						feePrice = price
 						trace.push(`${step}:price(${price})`)
-						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'observeHealthy', args: [price] }))
+						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
 					} else if (operation === 2 || operation === 3) {
-						const entry = pick(live().filter(entry => entry.batch === 0n))
+						const entry = pick(live().filter(entry => !entry.queued))
 						if (entry !== undefined) {
 							entry.remaining = operation === 2 ? entry.commitment / 2n : 0n
-							entry.batch = next
+							entry.queued = true
 							entry.order = ++lastOrder
 							trace.push(`${step}:request(${entry.id},${entry.remaining})`)
 							await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [entry.id, entry.remaining] }))
 						}
 					} else if (operation === 4) {
-						const entry = pick(live().filter(entry => entry.batch === 0n && entry.commitment >= 3n))
+						const entry = pick(live().filter(entry => !entry.queued && entry.commitment >= 3n))
 						if (entry !== undefined) {
 							entry.remaining = entry.commitment / 3n
-							entry.batch = next
+							entry.queued = true
 							entry.order = ++lastOrder
 							trace.push(`${step}:request(${entry.id},${entry.remaining})`)
 							await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [entry.id, entry.remaining] }))
 						}
 					} else if (operation === 5 || operation === 6) {
-						const demand = random(sum(healthy(), entry => entry.commitment) + 2n)
+						let demand = random(sum(healthy(), entry => entry.commitment) + 2n)
 						const target = pick(queued())
-						trace.push(`${step}:serve(${price},${demand},${target?.id ?? 0n})`)
 						if (target !== undefined) {
-							const eligible = sum(healthy(), entry => entry.commitment)
-							const spare = eligible > demand ? eligible - demand : 0n
+							const eligible = sum(buffered(), entry => entry.commitment)
 							const ahead = sum(
 								queued().filter(entry => entry.order < target.order),
 								entry => entry.commitment - entry.remaining,
 							)
 							const reduction = target.commitment - target.remaining
-							let status = 5n
-							if (eligible < demand) status = 2n
-							else if (spare < ahead) status = 3n
-							else if (target.price >= price && spare - ahead < reduction) status = 4n
-							expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewRetirement', args: [target.id, price, demand] })).toMatchObject({
+							if (operation === 5 && eligible >= ahead + reduction) demand = eligible - ahead - reduction + random(2n)
+							const spare = eligible > demand ? eligible - demand : 0n
+							trace.push(`${step}:tryExecuteReduction(${price},${demand},${target.id})`)
+							let status = 4n
+							if (eligible < demand) status = 1n
+							else if (spare < ahead) status = 2n
+							else if ((target.price >= bufferedPrice() && spare - ahead < reduction) || sum(live(), entry => entry.commitment) < demand + ahead + reduction) status = 3n
+							expect((await client.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'previewReductionAt', args: [target.id, price, demand] })).result).toMatchObject({
 								status,
 								healthyCommitment: eligible,
 								spareCommitment: spare,
@@ -165,40 +163,38 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 								commitmentReduction: reduction,
 								releasedRep: target.remaining === 0n ? target.rep : 0n,
 							})
+							await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'tryExecutePositionReduction', args: [target.id, price, demand] }))
+							tryExecuteReduction(demand, target)
 						}
-						if (target === undefined) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'retire', args: [price, demand] }))
-						else await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'retirePosition', args: [target.id, price, demand] }))
-						serve(demand, target)
 					} else if (operation === 7) {
 						const ethRate = random(5n) + 1n
-						const total = sum(live(), entry => entry.commitment)
-						trace.push(`${step}:fees(${total * ethRate})`)
-						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'credit', args: [total * ethRate] }))
-						fundedEth += total * ethRate
-						for (const entry of live()) entry.eth += entry.commitment * ethRate
+						const backed = live().filter(entry => entry.price >= feePrice)
+						// Harness demand is zero. Keep the budget exactly divisible by
+						// all backed weights, or send a positive amount to burn if empty.
+						const amount = backed.length === 0 ? ethRate : sum(backed, entry => entry.commitment) * ethRate
+						trace.push(`${step}:fees(${amount})`)
+						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'credit', args: [amount] }))
+						fundedEth += amount
+						if (backed.length === 0) unassigned += amount
+						for (const entry of backed) entry.eth += entry.commitment * ethRate
 					} else if (operation === 8) {
 						const entry = pick(live())
 						if (entry === undefined) throw new Error('Live rekey absent')
+						// The harness rekeys directly, so earnings follow the new key at the last report.
 						entry.price = random(12n) + 1n
 						const added = random(17n)
 						entry.rep += added
 						principal += added
 						trace.push(`${step}:rekey(${entry.id},${entry.rep},${entry.price})`)
-						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'replace', args: [entry.id, entry.rep, entry.commitment, entry.price] }))
+						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'updatePosition', args: [entry.id, entry.rep, entry.commitment, entry.price] }))
 					} else {
 						const entry = pick(entries)
 						if (entry === undefined) throw new Error('Claim owner absent')
 						trace.push(`${step}:claim(${entry.id})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'claim', args: [entry.id] }))
-						entry.paid += entry.released
-						entry.released = 0n
 						entry.paidEth += entry.eth
 						entry.eth = 0n
-						for (const [functionName, expected] of [
-							['paidRep', entry.paid],
-							['paidEthFees', entry.paidEth],
-						] as const)
-							expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName, args: [entry.id] })).toBe(expected)
+						expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'paidFeesRawCollateral', args: [entry.id] })).toBe(entry.paidEth)
 					}
 					await check()
 				}

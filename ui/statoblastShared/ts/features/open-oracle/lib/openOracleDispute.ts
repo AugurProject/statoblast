@@ -44,22 +44,22 @@ function getOpenOracleWethTokenKey(report: Pick<OpenOracleReportDetails, 'token1
 }
 function getOpenOracleDisputeWrapBlockMessage({
 	inputBlocked,
-	shortfallAttoEth,
+	shortfallRawCollateral,
 	walletEthBalanceAttoEth,
 	wethBalanceError,
 	wethContributionAttoEth,
 }: {
 	inputBlocked: boolean
-	shortfallAttoEth: bigint | undefined
+	shortfallRawCollateral: bigint | undefined
 	walletEthBalanceAttoEth: bigint | undefined
 	wethBalanceError: string | undefined
 	wethContributionAttoEth: bigint | undefined
 }): OpenOracleGateMessage | undefined {
 	if (inputBlocked || wethContributionAttoEth === undefined) return createVisibleGateMessage(openOracleCopy.disputeAmountsRequiredBeforeWrap)
-	if (shortfallAttoEth === undefined) return wethBalanceError === undefined ? createHiddenLoadingGateMessage(openOracleCopy.loadingWethBalance) : createVisibleGateMessage(formatOpenOracleDisputeBalanceStatusUnavailableMessage({ reason: wethBalanceError, tokenLabel: 'WETH' }))
-	if (shortfallAttoEth === 0n) return createVisibleGateMessage(openOracleCopy.wrapEthNotNeeded)
+	if (shortfallRawCollateral === undefined) return wethBalanceError === undefined ? createHiddenLoadingGateMessage(openOracleCopy.loadingWethBalance) : createVisibleGateMessage(formatOpenOracleDisputeBalanceStatusUnavailableMessage({ reason: wethBalanceError, tokenLabel: 'WETH' }))
+	if (shortfallRawCollateral === 0n) return createVisibleGateMessage(openOracleCopy.wrapEthNotNeeded)
 	if (walletEthBalanceAttoEth === undefined) return createHiddenLoadingGateMessage(openOracleCopy.loadingEthBalance)
-	if (walletEthBalanceAttoEth < shortfallAttoEth) return createVisibleGateMessage(openOracleCopy.formatInsufficientEthToWrap(formatCurrencyBalance(shortfallAttoEth), formatCurrencyBalance(walletEthBalanceAttoEth)))
+	if (walletEthBalanceAttoEth < shortfallRawCollateral) return createVisibleGateMessage(openOracleCopy.formatInsufficientEthToWrap(formatCurrencyBalance(shortfallRawCollateral), formatCurrencyBalance(walletEthBalanceAttoEth)))
 	return undefined
 }
 function formatOpenOracleDisputeInsufficientBalanceMessage({ available, required, tokenDecimals, tokenLabel }: { available: bigint; required: bigint; tokenDecimals: number | undefined; tokenLabel: string }) {
@@ -320,7 +320,7 @@ export function deriveOpenOracleDisputeSubmissionDetails({
 						amountAttoEth: wethShortfallAttoEth,
 						blockMessage: getOpenOracleDisputeWrapBlockMessage({
 							inputBlocked: inputBlockMessage !== undefined,
-							shortfallAttoEth: wethShortfallAttoEth,
+							shortfallRawCollateral: wethShortfallAttoEth,
 							walletEthBalanceAttoEth,
 							wethBalanceError: wethTokenKey === 'token1' ? token1BalanceError : token2BalanceError,
 							wethContributionAttoEth,

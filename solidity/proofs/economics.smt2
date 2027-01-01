@@ -23,15 +23,16 @@
 (check-sat)
 (pop)
 
-; SecurityPoolCommitmentIndex caps each fill by the remaining vested penalty.
-; principal is source REP plus penalties paid for this observation.
+; SecurityPoolCapitalMath caps each fill by the unpaid vested takeover reward. A tenth
+; is available when the clock starts and the rest vests linearly over two hours.
+; principal is source REP plus takeover rewards paid for this observation.
 ; If the prior payments cover the current allowance the next reward is zero.
 (declare-const principal Int)
 (declare-const elapsed Int)
 (declare-const paid Int)
 (declare-const fill Int)
 (declare-const full Int)
-(define-fun unlocked () Int (div (* principal (ite (< elapsed 3600) elapsed 3600)) 3600))
+(define-fun unlocked () Int (div (* principal (+ (* 7200 1000) (* 9000 (ite (< elapsed 7200) elapsed 7200)))) (* 7200 10000)))
 (define-fun available () Int (ite (> unlocked paid) (- unlocked paid) 0))
 (define-fun reward () Int (div (* available fill) full))
 (push)

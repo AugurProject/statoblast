@@ -7,6 +7,7 @@ import { publicOperatorFailure } from '@zoltar/bot-shared/dashboard/public-failu
 import { logDashboardFailure, publicDashboardError } from '@zoltar/bot-shared/dashboard/public-error'
 import { getAddress, type Address } from '@zoltar/bot-shared/ethereum'
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
+import { boundedErrorText, isShortenedErrorText } from '@zoltar/bot-shared/infrastructure/bounded-error-text'
 import { optionalRecord as record } from '@zoltar/bot-shared/infrastructure/json-validation'
 import type { PoolCatalogPage } from '../monitoring/pool-catalog.ts'
 import { PENDING_INTENT_MODE_CHANGE, PENDING_SIGNER_RECOVERY } from '#core/go-live-controls'
@@ -134,8 +135,9 @@ function publicAlert(value: unknown) {
 	const source = record(value)
 	if (source === undefined) return {}
 	const alert = publicFields(source, ['message', 'severity'])
-	const message = source['message']
-	if (typeof message === 'string' && containsSensitiveOperatorDetail(message)) alert['message'] = publicOperatorFailure(message, 'An operator alert requires attention. Check protected bot logs for details.')
+	// A connectivity alert repeats the error text of an RPC endpoint. The removed part of a long one was not checked, so it is always cleaned.
+	const message = typeof source['message'] === 'string' ? boundedErrorText(source['message']) : undefined
+	if (message !== undefined && (isShortenedErrorText(message) || containsSensitiveOperatorDetail(message))) alert['message'] = publicOperatorFailure(message, 'An operator alert requires attention. Check protected bot logs for details.')
 	return alert
 }
 
@@ -198,7 +200,7 @@ function publicOperatorSnapshot(value: unknown) {
 	if (Array.isArray(source['securityPools']))
 		snapshot['securityPools'] = publicList(source['securityPools'], value => {
 			const view = publicFields(value, ['address', 'universeId', 'selected', 'approvedUniverse', 'blockNumber', 'priceValid', 'principalRep', 'commitmentEth', 'managedPrincipalRep', 'maximumTotalPrincipalRep', 'automation', 'knownPositionCount', 'nextPositionId', 'knownAuctionBidCount', 'auctionAfterBidId'])
-			view['positions'] = publicList(record(value)?.['positions'], position => publicFields(position, ['id', 'label', 'commitmentEth', 'distressed', 'retirementStatus', 'stalledRetirement', 'takeoverStatus']))
+			view['positions'] = publicList(record(value)?.['positions'], position => publicFields(position, ['id', 'label', 'commitmentEth', 'distressed', 'reductionStatus', 'stalledReduction', 'takeoverStatus']))
 			return view
 		})
 	if (Array.isArray(source['activities'])) snapshot['activities'] = publicList(source['activities'], publicActivity)
@@ -222,6 +224,7 @@ function publicOperatorSnapshot(value: unknown) {
 
 export function startDashboardServer(port: number, controller: DashboardController) {
 	return startBotDashboardServer({
+		guardMutations: true,
 		directory: import.meta.dir,
 		exposure: { password: controller.password, publicAuthority: controller.publicAuthority },
 		hostname: controller.hostname,
@@ -234,7 +237,7 @@ export function startDashboardServer(port: number, controller: DashboardControll
 			['<!-- operator-header -->', operatorHeader],
 		],
 		port,
-		route: async (request, { url }) => {
+		route: async (request, { url, mutationIsCurrent }) => {
 			if (request.method === 'GET' && url.pathname === '/api/state') {
 				try {
 					return json(publicOperatorSnapshot(await controller.getState()))
@@ -302,6 +305,7 @@ export function startDashboardServer(port: number, controller: DashboardControll
 					const value = await boundedDashboardJson(request)
 					const emergencyPause = url.pathname === '/api/paused' && typeof value === 'object' && value !== null && !Array.isArray(value) && Reflect.get(value, 'paused') === true
 					if (url.pathname !== '/api/network-connectivity' && url.pathname !== '/api/network-profile' && !emergencyPause && !(await controller.isNetworkConfigured())) throw new Error(CHAIN_CONFIGURATION_REQUIRED)
+					if (url.pathname === '/api/paused' && !emergencyPause && !mutationIsCurrent()) return json({ error: 'A newer pause superseded this request.' }, 409)
 					const result = await handler(value)
 					return url.pathname === '/api/network-profile' ? closingJson(result) : json(result)
 				} catch (error) {

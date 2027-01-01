@@ -8,7 +8,7 @@ const securityPool = getAddress('0x2222222222222222222222222222222222222222')
 const factory = getAddress('0x3333333333333333333333333333333333333333')
 const token = getAddress('0x4444444444444444444444444444444444444444')
 
-for (const kind of ['questionLedger', 'securityPool', 'sharedPoolPriceFeed', 'ammPair', 'securityPoolSettlement', 'securityPoolCollateralLedger'])
+for (const kind of ['questionLedger', 'securityPool', 'sharedPoolPriceFeed', 'ammPair', 'securityPoolCollateralCustody', 'securityPoolClaimLedger'])
 	test(`${kind} resolves pool collateral through its authenticated dependencies`, async () => {
 		const calls: string[] = []
 		const read: StateRead = async (_address, _abi, name) => {
@@ -35,14 +35,14 @@ for (const kind of ['questionLedger', 'securityPool', 'sharedPoolPriceFeed', 'am
 		const cachedRead = withCollateralIdentityCache(read, new Map())
 		expect(await readContractCollateral(pool, kind, cachedRead)).toMatchObject({ unit: { symbol: 'USDC', decimals: 6 } })
 		const identities = calls.filter(name => !['symbol', 'decimals'].includes(name))
-		if (kind === 'securityPoolCollateralLedger') expect(identities).toEqual(['settlementAuthority', 'collateralToken'])
+		if (kind === 'securityPoolClaimLedger') expect(identities).toEqual(['settlementAuthority', 'collateralToken'])
 		expect(await readContractCollateral(pool, kind, cachedRead)).toMatchObject({ unit: { symbol: 'USDC', decimals: 6 } })
 		expect(calls.filter(name => !['symbol', 'decimals'].includes(name))).toEqual(identities)
 		expect(calls.filter(name => name === 'decimals')).toHaveLength(2)
 	})
 
 test('collateral units apply to the contract kinds the generated configuration produces', () => {
-	for (const kind of ['questionLedger', 'securityPoolCapitalLedger', 'sharedPoolPriceFeed', 'ammFactory', 'ammPair', 'ammRouter']) expect(usesCollateralUnits(kind)).toBe(true)
+	for (const kind of ['questionLedger', 'securityPoolUnderwriterLedger', 'sharedPoolPriceFeed', 'ammFactory', 'ammPair', 'ammRouter']) expect(usesCollateralUnits(kind)).toBe(true)
 	for (const kind of [undefined, 'weth', 'reputationToken', 'openOracle', 'zoltar', 'uniswapV2Pair']) expect(usesCollateralUnits(kind)).toBe(false)
 })
 

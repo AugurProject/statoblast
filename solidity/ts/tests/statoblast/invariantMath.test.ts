@@ -122,7 +122,7 @@ test('settlement one-less/one-more bounds and oracle price brackets', async () =
 		for (const num of [1n, 17n, 10n ** 18n + 1n])
 			for (const den of [1n, 7n, 10n ** 7n - 1n])
 				for (const rem of [0n, 1n, unitScale - 1n]) {
-					const c = await client.readContract({ abi: artifact.abi, address, functionName: 'requiredCash', args: [u, num, den, rem] })
+					const c = await client.readContract({ abi: artifact.abi, address, functionName: 'requiredCollateral', args: [u, num, den, rem] })
 					expect((c * unitScale - rem) * den >= u * num).toBe(true)
 					if (c > 0n) expect(((c - 1n) * unitScale - rem) * den < u * num).toBe(true)
 				}
@@ -142,7 +142,7 @@ test('settlement one-less/one-more bounds and oracle price brackets', async () =
 })
 
 test('I-MIN-CASH carry boundary and out-of-domain scaled overflow retain their specified outcomes', async () => {
-	const quote = (units: bigint, remainder: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'requiredCash', args: [units, 1n, 1n, remainder] })
+	const quote = (units: bigint, remainder: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'requiredCollateral', args: [units, 1n, 1n, remainder] })
 	expect(await quote(unitScale, 0n)).toBe(1n)
 	expect(await quote(unitScale, 1n)).toBe(2n)
 	const maxWord = (1n << 256n) - 1n
@@ -159,7 +159,7 @@ test('I-MIN-CASH production allocation envelope fits with maximum fee carry and 
 			for (const remainder of [0n, 1n, unitScale - 1n]) {
 				const scaled = (units * maximumAllocation + denominator - 1n) / denominator + remainder
 				expect(scaled < 1n << 159n).toBe(true)
-				const cash = await client.readContract({ abi: artifact.abi, address, functionName: 'requiredCash', args: [units, maximumAllocation, denominator, remainder] })
+				const cash = await client.readContract({ abi: artifact.abi, address, functionName: 'requiredCollateral', args: [units, maximumAllocation, denominator, remainder] })
 				expect(cash).toBe((scaled + unitScale - 1n) / unitScale)
 				expect((cash * unitScale - remainder) * denominator >= units * maximumAllocation).toBe(true)
 				if (cash > 0n) expect(((cash - 1n) * unitScale - remainder) * denominator < units * maximumAllocation).toBe(true)
@@ -188,14 +188,4 @@ test('oracle conservative bounds reject exactly unrepresentable prices', async (
 	for (const uncertainty of [D, D + 1n, maximum]) {
 		for (const functionName of ['conservativePrice', 'liquidationPrice'] as const) await expect(client.readContract({ abi: artifact.abi, address, functionName, args: [1n, uncertainty] })).rejects.toThrow('Invalid oracle uncertainty')
 	}
-})
-
-test('I-MIN-CASH carry can change the minimum raw cash or overflow the scaled intermediate', async () => {
-	const quote = (units: bigint, remainder: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'requiredCash', args: [units, 1n, 1n, remainder] })
-	expect(await quote(unitScale, 0n)).toBe(1n)
-	expect(await quote(unitScale, 1n)).toBe(2n)
-
-	const maxWord = (1n << 256n) - 1n
-	expect(await quote(maxWord, 0n)).toBe((maxWord + unitScale - 1n) / unitScale)
-	await expect(quote(maxWord, 1n)).rejects.toThrow(/overflow|0x11/i)
 })

@@ -102,7 +102,7 @@ export function useLiquidityWorkflowController({
 	const mintAmount = operation === 'remove' || parsed === undefined ? undefined : estimateBudgetMint(market, parsed)
 	if (initialLockAboveDefault && !initialLockAccepted) previewBlocker = liquidityCopy.lockLimitExceeded
 	else if (mintBlocker !== undefined) previewBlocker = mintBlocker
-	else if (mintAmount !== undefined && mintAmount > market.availableMintingCapacityAttoEth) previewBlocker = liquidityCopy.mintingCapacityExceeded
+	else if (mintAmount !== undefined && mintAmount > market.availableMintingCapacityRawCollateral) previewBlocker = liquidityCopy.mintingCapacityExceeded
 	else if (estimate === undefined || bounds === undefined) {
 		if (parsed !== undefined && parsed > 0n) previewBlocker = operation === 'remove' ? liquidityCopy.removalAmountTooSmall : liquidityCopy.initialAmountTooSmall
 	} else if (estimate.operation !== 'remove')

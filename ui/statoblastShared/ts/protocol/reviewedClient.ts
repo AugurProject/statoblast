@@ -33,7 +33,7 @@ function retryReviewStatus(error: unknown) {
 async function describeTransaction(client: WriteClient, preview: TransactionRequestPreview & Pick<TransactionPlanStep, 'optional' | 'tokenFunding' | 'oracleOutcome' | 'approvalPurpose'>, requiredApprovalAmount?: bigint): Promise<TransactionStepDetails> {
 	const action = transactionCopy.reviewedActions[preview.functionName]
 	const details: TransactionStepDetails = {
-		proposedRepPerEthPrice: preview.functionName === 'requestPrice' && typeof preview.args?.[0] === 'bigint' ? preview.args[0] : undefined,
+		proposedRepPerCollateralPrice: preview.functionName === 'requestPrice' && typeof preview.args?.[0] === 'bigint' ? preview.args[0] : undefined,
 		optional: preview.optional ?? false,
 		oracleOutcome: preview.oracleOutcome,
 		tokenFunding: await Promise.all(
@@ -65,7 +65,7 @@ async function describeTransaction(client: WriteClient, preview: TransactionRequ
 		details.paidFrom = transactionCopy.walletRep
 	}
 	if (preview.functionName === 'settle') details.title = transactionCopy.settleReportNumber(String(preview.args?.[0] ?? ''))
-	if (preview.functionName === 'withdrawFromEscalationGame') details.title = preview.reviewTitle ?? transactionCopy.settleEscalationDeposits
+	if (preview.functionName === 'claimDeposits') details.title = preview.reviewTitle ?? transactionCopy.settleEscalationDeposits
 	if (preview.functionName !== 'approve' || preview.contractAddress === undefined) return details
 	const [spender, amount] = preview.args ?? []
 	if (typeof spender !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(spender) || typeof amount !== 'bigint') throw new Error(reviewErrors.tokenApproval)

@@ -4,20 +4,20 @@ import type { UniverseLineageStep } from '../lib/universeLineage.js'
 import type { WriteClient as ClientsWriteClient } from '../wallet/clients.js'
 export type { ReadClient, WriteClient } from '../wallet/clients.js'
 
-type ZoltarDeploymentStepId = 'proxyDeployer' | 'deploymentStatusOracle' | 'reputationToken' | 'multicall3' | 'openOracle' | 'zoltarQuestionData' | 'zoltar' | 'shareTokenFactory' | 'sharedPoolPriceFeedImplementation'
+type ZoltarDeploymentStepId = 'proxyDeployer' | 'deploymentStatusReader' | 'reputationToken' | 'multicall3' | 'openOracle' | 'zoltarQuestionData' | 'zoltar' | 'shareTokenFactory' | 'sharedPoolPriceFeedImplementation'
 
 export type DeploymentStepId =
 	| ZoltarDeploymentStepId
 	| 'questionForker'
 	| 'escalationGameFactory'
 	| 'securityPoolFactory'
-	| 'securityPoolCapitalLedgerImplementation'
-	| 'securityPoolCapitalLifecycleDelegate'
+	| 'securityPoolUnderwriterLedgerImplementation'
+	| 'securityPoolUnderwriterOperationsDelegate'
 	| 'securityPoolCapitalRepairAuctionDelegate'
 	| 'securityPoolCommitmentIndexImplementation'
 	| 'securityPoolCapitalFeeStreamsImplementation'
-	| 'securityPoolCollateralLedgerImplementation'
-	| 'securityPoolSettlementImplementation'
+	| 'securityPoolClaimLedgerImplementation'
+	| 'securityPoolCollateralCustodyImplementation'
 	| 'securityPoolReporterLedgerImplementation'
 	| 'securityPoolForkCoordinatorImplementation'
 	| 'securityPoolRepairAuctionImplementation'
@@ -123,6 +123,15 @@ export type MarketDetails = QuestionData & {
 	questionId: string
 }
 
+/** A registered question whose details the connected node could not return. */
+export type UnreadableQuestion = {
+	questionId: string
+	unreadable: true
+}
+
+/** One registry position: the question stored there, or only its ID when it could not be read. */
+export type RegistryQuestion = MarketDetails | UnreadableQuestion
+
 export type ForkQuestionDetails = Pick<MarketDetails, 'title' | 'description' | 'marketType'> & {
 	outcomeLabels: readonly string[]
 	outcomesComplete?: boolean | undefined
@@ -145,5 +154,5 @@ export type MarketDetailsPage = {
 	pageIndex: number
 	pageSize: number
 	questionCount: bigint
-	questions: MarketDetails[]
+	questions: RegistryQuestion[]
 }

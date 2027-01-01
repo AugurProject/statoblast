@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { simulateSettlement } from '../../protocol/settlementSimulation.js'
 import { describe, expect, test } from 'bun:test'
 import { createWalletClient, custom, decodeFunctionData, decodeFunctionResult, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
@@ -79,15 +80,15 @@ function activeFeeValuation(unit: bigint, rate = unit / 1000n) {
 	return {
 		timestamp: 1n,
 		feeEndTime: 2n ** 48n - 1n,
-		projectedCollateralAttoEth: unit,
+		projectedRawCollateral: unit,
 		feeAccounting: {
-			settlementCollateralAttoEth: unit,
-			totalUnderwritingLimitAttoEth: unit,
-			healthyUnderwritingLimitAttoEth: unit,
+			settlementRawCollateral: unit,
+			totalUnderwritingLimitRawCollateral: unit,
+			healthyUnderwritingLimitRawCollateral: unit,
 			lastFeeCheckpointNativeTime: 1n,
 			centralSettlement: true,
 			centralCheckpointTimestamp: 1n,
-			linearFee: { rateAttoEthPerSecond: rate, endTime: 2n ** 48n - 1n },
+			linearFee: { rateRawCollateralPerSecond: rate, endTime: 2n ** 48n - 1n },
 		},
 	}
 }
@@ -100,7 +101,7 @@ describe('live settlement contract encoding', () => {
 		test(`keeps ${side} directional exit encoding distinct from redemption`, () => {
 			const pair = `0x${'66'.repeat(20)}` as Address
 			const transfer = receiveBasedExitArguments({ ...market, pair }, side, 10n, 23n, 9n, account, 421n)
-			expect(transfer.ids).toEqual([1792n, 1792n | BigInt(outcome)])
+			expect(transfer.ids).toEqual([getShareId(7n, 0), getShareId(7n, outcome)])
 			expect(transfer.amounts).toEqual([10n, 23n])
 			const request = decodeReceiveRequest(transfer.data)
 			expect(request).toEqual([3n, 0n, pool, pair, BigInt(outcome), 10n, 23n, 9n, account, account, 421n])
@@ -124,7 +125,7 @@ describe('live settlement contract encoding', () => {
 		expect(counts.simulations).toBe(1)
 		expect(counts.sends).toBe(1)
 		for (const data of transactionData) {
-			expect(decodeFunctionData({ abi: shareTokenAbi, data })).toEqual({ functionName: 'migrate', args: [(7n << 8n) | 1n, [12n, 42n, 99n]] })
+			expect(decodeFunctionData({ abi: shareTokenAbi, data })).toEqual({ functionName: 'migrate', args: [7n, 1n, [12n, 42n, 99n]] })
 		}
 	})
 
@@ -139,18 +140,18 @@ describe('live settlement contract encoding', () => {
 		expect(await submitFreshSettlement(client, configuration, account, quote, async write => await write())).toBe(transactionHash)
 		expect(transactionData).toHaveLength(3)
 		for (const data of transactionData) {
-			expect(decodeFunctionData({ abi: shareTokenAbi, data })).toEqual({ functionName: 'migrate', args: [(7n << 8n) | 1n, normalizedScalarTargets] })
+			expect(decodeFunctionData({ abi: shareTokenAbi, data })).toEqual({ functionName: 'migrate', args: [7n, 1n, normalizedScalarTargets] })
 		}
 	})
 
 	test('simulates and submits the exact final receive-based redemption payload', async () => {
 		const pair = `0x${'66'.repeat(20)}` as Address
-		const canonicalMarket = { ...market, pair, shareTokenSupplyAttoShares: 100n, settlementCollateralAttoEth: 100n }
+		const canonicalMarket = { ...market, pair, shareTokenSupplyAttoShares: 100n, settlementRawCollateral: 100n }
 		const { client, transactionData } = recordingSettlementClient(canonicalMarket)
 		const quote = await simulateSettlement(client, configuration, canonicalMarket, account, 'redeem-complete-set', { amount: 10n, validityMinutes: 7n, slippageBps: 500n })
 		if (quote.operation !== 'redeem-complete-set') throw new Error('Expected complete-set quote')
-		expect(quote.expectedAttoEth).toBe(10n)
-		expect(quote.minimumAttoEth).toBe(9n)
+		expect(quote.expectedRawCollateral).toBe(10n)
+		expect(quote.minimumRawCollateral).toBe(9n)
 		expect(await submitFreshSettlement(client, configuration, account, quote, async write => await write())).toBe(transactionHash)
 		expect(transactionData).toHaveLength(3)
 		expect(transactionData[1]).toBe(transactionData[0])
@@ -160,18 +161,18 @@ describe('live settlement contract encoding', () => {
 		const decodedTransfer = decodeFunctionData({ abi: shareTokenAbi, data: firstTransfer })
 		if (decodedTransfer.args === undefined) throw new Error('Missing share transfer arguments')
 		expect(decodedTransfer.functionName).toBe('safeBatchTransferFrom')
-		expect(decodedTransfer.args.slice(0, 4)).toEqual([account, configuration.router, [1792n, 1793n, 1794n], [10n, 10n, 10n]])
+		expect(decodedTransfer.args.slice(0, 4)).toEqual([account, configuration.router, [getShareId(7n, 0), getShareId(7n, 1), getShareId(7n, 2)], [10n, 10n, 10n]])
 		// Decode independently from the production encoder and assert the router ABI contract.
 		const request = decodeReceiveRequest(decodedTransfer.args[4])
 		expect(request).toEqual([3n, 1n, pool, pair, 3n, 10n, 0n, 9n, account, account, 421n])
 	})
 
 	test('rejects complete-set submission when refreshed output falls below the approved minimum', async () => {
-		const canonicalMarket = { ...market, pair: `0x${'66'.repeat(20)}` as Address, shareTokenSupplyAttoShares: 100n, settlementCollateralAttoEth: 100n }
+		const canonicalMarket = { ...market, pair: `0x${'66'.repeat(20)}` as Address, shareTokenSupplyAttoShares: 100n, settlementRawCollateral: 100n }
 		const { client, counts } = recordingSettlementClient(canonicalMarket)
 		const quote = await simulateSettlement(client, configuration, canonicalMarket, account, 'redeem-complete-set', { amount: 10n ** 18n })
 		if (quote.operation !== 'redeem-complete-set') throw new Error('Expected complete-set quote')
-		await expect(submitFreshSettlement(client, configuration, account, { ...quote, minimumAttoEth: quote.expectedAttoEth + 1n }, async write => await write())).rejects.toThrow('approved minimum ETH output')
+		await expect(submitFreshSettlement(client, configuration, account, { ...quote, minimumRawCollateral: quote.expectedRawCollateral + 1n }, async write => await write())).rejects.toThrow('approved minimum collateral output')
 		expect(counts.sends).toBe(0)
 	})
 
@@ -183,9 +184,9 @@ describe('live settlement contract encoding', () => {
 			systemState: 0,
 			universeForkTime: 0n,
 			shareTokenSupplyAttoShares: unit,
-			settlementCollateralAttoEth: unit,
-			totalUnderwritingLimitAttoEth: unit,
-			healthyUnderwritingLimitAttoEth: unit,
+			settlementRawCollateral: unit,
+			totalUnderwritingLimitRawCollateral: unit,
+			healthyUnderwritingLimitRawCollateral: unit,
 			valuation: activeFeeValuation(unit),
 		}
 		const { client, counts } = recordingSettlementClient(child)
@@ -194,17 +195,17 @@ describe('live settlement contract encoding', () => {
 	})
 
 	test('prices redemption from pinned fresh collateral and supply after the user changes the pool', async () => {
-		const cached = { ...market, pair: account, shareTokenSupplyAttoShares: 100n, settlementCollateralAttoEth: 100n }
-		const fresh = { ...cached, shareTokenSupplyAttoShares: 200n, settlementCollateralAttoEth: 300n }
+		const cached = { ...market, pair: account, shareTokenSupplyAttoShares: 100n, settlementRawCollateral: 100n }
+		const fresh = { ...cached, shareTokenSupplyAttoShares: 200n, settlementRawCollateral: 300n }
 		const { client } = recordingSettlementClient(fresh)
 		const quote = await simulateSettlement(client, configuration, cached, account, 'redeem-complete-set', { amount: 10n, slippageBps: MINIMUM_SLIPPAGE_BPS })
 		if (quote.operation !== 'redeem-complete-set') throw new Error('Expected complete-set quote')
-		expect(quote.expectedAttoEth).toBe(15n)
+		expect(quote.expectedRawCollateral).toBe(15n)
 	})
 
 	test('allows the minimum slippage after fee end but blocks new accrual before submission', async () => {
 		const unit = 10n ** 18n
-		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementCollateralAttoEth: unit, totalUnderwritingLimitAttoEth: unit, healthyUnderwritingLimitAttoEth: unit }
+		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementRawCollateral: unit, totalUnderwritingLimitRawCollateral: unit, healthyUnderwritingLimitRawCollateral: unit }
 		const { client, chain, counts } = recordingSettlementClient(ended)
 		const quote = await simulateSettlement(client, configuration, ended, account, 'redeem-complete-set', { amount: unit, slippageBps: MINIMUM_SLIPPAGE_BPS })
 		expect(await submitFreshSettlement(client, configuration, account, quote, async write => await write())).toBe(transactionHash)
@@ -215,18 +216,18 @@ describe('live settlement contract encoding', () => {
 
 	test('checks the retained approved minimum through expiry even when the refreshed slippage minimum is safe', async () => {
 		const unit = 10n ** 18n
-		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementCollateralAttoEth: unit, totalUnderwritingLimitAttoEth: unit, healthyUnderwritingLimitAttoEth: unit }
+		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementRawCollateral: unit, totalUnderwritingLimitRawCollateral: unit, healthyUnderwritingLimitRawCollateral: unit }
 		const { client, chain, counts } = recordingSettlementClient(ended)
 		const quote = await simulateSettlement(client, configuration, ended, account, 'redeem-complete-set', { amount: unit, slippageBps: 500n })
 		if (quote.operation !== 'redeem-complete-set') throw new Error('Expected complete-set quote')
 		chain.market = { ...ended, valuation: activeFeeValuation(unit, unit / 100000n) }
-		await expect(submitFreshSettlement(client, configuration, account, { ...quote, minimumAttoEth: unit }, async write => await write())).rejects.toThrow(holdingFeesBoundsReason)
+		await expect(submitFreshSettlement(client, configuration, account, { ...quote, minimumRawCollateral: unit }, async write => await write())).rejects.toThrow(holdingFeesBoundsReason)
 		expect(counts.sends).toBe(0)
 	})
 
 	test('rechecks holding fees and expiry inside the final wallet guard without sending', async () => {
 		const unit = 10n ** 18n
-		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementCollateralAttoEth: unit, totalUnderwritingLimitAttoEth: unit, healthyUnderwritingLimitAttoEth: unit }
+		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementRawCollateral: unit, totalUnderwritingLimitRawCollateral: unit, healthyUnderwritingLimitRawCollateral: unit }
 		const { client, chain, counts } = recordingSettlementClient(ended)
 		const quote = await simulateSettlement(client, configuration, ended, account, 'redeem-complete-set', { amount: unit, slippageBps: MINIMUM_SLIPPAGE_BPS })
 		if (quote.operation !== 'redeem-complete-set') throw new Error('Expected complete-set quote')
@@ -264,7 +265,7 @@ describe('live settlement contract encoding', () => {
 
 test('complete-set redemption that pays no collateral is refused before signing', async () => {
 	const unit = 10n ** 18n
-	const unbacked = { ...market, shareTokenSupplyAttoShares: 10n * unit, settlementCollateralAttoEth: 0n, healthyUnderwritingLimitAttoEth: 0n }
+	const unbacked = { ...market, shareTokenSupplyAttoShares: 10n * unit, settlementRawCollateral: 0n, healthyUnderwritingLimitRawCollateral: 0n }
 	const fixture = recordingSettlementClient(unbacked)
 	await expect(simulateSettlement(fixture.client, configuration, unbacked, account, 'redeem-complete-set', { amount: 2n * unit })).rejects.toThrow('Holding fees exceed these limits before expiry.')
 	expect(fixture.counts.sends).toBe(0)

@@ -3,15 +3,15 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>Deployment status oracle · Augur documentation</title>
+		<title>Deployment status reader · Augur documentation</title>
 		<link rel="stylesheet" href="../assets/css/shared-docs.css" />
 		<link rel="stylesheet" href="../assets/css/docsShell.css" />
 	</head>
 	<body class="doc-openoracle">
 		<main>
 			<header>
-				<h1>Deployment status oracle</h1>
-				<p><code>DeploymentStatusOracle</code> is a deployment-progress helper. It does not measure protocol readiness or initialization success. It only reports which configured deployment-step addresses currently contain runtime bytecode.</p>
+				<h1>Deployment status reader</h1>
+				<p><code>DeploymentStatusReader</code> is a deployment-progress helper. It does not measure protocol readiness or initialization success. It only reports which configured deployment-step addresses currently contain runtime bytecode.</p>
 			</header>
 
 			<section id="mask">
@@ -19,16 +19,16 @@
 				<p><code>getDeploymentMask()</code> sets bit <code>i</code> in its <code>uint256</code> result when the constructor address at zero-based index <code>i</code> contains runtime bytecode.</p>
 				<figure class="diagram diagram-wide" id="fig-deployment-mask">
 					<div class="plot-chart" data-plot-chart="fig-deployment-mask" data-plot-width="920" data-plot-height="360" role="img" aria-label="Deployment mask maps ordered deployment steps to bits"><span class="plot-chart-fallback">A row of deployment steps maps by index into bit positions in a uint256 mask. Each step sets its bit only when code exists at that configured address.</span></div>
-					<p class="diagram-caption"><span class="figure-label">Deployment status mask.</span> Each oracle keeps the constructor’s order for its lifetime.</p>
+					<p class="diagram-caption"><span class="figure-label">Deployment status mask.</span> Each reader keeps the constructor’s order for its lifetime.</p>
 				</figure>
 			</section>
 
 			<section id="ordering">
 				<h2>How bits map to deployment steps</h2>
-				<p>The constructor emits <code>DeploymentAddressesSet(address[] deploymentAddresses)</code> with that exact ordered list. It is the on-chain source for recovering a particular oracle instance's bit mapping. The manifest below describes the current planned deployment and must match the constructor event for that instance.</p>
-				<p>The current user interface (UI) and deployment helpers derive the constructor list from <code>deploymentSteps</code> with one exception: the oracle does not include its own address in its constructor array. The manifest still lists <code>deploymentStatusOracle</code> as a deployment step, but the UI tracks that step out of band and starts consuming mask bits from the remaining addresses.</p>
-				<p>The tables below render the complete bit mappings directly from the canonical <a href="../mainnet-deployment-addresses.json">mainnet deployment manifest</a> and <a href="../sepolia-deployment-addresses.json">Sepolia deployment manifest</a>, excluding <code>deploymentStatusOracle</code>. These tables use the Yes manifests. The <a href="../mainnet-no-deployment-addresses.json">mainnet No manifest</a> and <a href="../sepolia-no-deployment-addresses.json">Sepolia No manifest</a> use the same bit order with their own deployment addresses. Each manifest's ordered <code>deploymentSteps</code> array is the canonical mapping for its network and genesis outcome. The orders differ: Sepolia inserts the genesis <a href="./glossary.html#rep">REP</a> token at bit <code>1</code>, so the same mask names different steps on each network. Select the network before decoding.</p>
-				<p>A second, Zoltar-only oracle is deployed by the Zoltar app's deployment flow and by the testnet deployer for each genesis outcome. The four manifests omit these oracles and the Trading factory and router. The testnet plan identifies the oracles as <code>yes:zoltarDeploymentStatusOracle</code> and <code>no:zoltarDeploymentStatusOracle</code>, and applies the same outcome prefixes to <code>tradingFactory</code> and <code>tradingRouter</code>. Each oracle's constructor list is a prefix of its manifest mapping: the proxy deployer, genesis REP on Sepolia, Multicall3, <code>ZoltarQuestionData</code>, and <code>Zoltar</code>. To decode its mask, select <strong>Zoltar-only oracle</strong>: only those leading bits exist, and the decoder marks the remaining rows as not tracked instead of missing.</p>
+				<p>The constructor emits <code>DeploymentAddressesSet(address[] deploymentAddresses)</code> with that exact ordered list. It is the on-chain source for recovering a particular reader instance's bit mapping. The manifest below describes the current planned deployment and must match the constructor event for that instance.</p>
+				<p>The current user interface (UI) and deployment helpers derive the constructor list from <code>deploymentSteps</code> with one exception: the reader does not include its own address in its constructor array. The manifest still lists <code>deploymentStatusReader</code> as a deployment step, but the UI tracks that step out of band and starts consuming mask bits from the remaining addresses.</p>
+				<p>The tables below render the complete bit mappings directly from the canonical <a href="../mainnet-deployment-addresses.json">mainnet deployment manifest</a> and <a href="../sepolia-deployment-addresses.json">Sepolia deployment manifest</a>, excluding <code>deploymentStatusReader</code>. These tables use the Yes manifests. The <a href="../mainnet-no-deployment-addresses.json">mainnet No manifest</a> and <a href="../sepolia-no-deployment-addresses.json">Sepolia No manifest</a> use the same bit order with their own deployment addresses. Each manifest's ordered <code>deploymentSteps</code> array is the canonical mapping for its network and genesis outcome. The orders differ: Sepolia inserts the genesis <a href="./glossary.html#rep">REP</a> token at bit <code>1</code>, so the same mask names different steps on each network. Select the network before decoding.</p>
+				<p>A second, Zoltar-only reader is deployed by the Zoltar app's deployment flow and by the testnet deployer for each genesis outcome. The four manifests omit these readers and the Trading factory and router. The testnet plan identifies the readers as <code>yes:zoltarDeploymentStatusReader</code> and <code>no:zoltarDeploymentStatusReader</code>, and applies the same outcome prefixes to <code>tradingFactory</code> and <code>tradingRouter</code>. Each reader's constructor list is a prefix of its manifest mapping: the proxy deployer, genesis REP on Sepolia, Multicall3, <code>ZoltarQuestionData</code>, and <code>Zoltar</code>. To decode its mask, select <strong>Zoltar-only reader</strong>: only those leading bits exist, and the decoder marks the remaining rows as not tracked instead of missing.</p>
 				<table aria-label="Current mainnet deployment-status bit mapping">
 					<thead>
 						<tr>
@@ -76,10 +76,10 @@
 							</select>
 						</div>
 						<div class="deployment-mask-field">
-							<label for="deployment-mask-oracle">Oracle</label>
-							<select id="deployment-mask-oracle" data-tool-input="deploymentOracle" data-deployment-mask-oracle aria-describedby="deployment-mask-guidance">
-								<option value="full" selected>Full deployment oracle</option>
-								<option value="zoltar">Zoltar-only oracle</option>
+							<label for="deployment-mask-reader">Reader</label>
+							<select id="deployment-mask-reader" data-tool-input="deploymentReader" data-deployment-mask-reader aria-describedby="deployment-mask-guidance">
+								<option value="full" selected>Full deployment reader</option>
+								<option value="zoltar">Zoltar-only reader</option>
 							</select>
 						</div>
 						<div class="deployment-mask-field">
@@ -160,7 +160,7 @@
 					</tbody>
 				</table>
 				<noscript
-					><p>The interactive tables require JavaScript. The ordered source lists are available in the <a href="../mainnet-deployment-addresses.json">mainnet deployment manifest</a> and <a href="../sepolia-deployment-addresses.json">Sepolia deployment manifest</a>; bit <code>i</code> always corresponds to the <code>i</code>th constructor address after excluding <code>deploymentStatusOracle</code>.</p></noscript
+					><p>The interactive tables require JavaScript. The ordered source lists are available in the <a href="../mainnet-deployment-addresses.json">mainnet deployment manifest</a> and <a href="../sepolia-deployment-addresses.json">Sepolia deployment manifest</a>; bit <code>i</code> always corresponds to the <code>i</code>th constructor address after excluding <code>deploymentStatusReader</code>.</p></noscript
 				>
 			</section>
 		</main>

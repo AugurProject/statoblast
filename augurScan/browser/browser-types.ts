@@ -10,13 +10,13 @@ export interface AmmPriceHistoryRecord {
 	no_reserve_atto_shares: string
 }
 
-export interface RepEthPriceHistoryRecord {
+export interface RepCollateralPriceHistoryRecord {
 	timestamp: string
 	settlement_timestamp: string
 	block_number: string
 	event_name: string
 	report_id: string
-	rep_per_eth_1e18: string
+	rep_per_collateral_scaled: string
 }
 
 import type { EntityHistoryCoverageValue, JsonRecord, JsonValue } from './api-validation.ts'
@@ -165,9 +165,9 @@ export interface RichListRecord {
 		universeId: string | null
 		readStatus: string
 		principalAttoRep: string | null
-		commitmentAttoEth: string | null
+		commitmentRawCollateral: string | null
 		healthFactorBps: string | null
-		unclaimedFeesAttoEth: string | null
+		unclaimedFeesRawCollateral: string | null
 		collateral: { address?: string; symbol: string; decimals: number } | null
 		blockNumber: string
 	}>
@@ -198,7 +198,7 @@ export type PoolRecord = {
 	share_token_address: string
 	security_multiplier_bps: string
 	initial_priority_fee_atto_eth_per_gas: string
-	settlement_collateral_atto_eth: string
+	settlement_raw_collateral: string
 	share_token_supply_atto_shares: string
 	child_count: string
 	snapshot_block: string
@@ -381,8 +381,8 @@ export interface EntityHistory {
 	snapshots: ChartRow[]
 	events: ChartRow[]
 	ammPrices: AmmPriceHistoryRecord[]
-	repEthPrices: RepEthPriceHistoryRecord[]
-	uniswapRepEthPrices: UniswapPriceObservation[]
+	repCollateralPrices: RepCollateralPriceHistoryRecord[]
+	uniswapRepPrices: UniswapPriceObservation[]
 	openOracleHistory: ChartRow[]
 	market?: { pair_address?: string | null; fee_bps?: string | number | null } | null
 	pools: JsonValue[]

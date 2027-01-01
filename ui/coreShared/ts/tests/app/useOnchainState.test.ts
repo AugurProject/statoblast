@@ -19,7 +19,7 @@ import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
 const fakeOnchainStateDependencies: UseOnchainStateDependencies = {
 	getDeploymentSteps: () => [],
 	getWethAddress: () => '0x0000000000000000000000000000000000000ee1' as const,
-	loadDeploymentStatusOracleSnapshot: async () => ({ applicationDeploymentComplete: false, deploymentStatuses: [] }),
+	loadDeploymentStatusReaderSnapshot: async () => ({ applicationDeploymentComplete: false, deploymentStatuses: [] }),
 	loadErc20Balance: async () => 0n,
 }
 
@@ -237,8 +237,6 @@ void describe('loadWalletState', () => {
 })
 
 void describe('useOnchainState', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
 	function OnchainStateHarness() {
 		const { connectWallet, errorMessage, walletActionMessage } = useOnchainState({}, fakeOnchainStateDependencies)
 
@@ -258,10 +256,8 @@ void describe('useOnchainState', () => {
 		])
 	}
 
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
+	const { trackRendered } = installDomTestLifecycle({
+		afterTest: () => {
 			resetActiveEnvironmentForTesting()
 		},
 	})
@@ -272,8 +268,7 @@ void describe('useOnchainState', () => {
 			isBootstrapped: false,
 		})
 
-		const renderedComponent = await renderIntoDocument(h(OnchainStateHarness, {}))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(h(OnchainStateHarness, {})))
 
 		const documentQueries = within(document.body)
 		const connectButton = documentQueries.getByRole('button', { name: 'Connect wallet' })
@@ -300,8 +295,7 @@ void describe('useOnchainState', () => {
 			useOnchainState({ enableChainClock: false }, dependencies)
 			return h('span', {}, revision)
 		}
-		const rendered = await renderIntoDocument(h(Probe, { revision: 0 }))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(Probe, { revision: 0 })))
 		await act(async () => {})
 		const readsAfterMount = catalogueReads
 		await act(() => render(h(Probe, { revision: 1 }), rendered.container))

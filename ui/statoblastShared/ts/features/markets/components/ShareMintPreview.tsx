@@ -78,6 +78,14 @@ export function ShareMintPreview({ funding, limits, balances, form, onChange }: 
 						<dt>{copy.youPay}</dt>
 						<dd>{currency(total, symbol)}</dd>
 					</div>
+					{quote.estimatedResolutionFee > 0n && total > 0n && (
+						<div>
+							<dt>{copy.estimatedResolutionFee}</dt>
+							<dd>
+								{currency(quote.estimatedResolutionFee, symbol)} ({copy.paymentPercent(quote.estimatedResolutionFee, total)})
+							</dd>
+						</div>
+					)}
 				</dl>
 				<dl className='statoblast-share-mint-rows'>
 					{shareRows.map(({ label, balance: sharesBefore }) => comparison(label, sharesBefore, sharesBefore === undefined ? undefined : sharesBefore + shares))}

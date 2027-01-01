@@ -1,12 +1,18 @@
 import type { Address } from '@zoltar/bot-shared/ethereum'
 import type { CanonicalUintString } from '../core/units.ts'
 
+export interface CollateralMetadata {
+	collateralToken: Address
+	collateralDecimals?: number
+	collateralSymbol?: string
+}
+
 /** One owner's capital in one security pool universe, shared by all its questions. */
-export interface SecurityPoolCapitalSnapshot {
+export interface SecurityPoolCapitalSnapshot extends Partial<CollateralMetadata> {
 	admissibleQuestionIds: string[]
 	securityPool: Address
 	universeId: CanonicalUintString
-	capitalLedger: Address
+	underwriterLedger: Address
 	commitmentIndex: Address
 	repToken: Address
 	priceFeed: Address
@@ -15,20 +21,20 @@ export interface SecurityPoolCapitalSnapshot {
 	positionId: CanonicalUintString
 	principalAttoRep: CanonicalUintString
 	pledgedAttoRep: CanonicalUintString
-	commitmentAttoEth: CanonicalUintString
+	commitmentRawCollateral: CanonicalUintString
 	withdrawableAttoRep: CanonicalUintString
-	feesAttoEth: CanonicalUintString
+	feesRawCollateral: CanonicalUintString
 	targetHealthFactorBps: CanonicalUintString
-	minimumCommitmentAttoEth: CanonicalUintString
+	minimumCommitmentRawCollateral: CanonicalUintString
 	securityMultiplierBps: CanonicalUintString
-	ownerConservativePrice: CanonicalUintString
+	conservativePrice: CanonicalUintString
 	ownerLiquidating: boolean
 	priceValid: boolean
 	priceValidUntil: CanonicalUintString
 	forkTime: CanonicalUintString
 	frozen: boolean
 	importing: boolean
-	exported: boolean
-	retirementPending: boolean
-	retirementReady: boolean
+	forkChoiceExported: boolean
+	reductionPending: boolean
+	reductionReady: boolean
 }

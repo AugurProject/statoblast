@@ -155,5 +155,5 @@ export const forkParticipationUniverse = (event: Readonly<Record<string, unknown
 /** Later claims do not reopen a concluded game; continuation creation alone does not conclude one. */
 export const isConcludedEscalation = (record: Readonly<Record<string, unknown>>): boolean => {
 	if (typeof record['concluded'] === 'boolean') return record['concluded']
-	return ['NonDecisionReached', 'InheritedThresholdTie', 'OrdinarySettlementInitialized'].includes(String(record['event_name'] ?? ''))
+	return ['NonDecisionReached', 'InheritedThresholdTie', 'GameSettlementInitialized'].includes(String(record['event_name'] ?? ''))
 }

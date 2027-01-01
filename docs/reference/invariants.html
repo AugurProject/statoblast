@@ -117,7 +117,7 @@
 					<li><strong>REP conservation.</strong> The child cap is fixed at admission. Balance conservation then determines unused mint capacity. <a href="#i-supply-snapshot">I-SUPPLY-SNAPSHOT</a> · <a href="#i-child-supply">I-CHILD-SUPPLY</a> · <a href="#i-mint-capacity">I-MINT-CAPACITY</a></li>
 					<li><strong>Fork accounting.</strong> The supply basis determines the admission cost and the smallest reduction that changes it. <a href="#i-genesis-supply">I-GENESIS-SUPPLY</a> · <a href="#i-fork-burn">I-FORK-BURN</a> · <a href="#i-threshold-steps">I-THRESHOLD-STEPS</a></li>
 					<li><strong>Bid accounting.</strong> The exclusion test determines when a full refund is safe before closing. <a href="#i-bid-refunds">I-BID-REFUNDS</a> · <a href="#i-early-refund">I-EARLY-REFUND</a></li>
-					<li><strong>Fork cash.</strong> Branch allocations bound rounding loss only when all commitment has been assigned. <a href="#i-branch-cash">I-BRANCH-CASH</a> · <a href="#i-branch-rounding">I-BRANCH-ROUNDING</a></li>
+					<li><strong>Fork cash.</strong> Branch allocations bound rounding loss only when all pledged REP has chosen. Other cash stays locked. <a href="#i-branch-cash">I-BRANCH-CASH</a> · <a href="#i-branch-rounding">I-BRANCH-ROUNDING</a> · <a href="#i-locked-fork-cash">I-LOCKED-FORK-CASH</a></li>
 					<li><strong>Auction fees.</strong> A fixed award gives the same payout in either claim order. <a href="#i-fees-per-lot">I-FEES-PER-LOT</a> · <a href="#i-claim-order">I-CLAIM-ORDER</a></li>
 					<li><strong>Protection from dilution.</strong> Compare the value of existing units and shares before and after each mint or redemption. <a href="#i-incumbent-value">I-INCUMBENT-VALUE</a> · <a href="#i-backing-floor">I-BACKING-FLOOR</a> · <a href="#i-share-rounding">I-SHARE-ROUNDING</a></li>
 				</ul>
@@ -338,6 +338,14 @@
 						</tr>
 						<tr>
 							<td>
+								<a href="#i-leftover-rep"><code>I-LEFTOVER-REP</code></a>
+							</td>
+							<td>Leftover REP shares</td>
+							<td>Transition</td>
+							<td>Tested property</td>
+						</tr>
+						<tr>
+							<td>
 								<a href="#i-bid-refunds"><code>I-BID-REFUNDS</code></a>
 							</td>
 							<td>Bid and refund ownership</td>
@@ -364,7 +372,7 @@
 							<td>
 								<a href="#i-module-authority"><code>I-MODULE-AUTHORITY</code></a>
 							</td>
-							<td>Authority over capital ledger updates</td>
+							<td>Authority over underwriter ledger updates</td>
 							<td>Transition</td>
 							<td>Contract guard</td>
 						</tr>
@@ -410,17 +418,17 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-retirement-merge"><code>I-RETIREMENT-MERGE</code></a>
+								<a href="#i-reduction-merge"><code>I-REDUCTION-MERGE</code></a>
 							</td>
-							<td>Retirement request across an auction merge</td>
+							<td>Reduction request across an auction merge</td>
 							<td>Transition</td>
 							<td>Tested property</td>
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-self-rescue"><code>I-SELF-RESCUE</code></a>
+								<a href="#i-liquidation-lock"><code>I-LIQUIDATION-LOCK</code></a>
 							</td>
-							<td>In-place liquidation rescue</td>
+							<td>Liquidation clock and deposits</td>
 							<td>Transition</td>
 							<td>Tested property</td>
 						</tr>
@@ -508,7 +516,7 @@
 							<td>
 								<a href="#i-deferred-fees"><code>I-DEFERRED-FEES</code></a>
 							</td>
-							<td>Collection of unpaid fees</td>
+							<td>Payment of unpaid fees</td>
 							<td>Transition</td>
 							<td>Tested property</td>
 						</tr>
@@ -524,7 +532,7 @@
 							<td>
 								<a href="#i-branch-cash"><code>I-BRANCH-CASH</code></a>
 							</td>
-							<td>Cash follows chosen commitment</td>
+							<td>Cash follows chosen REP</td>
 							<td>State</td>
 							<td>Tested property</td>
 						</tr>
@@ -538,18 +546,10 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-partial-recovery"><code>I-PARTIAL-RECOVERY</code></a>
+								<a href="#i-locked-fork-cash"><code>I-LOCKED-FORK-CASH</code></a>
 							</td>
-							<td>Partial recovery across questions</td>
-							<td>Derived</td>
-							<td>Tested property</td>
-						</tr>
-						<tr>
-							<td>
-								<a href="#i-recovery-rights"><code>I-RECOVERY-RIGHTS</code></a>
-							</td>
-							<td>Transferable recovery rights</td>
-							<td>Transition</td>
+							<td>Collateral no branch carries stays locked</td>
+							<td>State</td>
 							<td>Tested property</td>
 						</tr>
 						<tr>
@@ -594,9 +594,9 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-funded-prefix"><code>I-FUNDED-PREFIX</code></a>
+								<a href="#i-winning-lots"><code>I-WINNING-LOTS</code></a>
 							</td>
-							<td>Longest fundable prefix</td>
+							<td>Winning lots</td>
 							<td>State</td>
 							<td>Tested property</td>
 						</tr>
@@ -612,15 +612,15 @@
 							<td>
 								<a href="#i-auction-rounding"><code>I-AUCTION-ROUNDING</code></a>
 							</td>
-							<td>Opening lot size and rounding</td>
+							<td>Lot count and rounding</td>
 							<td>State</td>
 							<td>Tested property</td>
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-closing-quote"><code>I-CLOSING-QUOTE</code></a>
+								<a href="#i-auction-price-independence"><code>I-AUCTION-PRICE-INDEPENDENCE</code></a>
 							</td>
-							<td>Closing observation</td>
+							<td>Auction price independence</td>
 							<td>State</td>
 							<td>Tested property</td>
 						</tr>
@@ -644,7 +644,7 @@
 							<td>
 								<a href="#i-bid-tree"><code>I-BID-TREE</code></a>
 							</td>
-							<td>Auction tree height and claimed lots</td>
+							<td>Auction tree height and lot counts</td>
 							<td>Implementation</td>
 							<td>Tested property</td>
 						</tr>
@@ -666,9 +666,9 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-median-outcome"><code>I-MEDIAN-OUTCOME</code></a>
+								<a href="#i-binding-capital"><code>I-BINDING-CAPITAL</code></a>
 							</td>
-							<td>Median and provisional outcome</td>
+							<td>Binding capital and provisional outcome</td>
 							<td>Derived</td>
 							<td>Tested property</td>
 						</tr>
@@ -684,7 +684,7 @@
 							<td>
 								<a href="#i-payout-split"><code>I-PAYOUT-SPLIT</code></a>
 							</td>
-							<td>Partitioned ordinary payouts</td>
+							<td>Partitioned winning payouts</td>
 							<td>Derived</td>
 							<td>Tested property</td>
 						</tr>
@@ -710,14 +710,6 @@
 							</td>
 							<td>Deferred report recovery</td>
 							<td>Transition</td>
-							<td>Tested property</td>
-						</tr>
-						<tr>
-							<td>
-								<a href="#i-growth-floor"><code>I-GROWTH-FLOOR</code></a>
-							</td>
-							<td>Growth-proof withdrawal floor</td>
-							<td>State</td>
 							<td>Tested property</td>
 						</tr>
 						<tr>
@@ -808,22 +800,6 @@
 							<td>Implementation</td>
 							<td>Reviewed preservation</td>
 						</tr>
-						<tr>
-							<td>
-								<a href="#i-nonce-scope"><code>I-NONCE-SCOPE</code></a>
-							</td>
-							<td>Single-use authorizations</td>
-							<td>Transition</td>
-							<td>Tested property</td>
-						</tr>
-						<tr>
-							<td>
-								<a href="#i-auth-window"><code>I-AUTH-WINDOW</code></a>
-							</td>
-							<td>Permit and transfer deadlines</td>
-							<td>Transition</td>
-							<td>Tested property</td>
-						</tr>
 					</tbody>
 				</table>
 			</section>
@@ -862,7 +838,7 @@
 						<summary><code>I-FORK-QUESTION</code><span class="invariant-title">Valid fork questions</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The eligibility check passes exactly when the universe has a REP token, has never forked, and the question exists and has reached its end time. The question need not belong to a pool or that universe.</div>
-							<p><strong>Scope</strong> — Zoltar._requireForkable, before checking the threshold, spending limit and REP transfer.</p>
+							<p><strong>Scope</strong> — Zoltar.forkUniverse, before checking the threshold, spending limit and REP transfer.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A question ending at second 100 can trigger a fork at second 99.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -875,7 +851,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L13">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L14">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -897,7 +873,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L25">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L33">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L26">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L34">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -919,7 +895,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L49">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L52">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L50">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L53">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -927,8 +903,8 @@
 					<details class="invariant-entry" id="i-child-id">
 						<summary><code>I-CHILD-ID</code><span class="invariant-title">Deterministic child universe IDs</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The child ID is the low 248 bits of Keccak-256 of the ABI encoding of the parent ID and outcome. Repeating those inputs gives the same ID. Distinct relevant inputs require <a href="./security-model.html#a-names">A-NAMES</a> to avoid collisions.</div>
-							<p><strong>Scope</strong> — UniverseIds.child, for a uint248 parent ID and uint256 outcome.</p>
+							<div class="invariant-property">The child ID is the full Keccak-256 hash of the ABI encoding of the parent ID and outcome. Repeating those inputs gives the same ID. Distinct relevant inputs require <a href="./security-model.html#a-names">A-NAMES</a> to avoid collisions.</div>
+							<p><strong>Scope</strong> — UniverseIds.child, for a uint256 parent ID and uint256 outcome.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Two calculations for the same parent and outcome disagree because one uses packed encoding.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -941,7 +917,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L65">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L68">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L66">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L69">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -951,7 +927,7 @@
 						<div class="invariant-details">
 							<div class="invariant-property">A child receiving REP or being created belongs to a forked parent and has a well-formed answer to that parent’s recorded question. Invalid is an allowed answer. Malformed is excluded.</div>
 							<p><strong>Scope</strong> — Zoltar.ensureChild and splitMigrationRep, including reuse of a deployed child under <a href="./security-model.html#a-names">A-NAMES</a>.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — A categorical question with two labels admits outcome 3.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — A question with two labels and one tick admits outcome 3.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -963,7 +939,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L72">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L73">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -985,7 +961,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L77">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L80">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L78">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L81">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1007,7 +983,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L91">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L92">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1029,7 +1005,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L94">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L99">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L95">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L100">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1051,7 +1027,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L30">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L41">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L31">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L42">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1073,7 +1049,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L118">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L144">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L119">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L145">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1087,8 +1063,8 @@
 					<details class="invariant-entry" id="i-question-registry">
 						<summary><code>I-QUESTION-REGISTRY</code><span class="invariant-title">Question identity and answer labels</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A creation appends one fresh ID, the Keccak-256 hash of the ABI-encoded question data and labels. Earlier records stay unchanged. For every registered question, the classifier flags an answer exactly when its public name is Malformed.</div>
-							<p><strong>Scope</strong> — ZoltarQuestionData.createQuestion at a positive timestamp, with <a href="./security-model.html#a-names">A-NAMES</a> for question IDs.</p>
+							<div class="invariant-property">A creation appends one fresh ID, the Keccak-256 hash of the ABI-encoded question data and labels. Earlier records stay unchanged. For every registered question, an answer is malformed exactly when it exceeds the number of ways to split the question’s ticks among its labels. Answer zero is Invalid.</div>
+							<p><strong>Scope</strong> — ZoltarQuestionData.createQuestion and isMalformedAnswerOption, with <a href="./security-model.html#a-names">A-NAMES</a> for question IDs.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A later registration overwrites a label used to settle an earlier question.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1101,7 +1077,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L8">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/questionData.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L10">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/questionData.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1130,7 +1106,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L108">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditSecurityPoolAuthenticity.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L109">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/securityPoolAuthenticity.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1138,8 +1114,8 @@
 					<details class="invariant-entry" id="i-pool-custody">
 						<summary><code>I-POOL-CUSTODY</code><span class="invariant-title">Destinations of deposits and purchase funds</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A reporting deposit credits its REP to reporter escrow. A complete-set purchase sends its principal to settlement and its separate purchase fee to capital. Neither action alone grants the payer provider REP or a new commitment.</div>
-							<p><strong>Scope</strong> — SecurityPoolReporterLedger deposits and SecurityPoolSettlement purchases. Count only the new funding and use <a href="./security-model.html#a-delta">A-DELTA</a> or <a href="./security-model.html#a-receipts">A-RECEIPTS</a> as applicable.</p>
+							<div class="invariant-property">A reporting deposit credits its REP to reporter escrow. A complete-set purchase sends its principal and its separate fee to collateral custody, which owes the fee to the underwriter ledger. Neither action alone grants the payer provider REP or a new commitment.</div>
+							<p><strong>Scope</strong> — SecurityPoolReporterLedger deposits and SecurityPoolCollateralCustody purchases. Count only the new funding and use <a href="./security-model.html#a-delta">A-DELTA</a> or <a href="./security-model.html#a-receipts">A-RECEIPTS</a> as applicable.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Depositing 10 REP for a report also creates a 10 REP underwriting position.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1152,7 +1128,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L120">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlement.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L122">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralCustody.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1160,8 +1136,8 @@
 					<details class="invariant-entry" id="i-solvency">
 						<summary><code>I-SOLVENCY</code><span class="invariant-title">Settlement assets and liabilities</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Settlement’s actual token balance covers active cash plus frozen cash, escrowed fees, unpaid capital fees and unassigned fork cash across all universes. Count each frozen reserve once. A sealed parent contributes its unassigned balance only. Donations may leave a surplus.</div>
-							<p><strong>Scope</strong> — SecurityPoolSettlement at rest after each transaction, per settlement clone and collateral token. <a href="./security-model.html#a-delta">A-DELTA</a>, <a href="./security-model.html#a-receipts">A-RECEIPTS</a> where unchecked and <a href="./security-model.html#a-buffer">A-BUFFER</a> cover external balance behavior.</p>
+							<div class="invariant-property">Collateral custody’s actual token balance covers active cash plus frozen cash, escrowed fees, unpaid capital fees and unassigned fork cash across all universes. Count each frozen reserve once. A sealed parent contributes its unassigned balance only, including cash that no branch carried. Donations may leave a surplus.</div>
+							<p><strong>Scope</strong> — SecurityPoolCollateralCustody at rest after each transaction, per custody contract and collateral token. <a href="./security-model.html#a-delta">A-DELTA</a>, <a href="./security-model.html#a-receipts">A-RECEIPTS</a> where unchecked and <a href="./security-model.html#a-buffer">A-BUFFER</a> cover external balance behavior.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A parent still reports 10 unassigned after 7 of those same units fund a child, leaving 17 in claims against 10 in custody.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1174,7 +1150,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L27">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Accounting.lean#L46">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlement.test.ts">Test suite</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts">Settlement snapshots</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L28">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Accounting.lean#L42">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralCustody.test.ts">Test suite</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts">Settlement snapshots</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1182,8 +1158,8 @@
 					<details class="invariant-entry" id="i-capacity">
 						<summary><code>I-CAPACITY</code><span class="invariant-title">Shared purchase capacity</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Before each successful mint, reserved demand equals the latest aggregate demand plus the full cash deposit and cannot exceed healthy active commitment. All questions in that universe draw from the same remaining capacity.</div>
-							<p><strong>Scope</strong> — SecurityPoolSettlement._reserveCapacity and SecurityPoolCapitalLedger.setDemand after checkpointing, before mint reconciliation. Later price changes can reduce capacity.</p>
+							<div class="invariant-property">Before each successful mint, reserved demand equals the latest aggregate demand plus the full cash deposit. It cannot exceed the commitment that stays fully backed if REP loses 20% of its value, less all queued reductions. All questions in that universe draw from the same remaining capacity.</div>
+							<p><strong>Scope</strong> — SecurityPoolCollateralCustody purchases and SecurityPoolUnderwriterLedger.setDemandForPurchase after checkpointing, before mint reconciliation. The last accepted conservative price applies even after it expires. Later price changes can reduce capacity.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Two questions each spend the same final unit of capacity because the second uses stale demand.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1196,7 +1172,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L48">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Accounting.lean#L63">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblastInvariant.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L49">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Accounting.lean#L59">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblastInvariant.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1205,7 +1181,7 @@
 						<summary><code>I-DEMAND-SYNC</code><span class="invariant-title">Demand after synchronization</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">After synchronization, underwriting demand equals active cash for that universe. Frozen claims, escrowed fees and unpaid capital fees do not count as active demand.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalLedger._applySettlement for an active collateral state. Exclude temporary purchase reservations, sealed parents and unfinished imports.</p>
+							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger._applySettlement for an active collateral state. Exclude temporary purchase reservations, sealed parents and unfinished imports.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — After 3 units move from a basket of 10 into a frozen reserve, demand still reads 10 instead of 7.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1218,7 +1194,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L59">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L61">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L60">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L62">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1227,7 +1203,7 @@
 						<summary><code>I-CLAIM-UNIQUENESS</code><span class="invariant-title">Single use of each entitlement</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Each entitlement or separately redeemable slice can be consumed at most once in a settlement domain. Identity includes the pool, universe, kind of right, origin and unique claim or slice ID. Distinct sibling entitlements are independent.</div>
-							<p><strong>Scope</strong> — Successful consumption records for redemptions, reporter deposits, refunds, winning positions, retirements, recovery and fees. <a href="./security-model.html#a-names">A-NAMES</a> distinguishes the keys. Count only newly consumed rights, including partial amounts. Partial claims identify the original units they consume, so overlapping slices share keys.</p>
+							<p><strong>Scope</strong> — Successful consumption records for redemptions, reporter deposits, refunds, winning positions, commitment reductions and fees. <a href="./security-model.html#a-names">A-NAMES</a> distinguishes the keys. Count only newly consumed rights, including partial amounts. Partial claims identify the original units they consume, so overlapping slices share keys.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — The same carried deposit pays twice in one continuation because the first payment failed to mark it spent.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1240,7 +1216,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L77">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L79">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/forkMigrationClaims.test.ts">Test suite</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralRepairAuction.test.ts">Auction claims</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L78">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L80">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/forkMigrationClaims.test.ts">Test suite</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralRepairAuction.test.ts">Auction claims</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1248,8 +1224,8 @@
 					<details class="invariant-entry" id="i-capital-health">
 						<summary><code>I-CAPITAL-HEALTH</code><span class="invariant-title">Free REP after a winning claim</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Before a fork, claiming winning lots adds all the owner’s free REP to the combined position unless the position is distressed and that addition falls short of a full repair. In that case, or after the fork, all free REP stays free. Collateral fees never count as REP.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalLedger winning claim after merging lots. Evaluate distress at the liquidation price and repair at the conservative price.</p>
+							<div class="invariant-property">Before a fork, a claim whose lots join the owner’s position adds all the owner’s free REP to it, unless the combined position is not fully backed. Lots kept in a separate bid position leave free REP alone. So does any claim after the fork. Only the bidder can claim fully backed lots, so nobody else can pledge its free REP. Collateral fees never count as REP.</div>
+							<p><strong>Scope</strong> — SecurityPoolUnderwriterOperationsDelegate.claimBid after joining lots. Evaluate backing at the latest conservative price.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A claim after the fork exports free REP that the source owner should still be able to withdraw.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1262,7 +1238,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L129">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L132">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1270,8 +1246,8 @@
 					<details class="invariant-entry" id="i-capital-exit">
 						<summary><code>I-CAPITAL-EXIT</code><span class="invariant-title">Principal withdrawal limits</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A principal withdrawal uses free REP first. Any withdrawal from a pledge requires an open universe, a fresh price and enough eligible commitment for demand. The remaining pledge must cover the full live commitment at the owner’s health target.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalLifecycleDelegate.withdrawPrincipal after settling the owner. Use the owner’s applicable conservative price and the pool multiplier.</p>
+							<div class="invariant-property">A principal withdrawal uses free REP first. Any withdrawal from a pledge requires an open universe, a fresh price and enough healthy commitment for demand. The remaining pledge must meet the owner’s health target. It must also still back the full live commitment if REP loses 20% of its value.</div>
+							<p><strong>Scope</strong> — SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal after settling the owner. Use the accepted conservative price and the pool multiplier.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — With 3 free REP and exactly enough pledged REP to meet the target, an owner withdraws 4.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1284,7 +1260,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L137">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLedger.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L145">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedger.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1293,7 +1269,7 @@
 						<summary><code>I-SHARE-BACKING</code><span class="invariant-title">Question shares and backing floor</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">An existing question can mint only when its pre-mint value per share meets the configured minimum. First round the question’s value down in billionths of a raw collateral unit. Multiply by 10⁹, divide by the outstanding attoshares and round down again to compare with the 10¹⁸-scaled minimum.</div>
-							<p><strong>Scope</strong> — SecurityPoolCollateralLedger._quoteMint on a funded, open question with positive supply. First issuance has a separate rule.</p>
+							<p><strong>Scope</strong> — SecurityPoolClaimLedger._quoteMint on a funded, open question with positive supply. First issuance has a separate rule.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A question priced below its minimum admits new buyers because the quote rounds up.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1306,7 +1282,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L145">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L154">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1314,8 +1290,8 @@
 					<details class="invariant-entry" id="i-reporter-claims">
 						<summary><code>I-REPORTER-CLAIMS</code><span class="invariant-title">Reporter liabilities and carried claims</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A continuation uses the original depositor, principal and reward interval from a game on its source chain. The origin game, outcome and deposit index identify the claim within that continuation. A consumed deposit cannot pay again. Ordinary payouts and burns cannot exceed their respective fixed totals.</div>
-							<p><strong>Scope</strong> — EscalationGame carried claims and ordinary settlement. <a href="./security-model.html#a-names">A-NAMES</a> distinguishes deposit keys. Sibling continuations have separate consumption records.</p>
+							<div class="invariant-property">A continuation uses the original depositor, principal and reward interval from a game on its source chain. The origin game, outcome and deposit index identify the claim within that continuation. A consumed deposit cannot pay again. Settlement fixes the total payouts and burns. Claims cannot exceed either total.</div>
+							<p><strong>Scope</strong> — EscalationGame claims and settlement, in ordinary games and continuations. <a href="./security-model.html#a-names">A-NAMES</a> distinguishes deposit keys. Sibling continuations have separate consumption records.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A later continuation accepts a deposit from an unrelated game with the same index.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1328,7 +1304,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L158">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/forkMigrationClaims.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L167">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/forkMigrationClaims.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1350,7 +1326,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L164">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L173">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1359,7 +1335,7 @@
 						<summary><code>I-BRANCH-ISOLATION</code><span class="invariant-title">Independent sibling balances</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">An operation local to one child leaves every sibling’s allocated cash, claim liabilities, REP backing and commitments unchanged.</div>
-							<p><strong>Scope</strong> — SecurityPoolSettlement and SecurityPoolForkCoordinator after allocation. Compare branch-specific balances, excluding shared clocks, inherited snapshots and unassigned parent funds.</p>
+							<p><strong>Scope</strong> — SecurityPoolCollateralCustody and SecurityPoolForkCoordinator after allocation. Compare branch-specific balances, excluding shared clocks, inherited snapshots and unassigned parent funds.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Redeeming 3 in one child debits another child’s allocated cash.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1372,7 +1348,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L94">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L102">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts">Test suite</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolBasketRecovery.test.ts">Branch recovery</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L95">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L103">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts">Test suite</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolBasketRecovery.test.ts">Branch recovery</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1380,8 +1356,8 @@
 					<details class="invariant-entry" id="i-branch-auction">
 						<summary><code>I-BRANCH-AUCTION</code><span class="invariant-title">Allocation of auction inventory</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Unchosen provider REP supplies the inventory. Reporter escrow is excluded. Sold REP plus burned REP equals inventory. Each filled lot receives the same grid-aligned REP amount at least equal to its closing backing requirement. Capital records the sold principal and filled commitments before individual claims.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator branch settlement and SecurityPoolCapitalLedger cohort installation. <a href="./security-model.html#a-delivery">A-DELIVERY</a> applies to required transfers.</p>
+							<div class="invariant-property">Only pledged REP of owners who did not choose the branch can be sold. Reporter escrow is excluded. Sold plus leftover REP equals the unchosen REP, with or without an auction. Leftover REP goes to the owners who chose the branch and is burned only if nobody did. Each filled lot receives the same grid-aligned REP amount. Capital records the sold principal and filled commitments before individual claims.</div>
+							<p><strong>Scope</strong> — SecurityPoolForkCoordinator branch settlement and installation of the unclaimed auction position in SecurityPoolUnderwriterLedger. <a href="./security-model.html#a-delivery">A-DELIVERY</a> applies to required transfers.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A sale fills three lots but capital reserves principal for only the two winners who have claimed.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1394,7 +1370,29 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L169">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L180">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts">Test suite</a></dd>
+								</div>
+							</dl>
+						</div>
+					</details>
+					<details class="invariant-entry" id="i-leftover-rep">
+						<summary><code>I-LEFTOVER-REP</code><span class="invariant-title">Leftover REP shares</span></summary>
+						<div class="invariant-details">
+							<div class="invariant-property">A branch with chosen commitment K &gt; 0 shares G × ⌊L / G⌋ of its leftover L, where G is one step of the REP grid. Each position receives a whole number of steps. A position with commitment k gets less than one step per commitment tree level more or less than L × k / K. The rest, less than one step, stays in the ledger and backs nobody. Winning lots, later deposits and owners who did not choose the branch receive none.</div>
+							<p><strong>Scope</strong> — SecurityPoolCommitmentIndex.shareLeftoverRep at activation, before winning lots join the ledger. L is the unchosen attoREP that no auction sold.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — Winning lots join before the leftover is shared and take part of it.</p>
+							<dl class="invariant-metadata">
+								<div>
+									<dt>Type</dt>
+									<dd>Transition</dd>
+								</div>
+								<div>
+									<dt>Enforcement status</dt>
+									<dd>Tested property</dd>
+								</div>
+								<div>
+									<dt>Primary evidence</dt>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L86">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L93">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/forkLeftoverRep.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1416,7 +1414,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L175">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralRepairAuction.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L187">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralRepairAuction.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1424,8 +1422,8 @@
 					<details class="invariant-entry" id="i-price-acceptance">
 						<summary><code>I-PRICE-ACCEPTANCE</code><span class="invariant-title">Shared price acceptance and exposure</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">An accepted candidate requires open reporting, a fresh observation no older than the canonical one, funded coverage and a positive liquidation price. Advancing the price checkpoints operating capital at the previous price. Equal-time, pending or rejected candidates leave canonical expiry unchanged.</div>
-							<p><strong>Scope</strong> — SharedPoolPriceFeed._recordReport and SecurityPoolCapitalLedger.acceptPrice. Check the price update separately from any sponsor operations.</p>
+							<div class="invariant-property">A feed has at most one pending report. Accepting or rejecting it lets the next one open. An accepted report requires open reporting, a fresh observation, funded coverage and a positive liquidation price. Accepting it checkpoints operating capital at the previous price. Pending and rejected reports leave the accepted price’s expiry unchanged.</div>
+							<p><strong>Scope</strong> — SharedPoolPriceFeed report requests and completion, and SecurityPoolUnderwriterLedger.acceptPrice. Check the price update separately from any sponsor operations.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A rejected report extends the life of an expired price.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1438,7 +1436,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L181">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L194">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts">Test suite</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSinglePendingReport.test.ts">Single pending report</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1460,16 +1458,16 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L189">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLedgerGas.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L202">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedgerGas.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-module-authority">
-						<summary><code>I-MODULE-AUTHORITY</code><span class="invariant-title">Authority over capital ledger updates</span></summary>
+						<summary><code>I-MODULE-AUTHORITY</code><span class="invariant-title">Authority over underwriter ledger updates</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Only the canonical feed can update capital prices, and the ledger delegates that update to its bound lifecycle implementation in ledger storage. Only settlement can set purchase demand. Only the pool or its fork controller can export a choice.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalLedger.acceptPrice, setDemand and exportChoice for an initialized ledger. <a href="./security-model.html#a-bindings">A-BINDINGS</a> fixes the module addresses.</p>
+							<div class="invariant-property">Only the canonical feed can update capital prices, and the ledger delegates that update to its bound operations implementation in ledger storage. Only collateral custody can set purchase demand. Only the pool or its fork controller can export a choice.</div>
+							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger.acceptPrice, setDemandForPurchase and exportChoice for an initialized ledger. <a href="./security-model.html#a-bindings">A-BINDINGS</a> fixes the module addresses.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A feed bound to a different universe changes this ledger’s price.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1482,7 +1480,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L194">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLifecycle.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L207">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLifecycle.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1504,15 +1502,15 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L96">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolTransactionRollback.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L84">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolTransactionRollback.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
 					</details>
 				</div>
 			</section>
-			<section id="capital-health-and-retirement">
-				<h2>Capital health and retirement</h2>
+			<section id="capital-health-and-reduction">
+				<h2>Capital health and commitment reduction</h2>
 				<div class="invariant-list">
 					<details class="invariant-entry" id="i-healthy-price">
 						<summary><code>I-HEALTHY-PRICE</code><span class="invariant-title">Healthy price boundary</span></summary>
@@ -1531,7 +1529,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L204">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L343">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L217">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L367">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1553,7 +1551,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L209">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L353">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L222">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L377">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1561,9 +1559,9 @@
 					<details class="invariant-entry" id="i-kept-commitment">
 						<summary><code>I-KEPT-COMMITMENT</code><span class="invariant-title">Retained commitment</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A pending partial retirement excludes only the requested reduction from new purchases. The position contributes its retained commitment if healthy and zero if unhealthy.</div>
-							<p><strong>Scope</strong> — SecurityPoolCommitmentIndex.eligibleActiveCommitment at the same conservative price, before service or another mutation.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — A healthy owner reducing 100 to 70 contributes either 100 or zero instead of 70.</p>
+							<div class="invariant-property">A purchase can use only the healthy commitment that remains after subtracting every queued reduction, measured at the price after REP loses 20% of its value. A completed reduction cannot take backing that demand needs at that price.</div>
+							<p><strong>Scope</strong> — SecurityPoolCommitmentIndex.healthyCommitmentForNewDemand and previewReduction. Count queued reductions in full, even for positions that are not healthy.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — With 100 healthy commitment, 30 queued for reduction and 60 in demand, a purchase of 20 succeeds.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1575,7 +1573,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L213">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L228">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L231">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts">Test suite</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSafetyBuffer.test.ts">Safety buffer</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1583,9 +1581,9 @@
 					<details class="invariant-entry" id="i-distress-age">
 						<summary><code>I-DISTRESS-AGE</code><span class="invariant-title">Distress age after a bid claim</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A new position split from winning lots inherits the cohort’s adverse observation. A merge into an existing distressed position preserves its own clock and paid penalty while it stays distressed. A healthy receiver made distressed starts at the merge with no prior penalty. A fresh, healthy merge clears the clock.</div>
-							<p><strong>Scope</strong> — SecurityPoolCommitmentIndex.moveRepairAuctionShare and SecurityPoolCapitalLedger._moveWinningLots, before any subsequent free REP pledge.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — A newly distressed receiver inherits an hour of elapsed liquidation time from the cohort.</p>
+							<div class="invariant-property">A new position split from winning lots that are not fully backed keeps the lots’ open liquidation. Merging lots into an existing position ends any liquidation of that position at the latest report. A later one can start only from a newer report.</div>
+							<p><strong>Scope</strong> — SecurityPoolCommitmentIndex.moveRepairAuctionShare. Before a fork, lots that are not fully backed join an existing position only when the bidder’s combined position meets its health target at a fresh price.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — Splitting lots whose liquidation has run for an hour gives the new position a fresh clock.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1597,16 +1595,16 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L222">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAuctionPositionSplit.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L238">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAuctionPositionSplit.test.ts">Test suite</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="i-retirement-merge">
-						<summary><code>I-RETIREMENT-MERGE</code><span class="invariant-title">Retirement request across an auction merge</span></summary>
+					<details class="invariant-entry" id="i-reduction-merge">
+						<summary><code>I-REDUCTION-MERGE</code><span class="invariant-title">Reduction request across an auction merge</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A queued position receiving winning lots adds their full commitment to both its current commitment and its retained target. Their difference, the requested reduction, stays fixed.</div>
-							<p><strong>Scope</strong> — SecurityPoolCommitmentIndex._mergeAuctionShare for a live receiver with a pending retirement.</p>
+							<p><strong>Scope</strong> — SecurityPoolCommitmentIndex._mergeAuctionShare for a live receiver with a pending reduction request.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A request to reduce 100 to 70 turns into a request to reduce 120 to 70 after receiving 20.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1619,17 +1617,17 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L230">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L233">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L241">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L244">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="i-self-rescue">
-						<summary><code>I-SELF-RESCUE</code><span class="invariant-title">In-place liquidation rescue</span></summary>
+					<details class="invariant-entry" id="i-liquidation-lock">
+						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Liquidation clock and deposits</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A positive deposit into a liquidating position must restore full backing at the last accepted conservative price, even after expiry. A sufficient deposit increases that owner’s principal and clears the clock. An insufficient one reverts without changing either.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalLedger._deposit in an open universe with the owner settled, other guards met and <a href="./security-model.html#a-delivery">A-DELIVERY</a> for the REP transfer.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — An owner can reset a liquidation clock with a deposit one unit short of repair.</p>
+							<div class="invariant-property">An open liquidation counts time from the later of the position’s first breach and the start of the pool’s shortage. A report that deepens the shortage can move the shortage start later but keeps past payouts. Every deposit counts as pledged REP. If it fully backs the position at the last accepted conservative price, the liquidation ends, even after that price expires. A smaller deposit changes neither the clock nor past payouts.</div>
+							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger._deposit and SecurityPoolCommitmentIndex in an open universe, with the owner settled and <a href="./security-model.html#a-delivery">A-DELIVERY</a> for the REP transfer. A new pool shortage restarts the clock and the payout total. Only the last 32 reports are kept, so an older start can move later or lapse.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — An owner resets the liquidation clock with a deposit one unit short of full backing.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1641,7 +1639,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L238">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLedger.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L256">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L261">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolPartialRepair.test.ts">Test suite</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolShortageClock.test.ts">Shortage clock</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts">Fuzz suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1668,7 +1666,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L244">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L268">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1677,7 +1675,7 @@
 						<summary><code>I-MIN-CASH</code><span class="invariant-title">Minimum required cash</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The minimum raw cash c satisfies c × 10⁹ × d ≥ u × n + r × d. One less fails when c is positive. Here u is claim weight, n/d is the scaled target and r is the fee remainder.</div>
-							<p><strong>Scope</strong> — SecurityPoolSettlementMath.requiredCash with d positive and ⌈u × n / d⌉ + r fitting uint256.</p>
+							<p><strong>Scope</strong> — SecurityPoolSettlementMath.requiredCollateral with d positive and ⌈u × n / d⌉ + r fitting uint256.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Ignoring the carried fee remainder admits one raw unit too little.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1690,7 +1688,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L250">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L362">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L274">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L386">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1712,7 +1710,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L255">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L260">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L279">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L284">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1734,7 +1732,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L266">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L290">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1756,7 +1754,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L269">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L293">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1765,7 +1763,7 @@
 						<summary><code>I-SHARE-ROUNDING</code><span class="invariant-title">Question attoshare value on issuance and redemption</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">With Q claim units and T outstanding attoshares, minting s shares credits ⌈s × Q / T⌉ units, at most the purchased amount. Redeeming s removes ⌊s × Q / T⌋ units. For either partial conversion, remaining units per share rise by less than one unit divided by the new supply. First issuance credits all purchased units.</div>
-							<p><strong>Scope</strong> — SecurityPoolCollateralLedger._quoteMint and SecurityPoolSettlementMath.unitsForRedeemedShares. Any uncredited purchase value goes to fee carry.</p>
+							<p><strong>Scope</strong> — SecurityPoolClaimLedger._quoteMint and SecurityPoolSettlementMath.unitsForRedeemedShares. Any uncredited purchase value goes to fee carry.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Rounding a partial burn up transfers extra claim units away from continuing holders.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1778,7 +1776,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L277">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditQuestionShareInflation.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L301">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/questionShareInflation.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1800,7 +1798,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L287">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCompleteSetRoundTrip.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L311">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/completeSetRoundTrip.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1822,7 +1820,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L290">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalFeeStreams.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L314">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalFeeStreams.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1830,9 +1828,9 @@
 					<details class="invariant-entry" id="i-runoff-target">
 						<summary><code>I-RUNOFF-TARGET</code><span class="invariant-title">Funding target through runoff</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">An underfunded parent with live units passes its target ratio to the child unchanged. Mature claims move out of demand into a shared repairable reserve at the current rate. The repair deficit adds the positive shortfalls of the active basket and that reserve separately. A surplus in one cannot mask a shortage in the other.</div>
-							<p><strong>Scope</strong> — SecurityPoolCollateralLedger creation and repairDeficit at a checkpoint. The reserve keeps its target with zero fee carry. A full topUp restores both before further freezes.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — The active basket has 5 extra units while the reserve lacks 3, yet the repair quote is zero.</p>
+							<div class="invariant-property">An underfunded parent with live units passes its target ratio to the child unchanged. Claims finalized during runoff leave active cash and demand at the current rate and keep that rate in their own reserve. Within a universe, no call adds cash for existing claims. Only a fork’s child can be funded up to the inherited target.</div>
+							<p><strong>Scope</strong> — SecurityPoolClaimLedger child creation and freezing of matured claims at a checkpoint, with zero fee carry.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — A partly funded child lowers its target, so the next fork asks for less than the same claims were owed.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1844,7 +1842,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L302">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L327">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1866,17 +1864,17 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L306">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolFeePeriods.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L330">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolFeePeriods.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-deferred-fees">
-						<summary><code>I-DEFERRED-FEES</code><span class="invariant-title">Collection of unpaid fees</span></summary>
+						<summary><code>I-DEFERRED-FEES</code><span class="invariant-title">Payment of unpaid fees</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Before a positive capital payout, the universe’s own capital ledger collects its entire outstanding settlement fee credit, regardless of available cash. A zero payout collects nothing. Collection leaves other universes’ credits and settlement claim reserves unchanged. A failed transfer reverts the collection.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalState._sendCollateral and SecurityPoolSettlement.withdrawCapitalFees. Use the same pre-payout checkpoint and <a href="./security-model.html#a-delta">A-DELTA</a> for the transfer. The unallocated remainder from <a href="#i-fees-per-lot">I-FEES-PER-LOT</a> stays in the capital ledger without an owner. It is neither settlement credit nor a <a href="#i-pending-burn">pending burn</a>.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — Paying one unit from a funded ledger leaves part of its settlement credit uncollected.</p>
+							<div class="invariant-property">Collateral custody holds all fee cash and records what it owes each universe. Only that universe’s own underwriter ledger can have it paid out. Each payout sends the requested amount, never more than is owed, and leaves other universes’ fees and claim reserves unchanged. A failed transfer reverts the payout.</div>
+							<p><strong>Scope</strong> — SecurityPoolCapitalState._sendCollateral and SecurityPoolCollateralCustody.payCapitalFees, with <a href="./security-model.html#a-delta">A-DELTA</a> for the transfer. The unallocated remainder from <a href="#i-fees-per-lot">I-FEES-PER-LOT</a> stays in custody without an owner.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — A ledger that is owed 5 is paid 7, partly from another universe’s fees.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1888,7 +1886,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L309">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L316">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlement.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L334">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Capital.lean#L340">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralCustody.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1897,7 +1895,7 @@
 						<summary><code>I-PENDING-BURN</code><span class="invariant-title">Unassigned collateral awaiting transfer</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A successful flush clears the pending balance and sends the entire amount to the fixed burn address. A reverted flush pays nothing and leaves the full amount pending.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalLedger.flushBurn, for pending collateral in one capital ledger. <a href="./security-model.html#a-delta">A-DELTA</a> covers the balance check. This transfer alone does not establish permanent retirement.</p>
+							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger.flushBurn, for collateral that one ledger marks for burning and custody holds. <a href="./security-model.html#a-delta">A-DELTA</a> covers the balance check. This transfer alone does not establish permanent retirement.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A failed transfer clears 7 pending units so the next flush can no longer deliver them.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1910,22 +1908,22 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Accounting.lean#L82">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Accounting.lean#L86">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralDisputeLiveness.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Accounting.lean#L78">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Accounting.lean#L82">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralDisputeLiveness.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
 					</details>
 				</div>
 			</section>
-			<section id="fork-choices-and-recovery">
-				<h2>Fork choices and recovery</h2>
+			<section id="fork-choices">
+				<h2>Fork choices</h2>
 				<div class="invariant-list">
 					<details class="invariant-entry" id="i-branch-cash">
-						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen commitment</span></summary>
+						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen REP</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For frozen cash C and commitment K, a branch with total chosen commitment k gets ⌊C × k / K⌋. Reordering the same choices or splitting a commitment across owners cannot change that amount.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator after each choice, before child funding. Use one frozen source with positive total commitment.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — With 3 cash and 2 commitment, rounding two choices of 1 separately assigns only 2 cash to the sole selected branch.</p>
+							<div class="invariant-property">A frozen source has cash C, pledged REP R and multiplier M as a ratio. S is the REP that chose any branch. A branch with chosen REP r &gt; 0 and chosen commitment k gets max(⌊C × r / R⌋, min(⌊C × r / S⌋, ⌊k × M × 0.6⌋)). With r = 0 it gets nothing. Reordering or splitting the same choices across owners cannot change that amount.</div>
+							<p><strong>Scope</strong> — SecurityPoolForkCoordinator._collateralFromParent once the choice period closes, before auction proceeds. Use one frozen source with positive pledged REP.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — With 3 cash and 2 pledged REP, rounding two choices of 1 separately assigns only 2 cash to the sole selected branch.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1937,7 +1935,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L12">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L15">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L13">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L16">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -1945,9 +1943,9 @@
 					<details class="invariant-entry" id="i-branch-rounding">
 						<summary><code>I-BRANCH-ROUNDING</code><span class="invariant-title">Rounding across fully chosen branches</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">With b nonempty branches, all allocations together leave between 0 and b − 1 raw units unassigned. Unchosen commitment can leave additional cash for recovery.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator once all positive source commitment is assigned, using <a href="#i-branch-cash">I-BRANCH-CASH</a>.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — With 100 cash and only half the commitment assigned to one branch, 50 remain. The rounding bound alone cannot describe this balance.</p>
+							<div class="invariant-property">With b nonempty branches, all allocations together leave between 0 and b − 1 raw units behind. If some pledged REP never chooses, a branch’s limit can leave more cash locked.</div>
+							<p><strong>Scope</strong> — SecurityPoolForkCoordinator when all pledged REP has chosen a branch, using <a href="#i-branch-cash">I-BRANCH-CASH</a>.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — With 100 cash and half the REP on one branch, a limit of 60 leaves 40 behind. The rounding bound alone cannot describe this balance.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1959,21 +1957,21 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L19">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L35">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L20">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L44">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="i-partial-recovery">
-						<summary><code>I-PARTIAL-RECOVERY</code><span class="invariant-title">Partial recovery across questions</span></summary>
+					<details class="invariant-entry" id="i-locked-fork-cash">
+						<summary><code>I-LOCKED-FORK-CASH</code><span class="invariant-title">Collateral no branch carries stays locked</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For neutral cash N, question units uᵢ and cumulative recovered shares xᵢ ≤ sᵢ, total paid is ⌊N × Σᵢ ⌊uᵢ × xᵢ / sᵢ⌋ / U⌋. Reordering or splitting claims at the same final totals can move rounding units between holders but cannot change the total.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator.recoverUnchosenCash, starting at zero claims for a fixed source with positive total units U and positive supplies sᵢ.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — With 1 cash for 2 shares, flooring two half claims independently pays zero even after the last share.</p>
+							<div class="invariant-property">Source cash that no branch carries stays in collateral custody. No operation pays it out or assigns it to a universe. If no pledged REP chose a branch, all of the cash stays.</div>
+							<p><strong>Scope</strong> — SecurityPoolCollateralCustody for a frozen source once the choice period closes. Branches that have not activated yet keep their own shares.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — A branch activates late and also receives 6 units that no branch carried.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
-									<dd>Derived</dd>
+									<dd>State</dd>
 								</div>
 								<div>
 									<dt>Enforcement status</dt>
@@ -1981,29 +1979,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L58">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts">Test suite</a></dd>
-								</div>
-							</dl>
-						</div>
-					</details>
-					<details class="invariant-entry" id="i-recovery-rights">
-						<summary><code>I-RECOVERY-RIGHTS</code><span class="invariant-title">Transferable recovery rights</span></summary>
-						<div class="invariant-details">
-							<div class="invariant-property">Available rights equal source shares minus spent source rights plus received credits. Spending uses credits first. Consuming x complete sets removes x rights for each of Invalid, Yes and No without changing any source or child share balance.</div>
-							<p><strong>Scope</strong> — ShareToken forwarding or consuming recovery rights from an eligible forked source, per holder and outcome.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — A holder forwards one received credit but keeps it spendable, creating a duplicate claim.</p>
-							<dl class="invariant-metadata">
-								<div>
-									<dt>Type</dt>
-									<dd>Transition</dd>
-								</div>
-								<div>
-									<dt>Enforcement status</dt>
-									<dd>Tested property</dd>
-								</div>
-								<div>
-									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L72">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L77">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/shareTokenSecurityPoolRecovery.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L66">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L69">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2012,7 +1988,7 @@
 						<summary><code>I-BRANCH-CLOCK</code><span class="invariant-title">Branch clock conversion</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">For activation second a and inherited time h, native seconds before a map to h. At t ≥ a the logical time is h + 1 + (t − a), with inverse a − 1 + (logical time − h). The live settlement clock separately stops at a fork.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator.securityPoolTimeForNative for an activated child, within the 48-bit timestamp range.</p>
+							<p><strong>Scope</strong> — SecurityPoolForkCoordinator.securityPoolTime and nativeTimeForSecurityPoolTime for an activated child, within the 48-bit timestamp range.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Mapping activation to h collapses the first running second onto the preparation interval.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2025,7 +2001,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L84">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L88">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/fixedOutcomeEncoding.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L104">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L108">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/fixedOutcomeEncoding.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2047,7 +2023,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L95">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L98">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/fixedOutcomeEncoding.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L115">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L118">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/fixedOutcomeEncoding.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2056,7 +2032,7 @@
 						<summary><code>I-RESOLUTION-FEE</code><span class="invariant-title">One resolution fee</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The first positive request while funded sets the charge flag, even if the available budget is zero. Debit the lesser of the budget and the period fee rounded up in claim units. Add its floored scaled cash value to the shared carry, send whole raw units to fee escrow and retain the fraction. Runoff and zero requests leave the flag unchanged. A charged descendant cannot pay again.</div>
-							<p><strong>Scope</strong> — SecurityPoolCollateralLedger.scheduleFinality at the fee checkpoint, for one question and its inherited charge flag.</p>
+							<p><strong>Scope</strong> — SecurityPoolClaimLedger.scheduleFinality at the fee checkpoint, for one question and its inherited charge flag.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A second schedule charges the same question again after a tie.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2069,7 +2045,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L109">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolResolutionEconomics.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L129">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolResolutionEconomics.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2091,7 +2067,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L119">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L123">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/ownForkAdmissionShortfall.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L139">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L143">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/ownForkAdmissionShortfall.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2099,8 +2075,8 @@
 					<details class="invariant-entry" id="i-claim-before-fork">
 						<summary><code>I-CLAIM-BEFORE-FORK</code><span class="invariant-title">Unclaimed auction bids block fork choice</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each submission adds one pending bid. The first claim removes one and credits any winning lots to the recorded bidder. Repeating the claim credits nothing. Export requires zero pending bids, including losers, and transfers the current position after settlement. An intervening takeover can change that position.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalLedger bid registration, claim and export for one bidder in a source universe.</p>
+							<div class="invariant-property">Each submission adds one unclaimed bid. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s own position. Lots held in a separate bid position stay counted. A settled bid cannot reduce the count again. Export requires a count of zero and transfers the position the owner holds at that moment. An intervening takeover can change that position.</div>
+							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger bid registration, claimRepairAuctionBids and exportChoice for one bidder. Before a fork, lots wait separately if the bidder’s position is not fully backed, or if the lots are not and the bidder already has a position. After a fork, the bidder’s own claim always merges. Anyone can claim a losing bid or lots that are not fully backed. Only the bidder can claim other lots.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Exporting before a winning claim lets its commitment appear after the owner has chosen a branch.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2113,7 +2089,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L134">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L157">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2123,12 +2099,12 @@
 			<section id="auction-clearing-and-ownership">
 				<h2>Auction clearing and ownership</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="i-funded-prefix">
-						<summary><code>I-FUNDED-PREFIX</code><span class="invariant-title">Longest fundable prefix</span></summary>
+					<details class="invariant-entry" id="i-winning-lots">
+						<summary><code>I-WINNING-LOTS</code><span class="invariant-title">Winning lots</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For inventory I, closing floor F and minimum pⱼ on lot j, fill the longest prefix satisfying j × max(F, pⱼ) ≤ I and the lot cap. Raising only the floor cannot increase the fill.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction clearing with an eligible quote. Rank lots by minimum REP per lot, then submission ID.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — With 9 REP and a floor of 5, filling two lots requires at least 10 REP.</p>
+							<div class="invariant-property">Rank lots by minimum REP, then submission ID. With T lots for sale and D lots bid, the first min(T, D) win. Each receives the highest winning minimum. No bid may ask for more than ⌊I / T⌋ of the inventory I per lot, so the inventory covers every winning lot.</div>
+							<p><strong>Scope</strong> — SecurityPoolRepairAuction.submitBid and previewFinalization. All amounts are attoREP.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — With 300 REP for two lots, two bids of 200 per lot are accepted and both win.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2140,7 +2116,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L142">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L148">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionEngineFuzz.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L166">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L171">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionEngineFuzz.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2148,8 +2124,8 @@
 					<details class="invariant-entry" id="i-net-proceeds">
 						<summary><code>I-NET-PROCEEDS</code><span class="invariant-title">Gross and net proceeds</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Gross collateral equals filled lots times lot size. The coordinator receives the lesser of gross collateral and the original shortfall. The burn address receives exactly the difference, including when the shortfall is one raw unit.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction.finalize and coordinator settlement. <a href="./security-model.html#a-delivery">A-DELIVERY</a> applies to the actual collateral transfers.</p>
+							<div class="invariant-property">Gross collateral equals filled lots times lot size. Collateral custody receives the lesser of gross collateral and the original shortfall. The difference goes to the burn address. If the token refuses that transfer, the difference stays in the auction, where nobody can withdraw it.</div>
+							<p><strong>Scope</strong> — SecurityPoolRepairAuction.finalize and the transfer into custody at activation. <a href="./security-model.html#a-delivery">A-DELIVERY</a> applies to the actual collateral transfers.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Two lots of 6 raise 12 against a shortfall of 10. Crediting all 12 to the child fails to burn the surplus of 2.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2162,17 +2138,17 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L157">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L160">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAuctionFeeLotSizing.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L187">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L191">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAuctionFeeLotSizing.test.ts">Test suite</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/repairAuctionCollateralFailures.test.ts">Failed burn</a></dd>
 								</div>
 							</dl>
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-auction-rounding">
-						<summary><code>I-AUCTION-ROUNDING</code><span class="invariant-title">Opening lot size and rounding</span></summary>
+						<summary><code>I-AUCTION-ROUNDING</code><span class="invariant-title">Lot count and rounding</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">If the target exceeds one lot, the grid-rounded REP floor per lot must be strictly below 101% of the exact backing before any rounding. Both whole-unit and grid rounding count. One lot covering the full shortfall may exceed that limit.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction.open using the opening conservative price, configured multiplier and positive lot size. The test applies to the opening floor, not the winning price.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — Two lots of 19,001 raw units each need exactly 19.95105 REP units per lot. A floor of 21 exceeds the limit, so the sale must resize to one lot of 38,002.</p>
+							<div class="invariant-property">The highest allowed bid is an equal share of the inventory per lot, rounded down to the REP grid. With more than one lot, this rounding loses less than 1% of the share. A single lot can lose more.</div>
+							<p><strong>Scope</strong> — SecurityPoolRepairAuction.initialize with a positive shortfall, minimum lot and grid.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — On a grid of 21, splitting 300 attoREP into three lots limits each bid to 84 of its share of 100. The sale must offer one lot instead.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2184,17 +2160,17 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L166">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L171">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAuctionLotSizing.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L199">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L203">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAuctionFeeLotSizing.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="i-closing-quote">
-						<summary><code>I-CLOSING-QUOTE</code><span class="invariant-title">Closing observation</span></summary>
+					<details class="invariant-entry" id="i-auction-price-independence">
+						<summary><code>I-AUCTION-PRICE-INDEPENDENCE</code><span class="invariant-title">Auction price independence</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The observation must have a positive timestamp no later than close and at most 86,400 seconds before it. Its limits must cover both collateral exposure and REP inventory. Ordinary quote expiry at finalization and a native child fork do not disqualify it.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction.previewSettlement at finalization of an opened sale, using the accepted observation at the fixed close.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — A delayed finalizer discards a funded observation made exactly one day before close because its ordinary validity window has elapsed.</p>
+							<div class="invariant-property">An auction’s inventory, lots, bid limit, clearing and fills depend only on the recorded choices, pledged REP, commitments, collateral and bids. No price report can change them. A native fork of the child does not cancel the sale.</div>
+							<p><strong>Scope</strong> — SecurityPoolForkCoordinator and SecurityPoolRepairAuction from opening to finalization. A branch accepts no price report before it activates.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — A price report during bidding changes how many lots win.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2206,7 +2182,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L187">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralRepairAuction.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L228">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/repairAuctionPriceIndependence.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2228,7 +2204,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L197">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionEngineFuzz.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L245">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionEngineFuzz.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2237,7 +2213,7 @@
 						<summary><code>I-FEES-PER-LOT</code><span class="invariant-title">Equal fee shares of claimed lots</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">For a positive new award f and L remaining lots, divide f × 10¹⁸ plus the carry by L. Add the quotient to the rate and retain the remainder. With no award, keep both unchanged. A bid for n filled lots receives ⌊n × rate / 10¹⁸⌋. Its payment plus the new unallocated balance equals the old balance plus f. Final dust stays unallocated.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalLedger and RepairAuctionFees before removing a winning bid from a cohort. Rate and carry start at zero.</p>
+							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger and RepairAuctionFees before removing a winning bid’s lots from the unclaimed auction position. Rate and carry start at zero.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Reapplying the old remainder after the lot count falls changes the rate even though no new fees arrived.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2250,17 +2226,17 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L207">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionCapitalCohortFuzz.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L255">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnclaimedAuctionPositionFuzz.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-bid-tree">
-						<summary><code>I-BID-TREE</code><span class="invariant-title">Auction tree height and claimed lots</span></summary>
+						<summary><code>I-BID-TREE</code><span class="invariant-title">Auction tree height and lot counts</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">At each node the height is one plus the larger child height. Child heights differ by at most one. Subtree lots and claimed winning lots each equal the node contribution plus both child totals. In-order traversal increases by minimum REP then bid ID. Height is at most 137.</div>
+							<div class="invariant-property">At each node the height is one plus the larger child height. Child heights differ by at most one. Subtree lots equal the node’s own lots plus both child totals. In-order traversal increases by minimum REP then bid ID. Height is at most 137.</div>
 							<p><strong>Scope</strong> — SecurityPoolRepairAuction after each tree mutation. Empty subtrees have height and totals zero. Bid IDs use at most 96 bits.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — A rotation leaves stale subtree lots, so a later cursor treats a winning bid as a loser.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — A rotation leaves stale subtree lots, so a losing bid is treated as a winner.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2272,7 +2248,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L224">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionEngineFuzz.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L271">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionEngineFuzz.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2280,9 +2256,9 @@
 					<details class="invariant-entry" id="i-early-refund">
 						<summary><code>I-EARLY-REFUND</code><span class="invariant-title">Exact early refund eligibility</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The bid can recover its full deposit early exactly when lots ranked ahead reach min(target lots, ⌊inventory / p⌋). Even a zero closing floor cannot then include its first lot. More bids, a higher floor or a lower cap cannot restore eligibility to win.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction.earlyRefundAttoEth for an existing unsettled bid before finalization, with positive minimum p.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — Refunding a bid with one lot still inside the funded prefix leaves a winning lot unpaid.</p>
+							<div class="invariant-property">A bid can recover its full deposit early exactly when the lots ranked ahead of it reach the number of lots for sale. Lots ranked ahead never decrease, so later bids cannot restore its chance to win.</div>
+							<p><strong>Scope</strong> — SecurityPoolRepairAuction.earlyRefundRawCollateral for an existing unsettled bid before finalization.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — Refunding a bid with one lot still among the winners leaves a winning lot unpaid.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2294,7 +2270,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L232">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L235">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionEngineFuzz.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L279">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L283">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionEngineFuzz.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2302,8 +2278,8 @@
 					<details class="invariant-entry" id="i-claim-order">
 						<summary><code>I-CLAIM-ORDER</code><span class="invariant-title">Order of bid claims</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each winning bid receives its preview of ⌊filled lots × rate / 10¹⁸⌋ regardless of claim order. Later fee accrual changes the eligible cohort and starts a different comparison.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalLedger and its preview for a fixed award already accrued to the cohort, with no later fees. Uses <a href="#i-fees-per-lot">I-FEES-PER-LOT</a>.</p>
+							<div class="invariant-property">Each winning bid receives its preview of ⌊filled lots × rate / 10¹⁸⌋ regardless of claim order. Later fee accrual changes the eligible lots and starts a different comparison.</div>
+							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger and its preview for a fixed award already accrued to the unclaimed auction position, with no later fees. Uses <a href="#i-fees-per-lot">I-FEES-PER-LOT</a>.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Giving the final claimant all residual dust changes that bidder’s payout when the order reverses.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2316,7 +2292,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L243">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L246">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L288">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L291">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2326,12 +2302,12 @@
 			<section id="reporting-and-price-observations">
 				<h2>Reporting and price observations</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="i-median-outcome">
-						<summary><code>I-MEDIAN-OUTCOME</code><span class="invariant-title">Median and provisional outcome</span></summary>
+					<details class="invariant-entry" id="i-binding-capital">
+						<summary><code>I-BINDING-CAPITAL</code><span class="invariant-title">Binding capital and provisional outcome</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Non-decision is reached exactly when the median of the three stakes reaches the threshold. Cost at or below the median gives no provisional outcome. Above it a strict leader wins, a top tie gives no outcome and an empty game gives Invalid.</div>
+							<div class="invariant-property">Binding capital is the second-largest of the three stakes. Non-decision is reached exactly when binding capital reaches the threshold. Cost at or below binding capital gives no provisional outcome. Above it a strict leader wins, a top tie gives no outcome and an empty game gives Invalid.</div>
 							<p><strong>Scope</strong> — EscalationGameMath for a started ordinary game before any fixed outcome takes precedence.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — At stakes 2, 5 and 8 with cost 5, declaring the leader ignores the inclusive median boundary.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — At stakes 2, 5 and 8 with cost 5, declaring the leader ignores the inclusive boundary at binding capital.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2343,7 +2319,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L262">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/escalationGame/reportingArithmetic.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L308">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/escalationGame/reportingArithmetic.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2351,9 +2327,9 @@
 					<details class="invariant-entry" id="i-curve-close">
 						<summary><code>I-CURVE-CLOSE</code><span class="invariant-title">Last open curve second</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The last open second t satisfies cost(t) ≤ median &lt; cost(t + 1). Holding the curve and median fixed leaves the closing second unchanged even when the leader’s excess changes.</div>
-							<p><strong>Scope</strong> — EscalationGame on a nondecreasing ordinary cost curve with an interior median and a next second in range.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — Closing when cost first equals the median discards an eligible second.</p>
+							<div class="invariant-property">The last open second t satisfies cost(t) ≤ binding capital &lt; cost(t + 1). Holding the curve and binding capital fixed leaves the closing second unchanged even when the leader’s excess changes.</div>
+							<p><strong>Scope</strong> — EscalationGame on a nondecreasing ordinary cost curve with interior binding capital and a next second in range.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — Closing when cost first equals binding capital discards an eligible second.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2365,16 +2341,16 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L267">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L270">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/escalationCurveCache.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L313">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L316">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/escalationCurveCache.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-payout-split">
-						<summary><code>I-PAYOUT-SPLIT</code><span class="invariant-title">Partitioned ordinary payouts</span></summary>
+						<summary><code>I-PAYOUT-SPLIT</code><span class="invariant-title">Partitioned winning payouts</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For each curve F and endpoints a ≤ b ≤ c, the allocation F(c) − F(a) equals the sum of F(b) − F(a) and F(c) − F(b). Splitting a winning deposit preserves total payout and burn even across a reward cap or rounding boundary.</div>
-							<p><strong>Scope</strong> — EscalationGameMath.computeOrdinaryWinningWithdrawal for adjacent intervals on the same nondecreasing cumulative payout and burn curves.</p>
+							<div class="invariant-property">For each curve F and endpoints a ≤ b ≤ c, the allocation F(c) − F(a) equals the sum of F(b) − F(a) and F(c) − F(b). Splitting a winning deposit preserves the total payout and assessed haircut even across a reward cap or rounding boundary. A claim burns its assessed haircut unless the fork already paid it.</div>
+							<p><strong>Scope</strong> — EscalationGameMath.computeWinningWithdrawal for local or carried deposits, over adjacent intervals on the same nondecreasing cumulative payout and haircut curves.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Flooring each half separately can discard a reward unit that the whole deposit earns.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2387,7 +2363,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L285">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L288">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/escalationGame/reportingArithmetic.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L331">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L334">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/escalationGame/reportingArithmetic.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2409,7 +2385,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L301">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L347">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/invariantMath.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2417,9 +2393,9 @@
 					<details class="invariant-entry" id="i-price-updates">
 						<summary><code>I-PRICE-UPDATES</code><span class="invariant-title">Canonical observation updates</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A strictly newer observation replaces the price and timestamp together, increments the epoch and sets the exposure limits to 100 × (c − m) collateral and 100 × r REP. An equal-time acceptance can authorize sponsor operations but changes none of those fields or the expiry.</div>
-							<p><strong>Scope</strong> — SharedPoolPriceFeed._recordReport for a newly accepted candidate. Use final challenged collateral c, minimum report collateral m and final REP r.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — An equal-time rival replaces the first accepted price without advancing the epoch.</p>
+							<div class="invariant-property">Each accepted report replaces the price and timestamp together, increments the epoch and sets the exposure limit to 100 × (c − m) collateral. Its observation is strictly newer than the last one.</div>
+							<p><strong>Scope</strong> — SharedPoolPriceFeed._advanceCanonicalPrice for an accepted report. Use final challenged collateral c and minimum report collateral m.</p>
+							<p class="invariant-example"><strong>Failure example</strong> — An accepted report changes the price but leaves the exposure limit of the previous report in place.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2431,7 +2407,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L315">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L320">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L361">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L365">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2439,7 +2415,7 @@
 					<details class="invariant-entry" id="i-report-recovery">
 						<summary><code>I-REPORT-RECOVERY</code><span class="invariant-title">Deferred report recovery</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The observation time is the final report timestamp plus the challenge period. Recovery can accept that observation only before its original expiry. A completed recovery records a terminal result and can run the sponsor batch at most once. A separately valid canonical price can authorize operations even on some rejected reports.</div>
+							<div class="invariant-property">The observation time is the final report timestamp plus the challenge period. Recovery can accept that observation only before its original expiry. A completed recovery records a terminal result. It runs the sponsor batch once if the report is accepted and never if it is rejected.</div>
 							<p><strong>Scope</strong> — SharedPoolPriceFeed.recoverReport for an upstream settlement whose local report is still pending.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Using recovery time as the observation grants an expired report a fresh validity window.</p>
 							<dl class="invariant-metadata">
@@ -2453,29 +2429,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L326">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts">Test suite</a></dd>
-								</div>
-							</dl>
-						</div>
-					</details>
-					<details class="invariant-entry" id="i-growth-floor">
-						<summary><code>I-GROWTH-FLOOR</code><span class="invariant-title">Growth-proof withdrawal floor</span></summary>
-						<div class="invariant-details">
-							<div class="invariant-property">While the stored funding epoch matches, the owner’s effective floor is the higher of the canonical conservative price and the owner’s stored floor. A later epoch uses the new canonical price alone.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalState.ownerConservativePrice for one owner and the current accepted epoch.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — A lower canonical price in the same epoch lets the owner withdraw REP needed for the higher funded commitment.</p>
-							<dl class="invariant-metadata">
-								<div>
-									<dt>Type</dt>
-									<dd>State</dd>
-								</div>
-								<div>
-									<dt>Enforcement status</dt>
-									<dd>Tested property</dd>
-								</div>
-								<div>
-									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L331">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L372">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2483,8 +2437,8 @@
 					<details class="invariant-entry" id="i-sponsor-order">
 						<summary><code>I-SPONSOR-ORDER</code><span class="invariant-title">Sponsor operation order</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each operation is attempted once in declaration order under the funding sponsor’s identity. An ordinary subcall failure does not skip later attempts. Insufficient outer gas reverts the entire batch.</div>
-							<p><strong>Scope</strong> — SharedPoolPriceFeed._executeReportOperations for a completed batch inside its price and deadline bounds, with sufficient gas for each promised attempt.</p>
+							<div class="invariant-property">Each operation is attempted once in declaration order under the funding sponsor’s identity. An ordinary subcall failure does not skip later attempts. Past the batch deadline or outside its price bounds, each operation is recorded as failed without running. Insufficient outer gas reverts the entire batch.</div>
+							<p><strong>Scope</strong> — SharedPoolPriceFeed._executeReportOperations after acceptance, with sufficient gas for each promised attempt.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A competing settler executes an owner withdrawal under the settler’s identity.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2497,7 +2451,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L336">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolReportOperations.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L380">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolReportOperations.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2506,7 +2460,7 @@
 						<summary><code>I-REPORT-FUNDING</code><span class="invariant-title">Two-asset report funding</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The least collateral c satisfies c ≥ collateral minimum and c × proposed price ≥ REP minimum × 10¹⁸. The quote rejects zero price, zero rounded liquidation price and a REP-side requirement above uint256. The actual initial REP debit rounds up separately.</div>
-							<p><strong>Scope</strong> — SharedPoolPriceFeed.minimumToken1ReportAttoEthForPrice for fixed collateral and REP minima. Submission also checks narrower amount bounds.</p>
+							<p><strong>Scope</strong> — SharedPoolPriceFeed.minimumToken1ReportRawCollateralForPrice for fixed collateral and REP minima. Submission also checks narrower amount bounds.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — At 1.5 REP per collateral unit, funding a 2 REP minimum with one raw collateral unit falls short.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2519,7 +2473,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L340">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L345">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralRepairAuction.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L384">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L389">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralRepairAuction.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2541,7 +2495,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L360">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L378">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateral.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L404">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Auction.lean#L422">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateral.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2568,7 +2522,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L122">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L125">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/reputationAuthorization.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L123">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L126">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/reputationToken.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2590,7 +2544,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L151">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L156">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L152">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Zoltar.lean#L157">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2612,7 +2566,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L20">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L22">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2634,7 +2588,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L41">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L50">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolMaturityMap.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L43">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L52">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolMaturityMap.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2643,7 +2597,7 @@
 						<summary><code>I-DEPLOYMENT-MASK</code><span class="invariant-title">Deployment mask</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Bit i is set exactly when the address in slot i has runtime code. Unused bits are zero and repeated addresses have equal bits. The mask does not establish code identity.</div>
-							<p><strong>Scope</strong> — DeploymentStatusOracle.getDeploymentMask, up to 256 ordered slots at the time of the read.</p>
+							<p><strong>Scope</strong> — DeploymentStatusReader.getDeploymentMask, up to 256 ordered slots at the time of the read.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Code exists at the address in slot 255 but the high bit is zero.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2656,7 +2610,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L58">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/deploymentStatusOracle.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L60">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/deploymentStatusReader.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2665,7 +2619,7 @@
 						<summary><code>I-SCALAR-LABELS</code><span class="invariant-title">Scalar label uniqueness</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Different ticks have different labels even when their displayed numbers coincide. The numeric values never decrease and the endpoints equal the configured minimum and maximum.</div>
-							<p><strong>Scope</strong> — ZoltarQuestionData.getAnswerOptionName, ticks 0 through the scalar question’s positive tick count.</p>
+							<p><strong>Scope</strong> — <a href="https://github.com/AugurProject/statoblast/blob/main/shared/zoltar/ts/questions/scalarOutcome.ts">formatScalarOutcomeLabel</a>, the shared app code that names scalar answers, for ticks 0 through the question’s positive tick count. No contract returns these names.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Adjacent ticks both display the number 1 and have identical labels.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2678,7 +2632,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L14">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/questionData.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L16">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/questionData.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2700,7 +2654,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L28">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L30">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2722,51 +2676,7 @@
 								</div>
 								<div>
 									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L71">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L75">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/eventReplay/eventReplay.test.ts">Test suite</a></dd>
-								</div>
-							</dl>
-						</div>
-					</details>
-					<details class="invariant-entry" id="i-nonce-scope">
-						<summary><code>I-NONCE-SCOPE</code><span class="invariant-title">Single-use authorizations</span></summary>
-						<div class="invariant-details">
-							<div class="invariant-property">Only the unused key for this token, authorizer and nonce becomes consumed. All other keys and all ERC-2612 permit counters stay unchanged.</div>
-							<p><strong>Scope</strong> — ERC20Authorization on child REP, after a successful ERC-3009 transfer, receipt or cancellation.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — Canceling one signer’s nonce also prevents a second signer from using the same nonce.</p>
-							<dl class="invariant-metadata">
-								<div>
-									<dt>Type</dt>
-									<dd>Transition</dd>
-								</div>
-								<div>
-									<dt>Enforcement status</dt>
-									<dd>Tested property</dd>
-								</div>
-								<div>
-									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L81">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L86">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/reputationAuthorization.test.ts">Test suite</a></dd>
-								</div>
-							</dl>
-						</div>
-					</details>
-					<details class="invariant-entry" id="i-auth-window">
-						<summary><code>I-AUTH-WINDOW</code><span class="invariant-title">Permit and transfer deadlines</span></summary>
-						<div class="invariant-details">
-							<div class="invariant-property">A permit passes its time check through the deadline, inclusive. A transfer or receipt authorization passes only strictly after validAfter and strictly before validBefore.</div>
-							<p><strong>Scope</strong> — ERC20Authorization time checks only. Signatures, recipients and prior nonce use have separate checks.</p>
-							<p class="invariant-example"><strong>Failure example</strong> — A transfer passes at the exact second named by validBefore.</p>
-							<dl class="invariant-metadata">
-								<div>
-									<dt>Type</dt>
-									<dd>Transition</dd>
-								</div>
-								<div>
-									<dt>Enforcement status</dt>
-									<dd>Tested property</dd>
-								</div>
-								<div>
-									<dt>Primary evidence</dt>
-									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L91">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/reputationAuthorization.test.ts">Test suite</a></dd>
+									<dd><a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L73">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Invariants/Records.lean#L77">Model result</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/eventReplay/eventReplay.test.ts">Test suite</a></dd>
 								</div>
 							</dl>
 						</div>
@@ -2789,7 +2699,7 @@
 					<dt>Fork finality and eligibility</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts"><code>zoltar.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditE2ELazyAndMultiQuestion.test.ts"><code>auditE2ELazyAndMultiQuestion.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/lazyChildrenAndMultipleEscalations.test.ts"><code>lazyChildrenAndMultipleEscalations.test.ts</code></a>
 					</dd>
 					<dt>Fork accounting</dt>
 					<dd>
@@ -2802,7 +2712,7 @@
 					<dt>Migration and supply</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts"><code>zoltar.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditForkMigrationTwoGenerations.test.ts"><code>auditForkMigrationTwoGenerations.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/forkMigrationTwoGenerations.test.ts"><code>forkMigrationTwoGenerations.test.ts</code></a>
 					</dd>
 				</dl>
 				<h3>Deployment and authority</h3>
@@ -2810,7 +2720,7 @@
 					<dt>Canonical identity</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolModuleDeployment.test.ts"><code>securityPoolModuleDeployment.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditSecurityPoolAuthenticity.test.ts"><code>auditSecurityPoolAuthenticity.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/securityPoolAuthenticity.test.ts"><code>securityPoolAuthenticity.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAdmission.test.ts"><code>securityPoolAdmission.test.ts</code></a>
 					</dd>
 					<dt>Host isolation</dt>
@@ -2822,7 +2732,7 @@
 					<dt>Spending authority</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/erc1155.test.ts"><code>erc1155.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/reputationAuthorization.test.ts"><code>reputationAuthorization.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/reputationToken.test.ts"><code>reputationToken.test.ts</code></a>
 					</dd>
 					<dt>Atomicity</dt>
 					<dd>
@@ -2841,7 +2751,7 @@
 					</dd>
 					<dt>Owner totals</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCapitalLedgerFuzz.test.ts"><code>auditCapitalLedgerFuzz.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 					</dd>
 					<dt>Health</dt>
@@ -2853,26 +2763,25 @@
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblastInvariant.test.ts"><code>statoblastInvariant.test.ts</code></a>
 					</dd>
-					<dt>Retirement</dt>
+					<dt>Commitment reduction</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalSetCommitment.test.ts"><code>securityPoolCapitalSetCommitment.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLifecycle.test.ts"><code>securityPoolCapitalLifecycle.test.ts</code></a>
 					</dd>
 					<dt>Auction continuity</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalIssueRegressions.test.ts"><code>securityPoolCapitalIssueRegressions.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLedger.test.ts"><code>securityPoolCapitalLedger.test.ts</code></a>
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedger.test.ts"><code>securityPoolUnderwriterLedger.test.ts</code></a>
 					</dd>
 					<dt>Loss isolation</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCapitalLedgerFuzz.test.ts"><code>auditCapitalLedgerFuzz.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalTakeoverBounds.test.ts"><code>securityPoolCapitalTakeoverBounds.test.ts</code></a>
 					</dd>
 					<dt>Fees</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalFeeStreams.test.ts"><code>securityPoolCapitalFeeStreams.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditForkFeeConservation.test.ts"><code>auditForkFeeConservation.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditChildPoolFeeEpoch.test.ts"><code>auditChildPoolFeeEpoch.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/forkFeeConservation.test.ts"><code>forkFeeConservation.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/childPoolFeeClock.test.ts"><code>childPoolFeeClock.test.ts</code></a>
 					</dd>
 					<dt>Donations</dt>
 					<dd>
@@ -2894,21 +2803,21 @@
 					</dd>
 					<dt>Backing floor</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a>
 					</dd>
 					<dt>Settlement finality</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/ordinarySettlementRecovery.test.ts"><code>ordinarySettlementRecovery.test.ts</code></a>
 					</dd>
 					<dt>Rounding</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditSettlementRecoveryFuzz.test.ts"><code>auditSettlementRecoveryFuzz.test.ts</code></a>
 					</dd>
-					<dt>Recovery rights</dt>
+					<dt>Fork migration eligibility</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/shareTokenSecurityPoolRecovery.test.ts"><code>shareTokenSecurityPoolRecovery.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/shareTokenForkMigration.test.ts"><code>shareTokenForkMigration.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/forkMigrationRecovery.test.ts"><code>forkMigrationRecovery.test.ts</code></a>
 					</dd>
 				</dl>
@@ -2918,7 +2827,7 @@
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditReporterLedgerFuzz.test.ts"><code>auditReporterLedgerFuzz.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/escalationGame/localAccounting.test.ts"><code>localAccounting.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/audit4EscalationPayoutConservation.test.ts"><code>audit4EscalationPayoutConservation.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/escalationPayoutConservation.test.ts"><code>escalationPayoutConservation.test.ts</code></a>
 					</dd>
 					<dt>Outcome finality</dt>
 					<dd>
@@ -2929,7 +2838,7 @@
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/escalationGame/carriedClaimPayouts.test.ts"><code>carriedClaimPayouts.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/escalationGame/recursiveCarry.test.ts"><code>recursiveCarry.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditE2EContinuationMixedClaims.test.ts"><code>auditE2EContinuationMixedClaims.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/continuationMixedClaims.test.ts"><code>continuationMixedClaims.test.ts</code></a>
 					</dd>
 					<dt>Claim partitioning</dt>
 					<dd>
@@ -2947,12 +2856,12 @@
 					<dt>Frozen snapshots</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts"><code>securityPoolSettlementSnapshot.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/claimCheckpointFreeze.test.ts"><code>claimCheckpointFreeze.test.ts</code></a>
 					</dd>
 					<dt>Lazy materialization</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditE2ELazyAndMultiQuestion.test.ts"><code>auditE2ELazyAndMultiQuestion.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/lazyChildrenAndMultipleEscalations.test.ts"><code>lazyChildrenAndMultipleEscalations.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/finalizedParentMaterialization.test.ts"><code>finalizedParentMaterialization.test.ts</code></a>
 					</dd>
 				</dl>
@@ -2961,17 +2870,18 @@
 					<dt>Inventory</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts"><code>securityPoolForkCoordinator.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditE2EAuctionChildSecondFork.test.ts"><code>auditE2EAuctionChildSecondFork.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/auctionRepairedChildSecondFork.test.ts"><code>auctionRepairedChildSecondFork.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/forkLeftoverRep.test.ts"><code>forkLeftoverRep.test.ts</code></a>
 					</dd>
 					<dt>Clearing</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionEngineFuzz.test.ts"><code>auditAuctionEngineFuzz.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionClosingPriceTick.test.ts"><code>auditAuctionClosingPriceTick.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/repairAuctionPriceIndependence.test.ts"><code>repairAuctionPriceIndependence.test.ts</code></a>
 					</dd>
 					<dt>Closing</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditE2EAuctionChildSecondFork.test.ts"><code>auditE2EAuctionChildSecondFork.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/auctionRepairedChildSecondFork.test.ts"><code>auctionRepairedChildSecondFork.test.ts</code></a>
 					</dd>
 					<dt>Refunds and progress</dt>
 					<dd>
@@ -2989,16 +2899,16 @@
 					<dt>Acceptance and repricing</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts"><code>securityPoolSharedFeed.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/audit4ReportExposureGrowth.test.ts"><code>audit4ReportExposureGrowth.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/reportExposureGrowth.test.ts"><code>reportExposureGrowth.test.ts</code></a>
 					</dd>
 					<dt>Expiry</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts"><code>securityPoolSharedFeed.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/priceOracleSecurity.test.ts"><code>priceOracleSecurity.test.ts</code></a>
 					</dd>
-					<dt>Candidate independence</dt>
+					<dt>One pending report</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts"><code>securityPoolSharedFeed.test.ts</code></a>
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSinglePendingReport.test.ts"><code>securityPoolSinglePendingReport.test.ts</code></a>
 					</dd>
 				</dl>
 				<h3>Arithmetic, integrations and progress</h3>
@@ -3007,7 +2917,7 @@
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCapitalIndexFuzz.test.ts"><code>auditCapitalIndexFuzz.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolMaturityMap.test.ts"><code>securityPoolMaturityMap.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCollateralLedgerFuzz.test.ts"><code>auditCollateralLedgerFuzz.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditClaimLedgerFuzz.test.ts"><code>auditClaimLedgerFuzz.test.ts</code></a>
 					</dd>
 					<dt>Numeric boundaries</dt>
 					<dd>
@@ -3028,7 +2938,7 @@
 					</dd>
 					<dt>Bounded and conditional progress</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLedgerGas.test.ts"><code>securityPoolCapitalLedgerGas.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedgerGas.test.ts"><code>securityPoolUnderwriterLedgerGas.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAuctionGas.test.ts"><code>securityPoolAuctionGas.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/lazyShareMigrationGasBound.test.ts"><code>lazyShareMigrationGasBound.test.ts</code></a>
 					</dd>

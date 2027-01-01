@@ -52,25 +52,16 @@ function ExactScalarOutcomePickerHarness({ dense = false }: { dense?: boolean } 
 }
 
 describe('ScalarOutcomePicker', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('#1657 exact tick entry distinguishes dense outcomes with equal display values', async () => {
-		const rendered = await renderIntoDocument(<ExactScalarOutcomePickerHarness dense />)
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(<ExactScalarOutcomePickerHarness dense />))
 		const tick = within(document.body).getByRole('textbox', { name: 'Exact tick index' })
 		await act(() => fireEvent.input(tick, { target: { value: '1' } }))
 		expect(within(document.body).getByRole('textbox', { name: 'Exact tick index' }).getAttribute('value') ?? Reflect.get(tick, 'value')).toBe('1')
 	})
 	test('updates the controlled tick, toggles invalid mode, and renders min/max metrics', async () => {
-		const renderedComponent = await renderIntoDocument(<ScalarOutcomePickerHarness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ScalarOutcomePickerHarness />))
 
 		const documentQueries = within(document.body)
 		const slider = documentQueries.getByRole('slider', { name: 'Select scalar target' }) as HTMLInputElement
@@ -109,8 +100,7 @@ describe('ScalarOutcomePicker', () => {
 	})
 
 	test('keeps direct scalar value entry synchronized with the slider', async () => {
-		const renderedComponent = await renderIntoDocument(<ScalarOutcomePickerHarness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ScalarOutcomePickerHarness />))
 
 		const documentQueries = within(document.body)
 		const slider = documentQueries.getByRole('slider', { name: 'Select scalar target' }) as HTMLInputElement
@@ -162,8 +152,7 @@ describe('ScalarOutcomePicker', () => {
 	})
 
 	test('restores the canonical scalar value after leaving invalid mode', async () => {
-		const renderedComponent = await renderIntoDocument(<ScalarOutcomePickerHarness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ScalarOutcomePickerHarness />))
 
 		const documentQueries = within(document.body)
 		const scalarValueInput = documentQueries.getByRole('textbox', { name: 'Scalar value' }) as HTMLInputElement
@@ -190,8 +179,7 @@ describe('ScalarOutcomePicker', () => {
 	})
 
 	test('uses human values without exposing tick inputs or counts for enormous ranges', async () => {
-		const renderedComponent = await renderIntoDocument(<ExactScalarOutcomePickerHarness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ExactScalarOutcomePickerHarness />))
 		const q = within(document.body)
 		const scalarValueInput = q.getByRole('textbox', { name: 'Scalar value' }) as HTMLInputElement
 		expect(q.queryByRole('slider')).toBeNull()
@@ -234,8 +222,7 @@ describe('ScalarOutcomePicker', () => {
 				/>
 			)
 		}
-		const view = await renderIntoDocument(<FractionalHarness />)
-		cleanupRenderedComponent = view.cleanup
+		trackRendered(await renderIntoDocument(<FractionalHarness />))
 		const q = within(document.body)
 		const input = q.getByRole('textbox', { name: 'Scalar value' }) as HTMLInputElement
 		const slider = q.getByRole('slider', { name: 'Temperature' }) as HTMLInputElement
@@ -277,8 +264,7 @@ describe('ScalarOutcomePicker', () => {
 			)
 		}
 
-		const renderedComponent = await renderIntoDocument(<NonDivisibleHarness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<NonDivisibleHarness />))
 		const documentQueries = within(document.body)
 		const slider = documentQueries.getByRole('slider', { name: 'Select non-divisible scalar target' }) as HTMLInputElement
 		const scalarValueInput = documentQueries.getByRole('textbox', { name: 'Scalar value' }) as HTMLInputElement

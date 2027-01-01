@@ -8,13 +8,14 @@ projections do not establish that deployed bytecode refines them. -/
 namespace Statoblast.Invariants.Auction
 open Statoblast.Forks
 
-/-! A choice changes the cumulative branch allocation, never the source snapshot. -/
-def «I-BRANCH-CASH» (cash total chosen allocated : Nat) : Prop :=
-  0 < total ∧ chosen ≤ total ∧ allocated = parentShare cash chosen total
+/-! Each amount uses one frozen source. `pledged` is all its REP, `chosen` the
+REP that chose any branch and `own` the REP that chose this one. -/
+def «I-BRANCH-CASH» (cash pledged chosen own limit allocated : Nat) : Prop :=
+  0 < pledged ∧ own ≤ chosen ∧ chosen ≤ pledged ∧ allocated = carried cash pledged chosen own limit
 
-theorem allocation_unique {cash total k a b : Nat}
-    (x : «I-BRANCH-CASH» cash total k a) (y : «I-BRANCH-CASH» cash total k b) :
-    a = b := x.2.2.trans y.2.2.symm
+theorem allocation_unique {cash r s own l a b : Nat}
+    (x : «I-BRANCH-CASH» cash r s own l a) (y : «I-BRANCH-CASH» cash r s own l b) :
+    a = b := x.2.2.2.trans y.2.2.2.symm
 
 def «I-BRANCH-ROUNDING» (cash assigned branches : Nat) : Prop :=
   assigned ≤ cash ∧ cash - assigned < branches
@@ -32,9 +33,18 @@ private theorem floor_sum (cash total : Nat) (ks : List Nat) (ht : 0 < total) :
       Nat.one_mul, parentShare] at *
     omega
 
-theorem rounding_from_allocations {cash total : Nat} {ks : List Nat}
+/-- Once all REP has chosen, both shares agree and the limit never binds. -/
+theorem carried_when_all_chose (cash total own limit : Nat) :
+    carried cash total total own limit = parentShare cash own total := by
+  unfold carried
+  split
+  · simp [parentShare, *]
+  · exact Nat.max_eq_left (Nat.min_le_left _ _)
+
+theorem rounding_from_allocations {cash total : Nat} {limit : Nat → Nat} {ks : List Nat}
     (ht : 0 < total) (allChosen : ks.sum = total) :
-    «I-BRANCH-ROUNDING» cash (ks.map (fun k => parentShare cash k total)).sum ks.length := by
+    «I-BRANCH-ROUNDING» cash (ks.map fun k => carried cash total total k (limit k)).sum ks.length := by
+  simp only [carried_when_all_chose]
   have lower := floor_sum cash total ks ht
   rw [allChosen] at lower
   have pos : 0 < ks.length := by
@@ -46,37 +56,47 @@ theorem rounding_from_allocations {cash total : Nat} {ks : List Nat}
     omega
   exact ⟨parentBudget ks ht (Nat.le_of_eq allChosen), by omega⟩
 
-theorem unchosen_is_not_dust : ¬ «I-BRANCH-ROUNDING» 100 (parentShare 100 1 2) 1 := by
-  unfold «I-BRANCH-ROUNDING» parentShare
+/-- Half the REP chose one branch. Its limit of 60 leaves 40 of 100 behind. -/
+theorem unchosen_is_not_dust : ¬ «I-BRANCH-ROUNDING» 100 (carried 100 2 1 1 60) 1 := by
+  unfold «I-BRANCH-ROUNDING»
   decide
 
-structure Recovery where
-  units : Nat
-  supply : Nat
-  recovered : Nat
+/-- `branches` lists what each branch carries, whether or not it has activated.
+`held` is the source cash that custody has not yet assigned to a branch. -/
+def «I-LOCKED-FORK-CASH» (source locked held : Nat) (branches : List Nat) : Prop :=
+  locked + branches.sum = source ∧ locked ≤ held
 
-def «I-PARTIAL-RECOVERY» (cash total paid : Nat) (rows : List Recovery) : Prop :=
-  0 < total ∧ (∀ r ∈ rows, 0 < r.supply ∧ r.recovered ≤ r.supply) ∧
-  (rows.map Recovery.units).sum ≤ total ∧
-  paid = cash * (rows.map fun r => r.units * r.recovered / r.supply).sum / total
+theorem locked_through_activation {source locked : Nat} (active pending : List Nat)
+    (split : locked + (active ++ pending).sum = source) :
+    «I-LOCKED-FORK-CASH» source locked (source - active.sum) (active ++ pending) := by
+  refine ⟨split, ?_⟩
+  have both : (active ++ pending).sum = active.sum + pending.sum := by
+    clear split
+    induction active with
+    | nil => simp
+    | cons n ns ih => simp only [List.cons_append, List.sum_cons, ih, Nat.add_assoc]
+  omega
 
-structure Right where
-  shares : Nat
-  spent : Nat
-  credits : Nat
-  childShares : Nat
+/-- One owner who chose the branch. `levels` counts commitment tree levels. -/
+structure LeftoverShare where
+  commitment : Nat
+  share : Nat
+  levels : Nat
 
-def Right.amount (r : Right) := r.shares - r.spent + r.credits
+def «I-LEFTOVER-REP» (leftover step total : Nat) (rows : List LeftoverShare) : Prop :=
+  0 < step ∧ (rows.map LeftoverShare.commitment).sum = total ∧
+  (rows.map LeftoverShare.share).sum = step * (leftover / step) ∧
+  ∀ r ∈ rows, r.share % step = 0 ∧
+    r.share * total < leftover * r.commitment + r.levels * step * total ∧
+    leftover * r.commitment < r.share * total + r.levels * step * total
 
-/-- Per outcome. A complete-set claim uses the same n for all three outcomes. -/
-def «I-RECOVERY-RIGHTS» (prev next : Right) (n : Nat) : Prop :=
-  prev.spent ≤ prev.shares ∧ n ≤ prev.amount ∧ next.shares = prev.shares ∧
-  next.credits = prev.credits - n ∧ next.spent = prev.spent + (n - prev.credits) ∧
-  next.childShares = prev.childShares
-
-theorem exact_spend {a b : Right} {n : Nat} (h : «I-RECOVERY-RIGHTS» a b n) :
-    b.amount + n = a.amount ∧ b.spent ≤ b.shares := by
-  unfold «I-RECOVERY-RIGHTS» Right.amount at *
+theorem leftover_residue {leftover step total : Nat} {rows : List LeftoverShare}
+    (h : «I-LEFTOVER-REP» leftover step total rows) :
+    (rows.map LeftoverShare.share).sum ≤ leftover ∧
+      leftover - (rows.map LeftoverShare.share).sum < step := by
+  have div := Nat.mod_add_div leftover step
+  have rem := Nat.mod_lt leftover h.1
+  rw [h.2.2.1]
   omega
 
 /-- Display conversion for an activated child. Its active second one is
@@ -127,65 +147,93 @@ theorem fork_balance {e t d p r n o : Nat} (h : «I-FORK-SHORTFALL» e t d p r n
 
 inductive BidAction
   | submit
-  | claim (filled : Nat)
+  | settle (filled : Nat)
+  | hold
   | repeatClaim
   | exportChoice (current : Nat)
 
+/-- `hold` keeps lots in a separate position. `settle` covers a losing bid with
+zero lots and every claim that credits lots to the bidder's own position. -/
 def «I-CLAIM-BEFORE-FORK» (action : BidAction) (pending remaining credited exported : Nat) : Prop :=
   match action with
   | .submit => remaining = pending + 1 ∧ credited = 0 ∧ exported = 0
-  | .claim filled => remaining + 1 = pending ∧ credited = filled ∧ exported = 0
+  | .settle filled => remaining + 1 = pending ∧ credited = filled ∧ exported = 0
+  | .hold => remaining = pending ∧ credited = 0 ∧ exported = 0
   | .repeatClaim => remaining = pending ∧ credited = 0 ∧ exported = 0
   | .exportChoice current => pending = 0 ∧ remaining = 0 ∧ credited = 0 ∧ exported = current
 
-/-! Auction projections. Prices are attoREP per lot except for the feed quote. -/
-def «I-FUNDED-PREFIX» (s : Sale) (filled : Nat) : Prop :=
-  Ranked s ∧ ∀ j, j ≤ filled ↔ s.fits j
+/-! Auction projections. Prices are attoREP per lot. -/
+def «I-WINNING-LOTS» (s : Sale) (filled price : Nat) : Prop :=
+  Ranked s ∧ (∀ j, 0 < j → j ≤ s.demand → s.limit j ≤ s.inventory / s.cap) ∧
+  filled = min s.cap s.demand ∧ (0 < filled → price = s.limit filled)
 
-theorem longest_prefix {s : Sale} (sorted : Ranked s) : «I-FUNDED-PREFIX» s s.filled :=
-  ⟨sorted, fits_iff sorted⟩
+/-- The cap on each bid means the REP for sale always covers the winners. -/
+theorem winners_funded {s : Sale} {filled price : Nat} (h : «I-WINNING-LOTS» s filled price) :
+    filled * price ≤ s.inventory := by
+  obtain ⟨_, capped, rfl, same⟩ := h
+  by_cases zero : min s.cap s.demand = 0
+  · simp [zero]
+  have le := capped (min s.cap s.demand) (by omega) (Nat.min_le_right _ _)
+  rw [same (by omega)]
+  exact Nat.le_trans (Nat.mul_le_mul (Nat.min_le_left _ _) le) (Nat.mul_div_le _ _)
 
-theorem higher_floor {s : Sale} {floor : Nat} (sorted : Ranked s) (h : s.floor ≤ floor) :
-    ({s with floor := floor} : Sale).filled ≤ s.filled := by
-  let raised := {s with floor := floor}
-  obtain ⟨cap, demand, budget⟩ := filledFits raised
-  apply (fits_iff sorted _).mpr
-  refine ⟨cap, demand, Nat.le_trans (Nat.mul_le_mul_left raised.filled ?_) budget⟩
-  simp only [Sale.price, raised]
-  omega
+/-- The general affordable prefix gives the same result without a price floor. -/
+theorem winning_lots_of_sale {s : Sale} (sorted : Ranked s) (free : s.floor = 0)
+    (capped : ∀ j, 0 < j → j ≤ s.demand → s.limit j ≤ s.inventory / s.cap) :
+    «I-WINNING-LOTS» s s.filled (s.price s.filled) :=
+  ⟨sorted, capped, filled_of_capped free capped, fun _ => by simp [Sale.price, free]⟩
 
-def «I-NET-PROCEEDS» (filled lot deficit gross net burned : Nat) : Prop :=
-  gross = filled * lot ∧ net = min gross deficit ∧ net + burned = gross
+/-- `kept` stays in the auction only if the token refuses the burn address. -/
+def «I-NET-PROCEEDS» (filled lot deficit gross net burned kept : Nat) (sinkAccepts : Bool) : Prop :=
+  gross = filled * lot ∧ net = min gross deficit ∧
+  burned = (if sinkAccepts then gross - net else 0) ∧ net + burned + kept = gross
 
-theorem reconciles (filled lot deficit : Nat) :
+theorem reconciles (filled lot deficit : Nat) (accepts : Bool) :
     let gross := filled * lot
-    «I-NET-PROCEEDS» filled lot deficit gross (min gross deficit) (gross - deficit) := by
-  refine ⟨rfl, rfl, ?_⟩
-  omega
+    let surplus := gross - deficit
+    «I-NET-PROCEEDS» filled lot deficit gross (min gross deficit)
+      (if accepts then surplus else 0) (if accepts then 0 else surplus) accepts := by
+  cases accepts <;> refine ⟨rfl, rfl, ?_, ?_⟩ <;> simp <;> omega
 
-def «I-AUCTION-ROUNDING» (deficit price multiplier lot : Nat) : Prop :=
-  ceilDiv deficit lot ≤ 1 ∨
-    lotFloor lot price multiplier * (10^18 * 10000 * 100) < lot * multiplier * 101 * price
+/-- REP lost when a lot's equal share is rounded down to the bid grid. -/
+def «I-AUCTION-ROUNDING» (inventory lots step maximum : Nat) : Prop :=
+  maximum = inventory / lots / step * step ∧
+  (lots ≤ 1 ∨ 100 * (inventory / lots - maximum) < inventory / lots)
 
-/-- Strictly below the ceiling of a rational is strictly below that rational. -/
-theorem opening_rounding {deficit minimum price multiplier : Nat} (hm : 0 < minimum) :
-    «I-AUCTION-ROUNDING» deficit price multiplier (finalLot deficit minimum price multiplier) := by
-  rcases (finalLotSized (deficit := deficit) (price := price) (multiplier := multiplier) hm).2 with one | many
-  · exact Or.inl one
+theorem opening_rounding {shortfall minimum inventory step : Nat}
+    (hm : 0 < minimum) (hs : 0 < step) :
+    «I-AUCTION-ROUNDING» inventory (targetLots shortfall minimum inventory step) step
+      (maximumBid shortfall minimum inventory step) := by
+  refine ⟨rfl, ?_⟩
+  by_cases many : 1 < targetLots shortfall minimum inventory step
   · right
-    unfold roundingLimit at many
-    exact Nat.lt_of_not_ge (fun h => (Nat.not_le.mpr many) ((ceilDiv_le (by decide)).mpr h))
+    have wide := wideLots hm hs many
+    have div := Nat.mod_add_div (inventory / targetLots shortfall minimum inventory step) step
+    have rem := Nat.mod_lt (inventory / targetLots shortfall minimum inventory step) hs
+    rw [Nat.mul_comm step] at div
+    unfold maximumBid
+    omega
+  · left
+    omega
 
-/-- The two 19,001-unit lots meet the grid after rounding, but exceed the
-tolerance against exact backing. Resizing must leave one 38,002-unit lot. -/
+/-- Three lots of 100 attoREP would each lose 16 to a grid of 21. The auction
+offers one lot instead. -/
 theorem dust_boundary :
-    ¬ «I-AUCTION-ROUNDING» 38002 (10^15) 10500 19001 ∧
-    finalLot 38002 19001 (10^15) 10500 = 38002 := by
+    ¬ «I-AUCTION-ROUNDING» 300 3 21 84 ∧ targetLots 3 1 300 21 = 1 ∧
+    maximumBid 3 1 300 21 = 294 := by
   unfold «I-AUCTION-ROUNDING»
   decide
 
-def «I-CLOSING-QUOTE» (q : Quote) (deadline exposure inventory : Nat) (eligible : Bool) : Prop :=
-  eligible = q.closing deadline exposure inventory
+/-- `records` holds branch choices, pledged REP, commitments, collateral and bids. -/
+def «I-AUCTION-PRICE-INDEPENDENCE» {Records Price Result : Type}
+    (result : Records → Price → Result) : Prop :=
+  ∀ records p q, result records p = result records q
+
+/-- Filling only lots that a reported price fully backs would break the rule. -/
+theorem backing_floor_reads_price :
+    ¬ «I-AUCTION-PRICE-INDEPENDENCE» (fun inventory price : Nat => inventory / price) := by
+  intro h
+  exact absurd (h 10 1 2) (by decide)
 
 /-- Cursor is a rank in the frozen price/time order, not a bid ID. -/
 structure Winner where
@@ -216,28 +264,25 @@ make the ordering check global, including the submission ID tie-break. -/
 structure TreeSummary where
   height : Nat
   lots : Nat
-  claimed : Nat
   keys : List (Nat × Nat)
 
 def priority (a b : Nat × Nat) := a.1 < b.1 ∨ (a.1 = b.1 ∧ a.2 < b.2)
 
 def «I-BID-TREE» (left right node : TreeSummary) (key : Nat × Nat)
-    (ownLots claimedWinning : Nat) : Prop :=
+    (ownLots : Nat) : Prop :=
   node.height = max left.height right.height + 1 ∧ left.height ≤ right.height + 1 ∧
   right.height ≤ left.height + 1 ∧ node.lots = left.lots + ownLots + right.lots ∧
-  node.claimed = left.claimed + claimedWinning + right.claimed ∧
   node.keys = left.keys ++ key :: right.keys ∧ node.keys.Pairwise priority ∧
   node.keys.length < 2^96 ∧ node.height ≤ 137
 
-def «I-EARLY-REFUND» (prior cap inventory minimum lots lot refund : Nat) : Prop :=
-  refund = if min cap (inventory / minimum) ≤ prior then lots * lot else 0
+/-- `prior` counts lots ranked ahead of the bid. -/
+def «I-EARLY-REFUND» (prior target lots lot refund : Nat) : Prop :=
+  refund = if target ≤ prior then lots * lot else 0
 
-theorem excluded_stays_excluded {prior cap inventory minimum prior' cap' floor : Nat}
-    (price : 0 < minimum) (excluded : min cap (inventory / minimum) ≤ prior)
-    (more : prior ≤ prior') (less : cap' ≤ cap) :
-    min cap' (inventory / max minimum floor) ≤ prior' := by
-  have : inventory / max minimum floor ≤ inventory / minimum :=
-    Nat.div_le_div_left (Nat.le_max_left minimum floor) price
+/-- Lots ranked ahead never decrease, so an excluded bid never fills. -/
+theorem excluded_stays_excluded {prior target prior' : Nat}
+    (excluded : target ≤ prior) (more : prior ≤ prior') (lots : Nat) :
+    min (prior' + lots) target - min prior' target = 0 := by
   omega
 
 def «I-CLAIM-ORDER» (rate lots preview first second : Nat) : Prop :=
@@ -251,7 +296,8 @@ theorem fixed_award {a b a' b' : Accumulator} {n x y : Nat}
     left.2.2.2.1, right.2.2.2.1, same]
 
 /-! Escalation results. A missing leader is distinct from outcome zero. -/
-def median (i y n : Nat) := max (min i y) (min (max i y) n)
+/-- The second-largest stake. -/
+def bindingCapital (i y n : Nat) := max (min i y) (min (max i y) n)
 
 def leader (i y n : Nat) : Option Nat :=
   if i > y ∧ i > n then some 0
@@ -259,13 +305,13 @@ def leader (i y n : Nat) : Option Nat :=
   else if n > i ∧ n > y then some 2
   else none
 
-def «I-MEDIAN-OUTCOME» (i y n cost threshold : Nat) (nonDecision : Bool) (outcome : Option Nat) : Prop :=
-  nonDecision = decide (threshold ≤ median i y n) ∧
-  outcome = (if cost ≤ median i y n then none
+def «I-BINDING-CAPITAL» (i y n cost threshold : Nat) (nonDecision : Bool) (outcome : Option Nat) : Prop :=
+  nonDecision = decide (threshold ≤ bindingCapital i y n) ∧
+  outcome = (if cost ≤ bindingCapital i y n then none
              else if i + y + n = 0 then some 0 else leader i y n)
 
-def «I-CURVE-CLOSE» (cost : Nat → Nat) (middle lastOpen : Nat) : Prop :=
-  cost lastOpen ≤ middle ∧ middle < cost (lastOpen + 1)
+def «I-CURVE-CLOSE» (cost : Nat → Nat) (binding lastOpen : Nat) : Prop :=
+  cost lastOpen ≤ binding ∧ binding < cost (lastOpen + 1)
 
 theorem close_unique {cost : Nat → Nat} {m a b : Nat}
     (ordered : ∀ i j, i ≤ j → cost i ≤ cost j)
@@ -310,29 +356,27 @@ structure Canonical where
   epoch : Nat
   stamp : Nat
   cashLimit : Nat
-  repLimit : Nat
 
-def «I-PRICE-UPDATES» (prev next : Canonical) (stamp price collateral base rep : Nat) : Prop :=
-  base ≤ collateral ∧ prev.stamp ≤ stamp ∧
-  next = (if prev.stamp < stamp
-    then ⟨price, prev.epoch + 1, stamp, (collateral - base) * 100, rep * 100⟩ else prev)
+/-- Only one report can be pending, so each accepted one is strictly newer. -/
+def «I-PRICE-UPDATES» (prev next : Canonical) (stamp price collateral base : Nat) : Prop :=
+  base ≤ collateral ∧ prev.stamp < stamp ∧
+  next = ⟨price, prev.epoch + 1, stamp, (collateral - base) * 100⟩
 
-theorem equal_stamp {a b : Canonical} {p c base rep : Nat}
-    (h : «I-PRICE-UPDATES» a b a.stamp p c base rep) : b = a := by
-  simpa using h.2.2
+theorem acceptance_advances {a b : Canonical} {t p c base : Nat}
+    (h : «I-PRICE-UPDATES» a b t p c base) : b.epoch = a.epoch + 1 ∧ a.stamp < b.stamp := by
+  obtain ⟨_, newer, rfl⟩ := h
+  exact ⟨rfl, newer⟩
 
 /-- At each completed recovery, the stored observation is the final report
-timestamp plus the challenge period. A later canonical fallback is separate. -/
+timestamp plus the challenge period. Only acceptance runs the sponsor's batch. -/
 def «I-REPORT-RECOVERY» (reported period observation now window : Nat)
     (accepted terminalBefore terminalAfter : Bool) (attempts : Nat) : Prop :=
   observation = reported + period ∧ (accepted = true → now < observation + window) ∧
-  terminalBefore = false ∧ terminalAfter = true ∧ attempts ≤ 1
-
-def «I-GROWTH-FLOOR» (canonical epoch floor proofEpoch effective : Nat) : Prop :=
-  effective = if epoch = proofEpoch then max canonical floor else canonical
+  terminalBefore = false ∧ terminalAfter = true ∧ attempts ≤ 1 ∧ (accepted = false → attempts = 0)
 
 /-- Index and owner for each attempted operation. A normal failed subcall
-is still an attempt. A reverted outer call produces no committed batch. -/
+is still an attempt. So is an operation skipped because the batch is past its
+deadline or outside its price bounds. A reverted outer call commits no batch. -/
 def «I-SPONSOR-ORDER» (sponsor count : Nat) (attempts : List (Nat × Nat)) : Prop :=
   attempts = (List.range count).map (fun i => (i, sponsor))
 

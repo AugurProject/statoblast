@@ -22,7 +22,7 @@ import { TokenId } from '../statoblast/tokens/TokenId.sol';
 contract TwoWayConstantProductRouter is IERC1155Receiver {
 	using SafeERC20Ops for IERC20;
 	struct EnterResult {
-		uint256 ethSpent;
+		uint256 spentRawCollateral;
 		// Minted complete sets: the opposite shares swapped and the INVALID shares kept.
 		uint256 completeSetShares;
 		uint256 additionalLongShares;
@@ -72,7 +72,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		BinaryOutcomes.BinaryOutcome longOutcome;
 		uint256 completeSetShares;
 		uint256 maxLongSharesIn;
-		uint256 minEthOut;
+		uint256 minRawCollateralOut;
 		address payable payoutRecipient;
 		address refundRecipient;
 		uint256 deadline;
@@ -116,20 +116,20 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 
 	// Position entry and liquidity
 
-	/// @notice Mints `mintAttoEth` of complete sets, swaps the opposite side for `longOutcome`, and sends the long position to `recipient`.
+	/// @notice Mints `mintRawCollateral` of complete sets, swaps the opposite side for `longOutcome`, and sends the long position to `recipient`.
 	/// @param budget The most collateral the mint and its purchase fee may spend. Send exactly `budget` as ETH for a
 	/// WETH-collateral pool (the unspent ETH is refunded), or send no ETH and approve `budget` of the collateral token.
-	function enterPosition(ITwoWayConstantProductPair pair, uint256 mintAttoEth, BinaryOutcomes.BinaryOutcome longOutcome, uint256 minLongSharesOut, address recipient, uint256 deadline, uint256 budget) external payable nonReentrant returns (EnterResult memory) {
-		return _enterPosition(pair, mintAttoEth, longOutcome, minLongSharesOut, recipient, deadline, _validatedBudget(budget));
+	function enterPosition(ITwoWayConstantProductPair pair, uint256 mintRawCollateral, BinaryOutcomes.BinaryOutcome longOutcome, uint256 minLongSharesOut, address recipient, uint256 deadline, uint256 budget) external payable nonReentrant returns (EnterResult memory) {
+		return _enterPosition(pair, mintRawCollateral, longOutcome, minLongSharesOut, recipient, deadline, _validatedBudget(budget));
 	}
 
 	/// @notice Creates the pool's pair if needed, then seeds an empty pair at `conditionalYesBpsValue` or adds liquidity
 	/// at an initialized pair's own price, subject to the caller's minimum and maximum deposit bounds. A zero
 	/// `conditionalYesBpsValue` only adds liquidity. `budget` is funded as in `enterPosition`.
-	function provideLiquidity(IQuestionLedger pool, uint256 mintAttoEth, uint256 conditionalYesBpsValue, uint256 maxYesUsed, uint256 maxNoUsed, uint256 minYesUsed, uint256 minNoUsed, uint256 minLiquidity, address recipient, uint256 deadline, uint256 budget) external payable nonReentrant returns (LiquidityResult memory) {
-		ITwoWayConstantProductPair pair = factory.getPair(pool);
-		if (address(pair) == address(0)) pair = factory.createPair(pool);
-		return _provideLiquidity(pair, LiquidityRequest({ cash: mintAttoEth, conditionalYesBps: conditionalYesBpsValue, maxYes: maxYesUsed, maxNo: maxNoUsed, minYes: minYesUsed, minNo: minNoUsed, minimumLiquidity: minLiquidity, recipient: recipient, deadline: deadline }), _validatedBudget(budget));
+	function provideLiquidity(IQuestionLedger questionLedger, uint256 mintRawCollateral, uint256 conditionalYesBpsValue, uint256 maxYesUsed, uint256 maxNoUsed, uint256 minYesUsed, uint256 minNoUsed, uint256 minLiquidity, address recipient, uint256 deadline, uint256 budget) external payable nonReentrant returns (LiquidityResult memory) {
+		ITwoWayConstantProductPair pair = factory.getPair(questionLedger);
+		if (address(pair) == address(0)) pair = factory.createPair(questionLedger);
+		return _provideLiquidity(pair, LiquidityRequest({ cash: mintRawCollateral, conditionalYesBps: conditionalYesBpsValue, maxYes: maxYesUsed, maxNo: maxNoUsed, minYes: minYesUsed, minNo: minNoUsed, minimumLiquidity: minLiquidity, recipient: recipient, deadline: deadline }), _validatedBudget(budget));
 	}
 
 	/// @dev Attached ETH selects native funding and must equal the budget; otherwise the router pulls collateral tokens.
@@ -143,10 +143,10 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		_validatePair(pair);
 		bool longYes = _isDirectionalOutcome(longOutcome);
 		require(recipient != address(0) && recipient != address(this), 'Invalid recipient');
-		IQuestionLedger pool = pair.questionLedger();
-		ShareBalances memory beforeBalances = _beginShareOperation(pool);
+		IQuestionLedger questionLedger = pair.questionLedger();
+		ShareBalances memory beforeBalances = _beginShareOperation(questionLedger);
 		(uint256 yesBefore, uint256 noBefore) = pair.getReserves();
-		(uint256 spent, uint256 minted) = _mintCompleteSets(pool, cash, budget, beforeBalances);
+		(uint256 spent, uint256 minted) = _mintCompleteSets(questionLedger, cash, budget, beforeBalances);
 		_approvePair(pair);
 		uint256 additionalLong = pair.swapExactInput(!longYes, minted, 0, address(this), deadline);
 		uint256 totalLong = minted + additionalLong;
@@ -155,18 +155,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		(uint256 yesAfter, uint256 noAfter) = pair.getReserves();
 		_endShareOperation(beforeBalances);
 		_refundBudget(spent, budget);
-		result = EnterResult({ ethSpent: spent, completeSetShares: minted, additionalLongShares: additionalLong, totalLongShares: totalLong, conditionalYesBpsBefore: TwoWayConstantProductMath.conditionalYesBps(yesBefore, noBefore), conditionalYesBpsAfter: TwoWayConstantProductMath.conditionalYesBps(yesAfter, noAfter) });
-	}
-
-	function removeLiquidityWithPermit(ITwoWayConstantProductPair pair, uint256 liquidity, uint256 minYesOut, uint256 minNoOut, address recipient, uint256 deadline, uint8 v, bytes32 r, bytes32 s) external nonReentrant returns (uint256 yesOut, uint256 noOut) {
-		_validatePair(pair);
-		require(recipient != address(0) && recipient != address(this), 'Invalid recipient');
-		try pair.permit(msg.sender, address(this), liquidity, deadline, v, r, s) {} catch {
-			require(pair.allowance(msg.sender, address(this)) >= liquidity, 'LP permit or allowance');
-		}
-		// A registered pair's transferFrom returns true or reverts.
-		pair.transferFrom(msg.sender, address(this), liquidity);
-		return pair.removeLiquidity(liquidity, minYesOut, minNoOut, recipient, deadline);
+		result = EnterResult({ spentRawCollateral: spent, completeSetShares: minted, additionalLongShares: additionalLong, totalLongShares: totalLong, conditionalYesBpsBefore: TwoWayConstantProductMath.conditionalYesBps(yesBefore, noBefore), conditionalYesBpsAfter: TwoWayConstantProductMath.conditionalYesBps(yesAfter, noAfter) });
 	}
 
 	// Share callbacks and redemption
@@ -242,10 +231,10 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		ISecurityPool securityPool = ISecurityPool(context.request.questionLedger.securityPoolFactory().securityPoolOf(context.request.questionLedger));
 		IERC20 collateral = securityPool.collateralToken();
 		uint256 collateralBefore = collateral.balanceOf(address(this));
-		context.request.questionLedger.redeemCompleteSet(context.request.completeSetShares, context.request.minEthOut, context.request.deadline);
+		context.request.questionLedger.redeemCompleteSet(context.request.completeSetShares, context.request.minRawCollateralOut, context.request.deadline);
 		uint256 collateralOut = collateral.balanceOf(address(this)) - collateralBefore;
-		require(collateralOut >= context.request.minEthOut && collateralOut > 0, 'Minimum ETH output');
-		if (address(collateral) == address(context.request.questionLedger.priceFeed().weth())) {
+		require(collateralOut >= context.request.minRawCollateralOut && collateralOut > 0, 'Minimum collateral output');
+		if (address(collateral) == address(_weth(context.request.questionLedger))) {
 			expectedEthSender = address(collateral);
 			IWeth9(address(collateral)).withdraw(collateralOut);
 			expectedEthSender = address(0);
@@ -269,7 +258,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 			// Derive metadata only after the configured factory's registry authenticates this ledger.
 			require(factory.securityPoolFactory().securityPoolOf(request.questionLedger) != address(0), 'Noncanonical question ledger');
 		}
-		uint248 universe = request.questionLedger.universeId();
+		uint256 universe = request.questionLedger.universeId();
 		context.shareToken = address(request.questionLedger.shareToken());
 		(context.invalidTokenId, context.yesTokenId, context.noTokenId) = _tokenIds(universe);
 		context.request = request;
@@ -313,9 +302,9 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 	function _provideLiquidity(ITwoWayConstantProductPair pair, LiquidityRequest memory request, uint256 budget) private returns (LiquidityResult memory result) {
 		_validatePair(pair);
 		require(request.recipient != address(0) && request.recipient != address(this), 'Invalid recipient');
-		IQuestionLedger pool = pair.questionLedger();
-		ShareBalances memory beforeBalances = _beginShareOperation(pool);
-		(uint256 spent, uint256 minted) = _mintCompleteSets(pool, request.cash, budget, beforeBalances);
+		IQuestionLedger questionLedger = pair.questionLedger();
+		ShareBalances memory beforeBalances = _beginShareOperation(questionLedger);
+		(uint256 spent, uint256 minted) = _mintCompleteSets(questionLedger, request.cash, budget, beforeBalances);
 		_approvePair(pair);
 		uint256 yesUsed;
 		uint256 noUsed;
@@ -338,30 +327,37 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 	}
 
 	/// @dev Mints complete sets to this router and returns the shares minted per outcome, measured from the start balances.
-	function _mintCompleteSets(IQuestionLedger pool, uint256 cash, uint256 budget, ShareBalances memory beforeBalances) private returns (uint256 spent, uint256 minted) {
+	function _mintCompleteSets(IQuestionLedger questionLedger, uint256 cash, uint256 budget, ShareBalances memory beforeBalances) private returns (uint256 spent, uint256 minted) {
 		require(cash > 0, 'Mint amount is zero');
-		address root = pool.securityPoolFactory().securityPoolOf(pool);
+		address root = questionLedger.securityPoolFactory().securityPoolOf(questionLedger);
 		require(root != address(0), 'Question has no security pool');
-		// Quote after the same-block capital/fee checkpoint used by purchase.
-		pool.refreshSecurityPoolFees();
 		ISecurityPool securityPool = ISecurityPool(root);
-		uint248 universe = pool.universeId();
-		uint256 questionId = pool.questionId();
-		uint256 fee = securityPool.settlement().purchaseQuote(universe, questionId, cash);
+		uint256 universe = questionLedger.universeId();
+		// Quote after the same-block capital/fee checkpoint used by purchase. Position 0 does not exist,
+		// so the reduction only reserves final claims.
+		securityPool.underwriterLedger(universe).tryExecuteReduction(0);
+		questionLedger.refreshSecurityPoolFees();
+		uint256 questionId = questionLedger.questionId();
+		uint256 fee = securityPool.collateralCustody().purchaseQuote(universe, questionId, cash);
 		spent = cash + fee;
 		IERC20 collateral = securityPool.collateralToken();
 		require(spent <= budget, 'Purchase fee exceeds budget');
 		if (msg.value == 0) {
 			Collateral.pull(collateral, msg.sender, address(this), spent);
 		} else {
-			require(address(collateral) == address(pool.priceFeed().weth()), 'Send no ETH for non-WETH collateral');
+			require(address(collateral) == address(_weth(questionLedger)), 'Send no ETH for non-WETH collateral');
 			IWeth9(address(collateral)).deposit{ value: spent }();
 		}
-		collateral.safeApprove(address(securityPool.settlement()), spent);
+		collateral.safeApprove(address(securityPool.collateralCustody()), spent);
 		securityPool.createCompleteSet(universe, questionId, cash, address(this), 0, spent - cash);
 		ShareBalances memory afterBalances = _balances();
 		minted = afterBalances.invalidShares - beforeBalances.invalidShares;
 		require(minted > 0 && minted == afterBalances.yesShares - beforeBalances.yesShares && minted == afterBalances.noShares - beforeBalances.noShares, 'Unequal complete set');
+	}
+
+	/// @dev Every feed of the factory is a proxy of one implementation, which fixes the WETH address.
+	function _weth(IQuestionLedger questionLedger) private view returns (IWeth9) {
+		return questionLedger.securityPoolFactory().sharedPriceFeedImplementation().weth();
 	}
 
 	function _refundBudget(uint256 spent, uint256 budget) private {
@@ -384,10 +380,10 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 
 	// Share balances and transfers
 
-	function _beginShareOperation(IQuestionLedger pool) private returns (ShareBalances memory) {
+	function _beginShareOperation(IQuestionLedger questionLedger) private returns (ShareBalances memory) {
 		shareCallbackMode = ShareCallbackMode.Mint;
-		callbackPool = pool;
-		callbackShareToken = ITradingShareToken(address(pool.shareToken()));
+		callbackPool = questionLedger;
+		callbackShareToken = ITradingShareToken(address(questionLedger.shareToken()));
 		return _balances();
 	}
 
@@ -406,7 +402,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		balances.noShares = callbackShareToken.balanceOf(address(this), noId);
 	}
 
-	function _tokenIds(uint248 universe) private pure returns (uint256 invalidId, uint256 yesId, uint256 noId) {
+	function _tokenIds(uint256 universe) private pure returns (uint256 invalidId, uint256 yesId, uint256 noId) {
 		invalidId = TokenId.getTokenId(universe, BinaryOutcomes.BinaryOutcome.Invalid);
 		yesId = TokenId.getTokenId(universe, BinaryOutcomes.BinaryOutcome.Yes);
 		noId = TokenId.getTokenId(universe, BinaryOutcomes.BinaryOutcome.No);

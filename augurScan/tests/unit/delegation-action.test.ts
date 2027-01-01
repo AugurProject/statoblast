@@ -12,7 +12,7 @@ const wrapped = (execution: `0x${string}`, mode = zeroHash) => encodeFunctionDat
 test('decodes a shared security pool capital deposit inside a delegation', () => {
 	const depositAbi = parseAbi(['function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)'])
 	const deposit = encodeFunctionData({ abi: depositAbi, functionName: 'depositAndSetHealthTarget', args: [110n * 10n ** 18n, 12000n] })
-	const decoded = decodeAction(undefined, wrapped(concatHex([target, toHex(0n, { size: 32 }), deposit])), new Map([[target.toLowerCase(), 'Security pool capital']]), new Map(), new Map([[target.toLowerCase(), 'securityPoolCapitalLedger']]))
+	const decoded = decodeAction(undefined, wrapped(concatHex([target, toHex(0n, { size: 32 }), deposit])), new Map([[target.toLowerCase(), 'Security pool capital']]), new Map(), new Map([[target.toLowerCase(), 'securityPoolUnderwriterLedger']]))
 	expect(decoded.status).toBe('decoded')
 	expect(decoded.summary).toContain('Security pool capital')
 	expect(decoded.summary).toContain('depositAndSetHealthTarget')

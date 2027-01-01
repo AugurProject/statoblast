@@ -18,7 +18,6 @@ const RECOVERY_OPERATIONS = [
 	'statoblast.auction.finalize-route',
 	'statoblast.auction.refund',
 	'statoblast.auction.settle-bids',
-	'statoblast.auction.start',
 	'statoblast.complete-set.redeem',
 	'statoblast.escalation.sweep-residual',
 	'statoblast.escalation.withdraw',
@@ -28,8 +27,8 @@ const RECOVERY_OPERATIONS = [
 	'statoblast.pool.checkpoint-fees',
 	'statoblast.shares.redeem-winning',
 	'statoblast.capital.claim',
-	'statoblast.capital.retire',
-	'statoblast.capital.serve-retirement',
+	'statoblast.capital.reduce-to-zero',
+	'statoblast.capital.try-execute-reduction',
 	'statoblast.capital.withdraw',
 	'trading.complete-set.redeem',
 	'trading.liquidity.remove',
@@ -125,15 +124,14 @@ const RETIREMENT_OPERATION_ORDER = [
 	'statoblast.auction.settle-bids',
 	'statoblast.auction.claim-bids',
 	'statoblast.capital.claim',
-	'statoblast.capital.retire',
-	'statoblast.capital.serve-retirement',
+	'statoblast.capital.reduce-to-zero',
+	'statoblast.capital.try-execute-reduction',
 	'statoblast.capital.withdraw',
 	'statoblast.complete-set.redeem',
 	'statoblast.shares.redeem-winning',
 	'trading.liquidity.remove',
 	'trading.complete-set.redeem',
 	'trading.position.exit',
-	'statoblast.auction.start',
 	'statoblast.auction.finalize-route',
 	'statoblast.escalation.sweep-residual',
 ] as const
@@ -166,10 +164,10 @@ export function retirementPlanAllowed(plan: OperationPlan, snapshot: EcosystemSn
 function exitPlanWithinLossLimit(plan: OperationPlan, maximumExitLossBps: number) {
 	if (plan.definitionId !== 'trading.position.exit') return true
 	const maximumLong = plan.metadata['maximumLong']
-	const minimumEth = plan.metadata['minimumEthAttoEth']
-	if (typeof maximumLong !== 'string' || typeof minimumEth !== 'string') return false
+	const minimumRawCollateral = plan.metadata['minimumRawCollateral']
+	if (typeof maximumLong !== 'string' || typeof minimumRawCollateral !== 'string') return false
 	const input = BigInt(maximumLong)
-	const output = BigInt(minimumEth)
+	const output = BigInt(minimumRawCollateral)
 	return input > 0n && output * 10_000n >= input * BigInt(10_000 - maximumExitLossBps)
 }
 

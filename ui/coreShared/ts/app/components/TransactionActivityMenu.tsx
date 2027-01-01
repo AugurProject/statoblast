@@ -15,6 +15,7 @@ import { buildTransactionExplorerUrl } from '../../wallet/networkProfile.js'
 import type { BadgeTone } from '../../types/components.js'
 
 function getStatusPresentation(entry: TransactionActivityEntry): { label: string; tone: BadgeTone } {
+	if (entry.status === 'expired') return { label: copy.dropped, tone: 'warning' }
 	if (entry.status === 'pending') return { label: commonCopy.pending, tone: 'pending' }
 	if (entry.status === 'confirmed') return { label: transactionCopy.confirmed, tone: 'ok' }
 	switch (entry.failureKind) {

@@ -876,6 +876,9 @@
 }
 
 .statoblast-universe-panel {
+	grid-template-columns: minmax(0, 1fr);
+	white-space: normal;
+	overflow-wrap: anywhere;
 	display: grid;
 	gap: var(--space-3);
 	padding: var(--space-4);
@@ -1201,6 +1204,13 @@
 	background: var(--surface-inset);
 }
 
+@media (max-width: 40rem) {
+	.view-tabs.statoblast-stress-drops .view-tab {
+		padding-inline: var(--space-1);
+		min-inline-size: 2.75rem;
+	}
+}
+
 .statoblast-capital-layout {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(16rem, 0.4fr);
@@ -1233,12 +1243,12 @@
 }
 
 .statoblast-marked-meter,
-.statoblast-retirement-queue {
+.statoblast-reduction-queue {
 	position: relative;
 }
 
 .statoblast-marked-meter > span,
-.statoblast-retirement-queue > span {
+.statoblast-reduction-queue > span {
 	position: absolute;
 	inset-block: 0;
 	inline-size: 2px;
@@ -1274,13 +1284,13 @@
 	text-align: start;
 }
 
-.statoblast-retirement-queue {
+.statoblast-reduction-queue {
 	margin-block: var(--space-2);
 	block-size: 0.75rem;
 	background: var(--accent);
 }
 
-.statoblast-retirement-queue > div {
+.statoblast-reduction-queue > div {
 	block-size: 100%;
 	background: var(--divider-strong);
 }
@@ -1377,14 +1387,12 @@
 	border-block-end: 1px solid var(--divider-strong);
 }
 
-.statoblast-fork-workflow,
-.statoblast-share-recovery-workflow {
+.statoblast-fork-workflow {
 	margin: 0;
 	padding-inline-start: var(--space-5);
 }
 
-.statoblast-fork-workflow > li::marker,
-.statoblast-share-recovery-workflow > li::marker {
+.statoblast-fork-workflow > li::marker {
 	color: var(--muted);
 }
 
@@ -1392,19 +1400,13 @@
 	color: var(--success);
 }
 
-.statoblast-recovery-picker {
+.statoblast-fork-question-picker {
 	display: grid;
 	gap: var(--space-2);
 	min-inline-size: 0;
 }
 
-.statoblast-recovery-rights {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--space-2) var(--space-3);
-}
-
-.statoblast-recovery-transfer > :not(summary) {
+.statoblast-fork-question > :not(summary) {
 	margin-block-start: var(--space-3);
 }
 
@@ -2572,6 +2574,11 @@
 	margin-inline-start: var(--space-2);
 	color: var(--success);
 }
+.statoblast-report-short-reply {
+	display: grid;
+	gap: var(--space-1);
+	margin-block-start: var(--space-1);
+}
 .statoblast-stake-bar {
 	display: flex;
 	height: 0.75rem;
@@ -2685,6 +2692,9 @@
 .statoblast-liquidation-lookup .actions {
 	margin: 0;
 }
+.actions.statoblast-takeover-actions {
+	align-items: flex-start;
+}
 .statoblast-liquidation-timeline,
 .statoblast-liquidation-reward-values {
 	display: grid;
@@ -2716,6 +2726,28 @@
 .statoblast-liquidation-comparison dd,
 .statoblast-liquidation-reward-values dd {
 	margin: 0;
+}
+.statoblast-report-takeover {
+	display: grid;
+	gap: var(--space-4);
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.statoblast-report-takeover .statoblast-choice-confirmation {
+	margin: 0;
+	min-block-size: 0;
+	padding-block: var(--space-1);
+}
+.statoblast-report-takeover-heading {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--space-2);
+}
+.statoblast-report-takeover .statoblast-liquidation-comparison {
+	display: grid;
+	gap: var(--space-2);
 }
 .statoblast-liquidation-limits {
 	display: grid;
@@ -3130,6 +3162,11 @@
 	flex-wrap: wrap;
 	gap: var(--space-2) var(--space-5);
 	margin: 0;
+}
+
+.statoblast-auction-ask-legend > :last-child {
+	margin-inline-start: auto;
+	text-align: end;
 }
 
 .statoblast-auction-ask-legend dt {

@@ -66,7 +66,7 @@ async function confirmFinalizedCheckpointReceipt(readers: readonly CanonicalBloc
 			}
 		}),
 	)
-	const observations = availableSettledValues(settled)
+	const observations = availableSettledValues(settled, { requirement, endpointOf: observation => observation.endpoint })
 	if (observations.length < requirement) {
 		throw new ConnectivityDegradedError(`${label} finalized checkpoint requires at least ${requirement === 1 ? 'one available RPC endpoint' : 'two available independent RPC endpoints'}`)
 	}
@@ -106,7 +106,7 @@ async function confirmDescendantReceipt(readers: readonly CanonicalBlockReader[]
 				head: await candidate.reader.getBlockNumber(),
 			})),
 		)
-		const heads = availableSettledValues(settledHeads)
+		const heads = availableSettledValues(settledHeads, { requirement, endpointOf: candidate => candidate.endpoint })
 		if (heads.length < requirement) throw new ConnectivityDegradedError(`${label} finality head requires at least ${requirement === 1 ? 'one available RPC endpoint' : 'two available independent RPC endpoints'}`)
 		capableReaders = heads.filter(candidate => candidate.head >= finalityBlockNumber)
 		if (capableReaders.length < requirement) return false

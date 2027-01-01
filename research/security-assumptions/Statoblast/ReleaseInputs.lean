@@ -53,14 +53,14 @@ theorem changed_policy :
     admission (fun c => c = false) policy ∧ ¬ admission (fun _ => True) policy := by
   simp [admission]
 
-inductive Action | reject | canonical | equalTime | advance
+inductive Action | reject | advance
   deriving DecidableEq, Repr
 
 inductive Step | defer | retire | proceed
   deriving DecidableEq, Repr
 
 /-- Only the gate in _completeReport. 'proceed' grants entry into the
-operations path. It neither implies a new canonical mark nor operation success. -/
+operations path. It does not imply that any operation succeeds. -/
 def gate (action : Action) (fee ceiling : Nat) : Step :=
   if action = .reject then .retire else if fee > ceiling then .defer else .proceed
 
@@ -108,9 +108,9 @@ theorem window_iff (c : Nat) (xs : List Attempt) :
       · simp [h, expensive, Nat.le_of_not_gt expensive]
 
 theorem aligned :
-    run 33 [⟨.advance, 34⟩, ⟨.canonical, 33⟩] = .proceed ∧
+    run 33 [⟨.advance, 34⟩, ⟨.advance, 33⟩] = .proceed ∧
     run 33 [⟨.advance, 34⟩, ⟨.reject, 33⟩] = .retire ∧
-    run 33 [⟨.canonical, 34⟩] = .defer := by decide
+    run 33 [⟨.advance, 34⟩] = .defer := by decide
 
 /-- All premises below refer to the same invocation and booked amount. -/
 theorem receipt_of_delivery {m : Settlement.Movement} {n : Nat}

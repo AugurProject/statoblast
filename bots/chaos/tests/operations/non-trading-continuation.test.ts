@@ -1,6 +1,6 @@
 import { capitalFixture } from '../support/security-pool-fixtures.ts'
 import { describe, expect, test } from 'bun:test'
-import { genesisReputationTokenAbi, openOracleAbi, questionLedgerAbi, securityPoolCapitalLedgerAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
+import { genesisReputationTokenAbi, openOracleAbi, questionLedgerAbi, securityPoolUnderwriterLedgerAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
 import { reevaluateOperationContinuation } from '../../src/operations/catalog.ts'
 import { eligibleOperationPlans } from '../support/operation-plans.ts'
 import type { EcosystemSnapshot, OperationPlan } from '../../src/operations/types.ts'
@@ -77,7 +77,7 @@ function disputeSnapshot() {
 describe('non-Trading exact approval continuations', () => {
 	test('keeps persisted principal exact after inbound inventory for every approval workflow', () => {
 		const cases: Array<{
-			abi: typeof openOracleAbi | typeof zoltarAbi | typeof securityPoolCapitalLedgerAbi | typeof questionLedgerAbi
+			abi: typeof openOracleAbi | typeof zoltarAbi | typeof securityPoolUnderwriterLedgerAbi | typeof questionLedgerAbi
 			definitionId: string
 			prepare(snapshot: EcosystemSnapshot): void
 		}> = [
@@ -103,7 +103,7 @@ describe('non-Trading exact approval continuations', () => {
 			},
 			{ abi: zoltarAbi, definitionId: 'zoltar.rep.burn', prepare: () => undefined },
 			{
-				abi: securityPoolCapitalLedgerAbi,
+				abi: securityPoolUnderwriterLedgerAbi,
 				definitionId: 'statoblast.capital.deposit',
 				prepare: snapshot => {
 					snapshot.securityPoolCapital = [capitalFixture(snapshot)]
@@ -167,7 +167,7 @@ describe('non-Trading exact approval continuations', () => {
 		if (poolApproval === undefined) throw new Error('Missing vault approval')
 		const poolConfirmed = confirmApproval(poolSnapshot, poolApproval)
 		capital.frozen = true
-		expectOnlyExactRevokes(continuation(poolSnapshot, deposit, [poolConfirmed]), [{ spender: capital.capitalLedger, token: poolApproval.to }])
+		expectOnlyExactRevokes(continuation(poolSnapshot, deposit, [poolConfirmed]), [{ spender: capital.underwriterLedger, token: poolApproval.to }])
 
 		const depositSnapshot = snapshotFixture()
 		const escalation = requiredPlan(depositSnapshot, 'statoblast.escalation.deposit-wallet-rep')

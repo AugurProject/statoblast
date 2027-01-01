@@ -381,7 +381,7 @@ export function StatoblastWatchlist({ enabled, universe, owner, environmentKey, 
 											)}
 										</td>
 										<td role='cell'>
-											{row?.status === 'unprepared-question' && entityLink(entity, entity.pool, { kind: 'pool', pool: entity.pool, tab: 'fork' }, universe, pageCopy.forkRecovery)}
+											{row?.status === 'unprepared-question' && entityLink(entity, entity.pool, { kind: 'pool', pool: entity.pool, tab: 'fork' }, universe, pageCopy.forkTab)}
 											{row?.status !== 'unprepared-question' && reason !== undefined && (
 												<button type='button' className='secondary' onClick={() => remove(entity)}>
 													{pageCopy.remove}
@@ -419,7 +419,7 @@ export function StatoblastWatchlist({ enabled, universe, owner, environmentKey, 
 								const priceStatus = row?.priceValid ? pageCopy.repPriceCurrent : pageCopy.repPriceDue
 								let open = entityLink(entity, entity.pool)
 								if (frozen && row?.forkBranchReady && row.forkChildUniverse !== undefined) open = entityLink(entity, entity.pool, undefined, row.forkChildUniverse)
-								else if (frozen) open = entityLink(entity, entity.pool, { kind: 'pool', pool: entity.pool, tab: 'fork' }, universe, row?.forkChoiceRecorded ? pageCopy.open : pageCopy.forkRecovery)
+								else if (frozen) open = entityLink(entity, entity.pool, { kind: 'pool', pool: entity.pool, tab: 'fork' }, universe, row?.forkChoiceRecorded ? pageCopy.open : pageCopy.forkTab)
 								const placeholder = row === undefined && loading ? <span className='skeleton-line' aria-hidden='true' /> : pageCopy.emptyCell
 								const used = getVisualRatio({ value: row?.demand, maxValue: row?.capacity })
 								return (

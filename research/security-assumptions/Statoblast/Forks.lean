@@ -233,7 +233,7 @@ theorem fullRetentionWithValuableSibling :
   unfold ARetention AExpansionCap
   decide
 
-/-! ## Phase 8. Snapshot amounts, opening and closing.
+/-! ## Phase 8. Snapshot amounts and the repair auction.
 
     Values are mathematical naturals, with no overflow or token failures.
     Monetary quantities are raw collateral or attoREP. Positive denominators
@@ -258,8 +258,7 @@ theorem parentShare_iff {cash chosen total goal : Nat} (h : 0 < total) :
     goal ≤ parentShare cash chosen total ↔ goal * total ≤ cash * chosen :=
   Nat.le_div_iff_mul_le h
 
-/-- Cash that must stay available for all children cannot exceed source cash.
-    This requires disjoint commitments, independently of chosen REP. -/
+/-- Shares of disjoint amounts cannot together exceed the source cash. -/
 theorem parentBudget {cash total : Nat} (chosen : List Nat)
     (ht : 0 < total) (disjoint : chosen.sum ≤ total) :
     (chosen.map (fun x => parentShare cash x total)).sum ≤ cash := by
@@ -272,6 +271,45 @@ theorem parentBudget {cash total : Nat} (chosen : List Nat)
       simp only [List.map_cons, List.sum_cons, Nat.add_mul, Nat.mul_add]
       exact Nat.add_le_add (Nat.div_mul_le_self (cash * x) total) ih
   exact Nat.le_of_mul_le_mul_right (Nat.le_trans (bound chosen) (Nat.mul_le_mul_left cash disjoint)) ht
+
+/-- Source cash a branch carries. `pledged` is all REP pledged at the source,
+    `chosen` is the REP that chose any branch and `own` is the REP that chose
+    this one. What no branch carries stays locked. -/
+def carried (cash pledged chosen own limit : Nat) :=
+  if own = 0 then 0
+  else max (parentShare cash own pledged) (min (parentShare cash own chosen) limit)
+
+/-- Cash limit from the commitment that came along. 6000 is 60% in basis points. -/
+def carryLimit (commitment multiplier : Nat) :=
+  commitment * (multiplier * 6000) / (10000 * 10000)
+
+theorem ownShare_le_carried (cash pledged chosen own limit : Nat) :
+    parentShare cash own pledged ≤ carried cash pledged chosen own limit := by
+  unfold carried
+  split
+  · simp [parentShare, *]
+  · exact Nat.le_max_left _ _
+
+theorem carried_le_chosenShare {cash pledged chosen own limit : Nat}
+    (pos : 0 < chosen) (subset : chosen ≤ pledged) :
+    carried cash pledged chosen own limit ≤ parentShare cash own chosen := by
+  unfold carried
+  split
+  · exact Nat.zero_le _
+  · exact Nat.max_le.mpr ⟨Nat.div_le_div_left subset pos, Nat.min_le_left _ _⟩
+
+/-- Every branch may use its own limit. Together they stay within source cash. -/
+theorem carriedBudget {cash pledged chosen : Nat} (branches : List (Nat × Nat))
+    (pos : 0 < chosen) (subset : chosen ≤ pledged)
+    (disjoint : (branches.map Prod.fst).sum ≤ chosen) :
+    (branches.map fun b => carried cash pledged chosen b.1 b.2).sum ≤ cash := by
+  refine Nat.le_trans ?_ (parentBudget (cash := cash) _ pos disjoint)
+  clear disjoint
+  induction branches with
+  | nil => simp
+  | cons b bs ih =>
+    simp only [List.map_cons, List.sum_cons]
+    exact Nat.add_le_add (carried_le_chosenShare pos subset) ih
 
 def scaledTarget (units numerator denominator carry : Nat) :=
   ceilDiv (ceilDiv (units * numerator) denominator + carry) (10 ^ 9)
@@ -290,101 +328,61 @@ def Source.target (s : Source) : Nat :=
   then s.cash
   else scaledTarget s.units s.numerator s.denominator 0
 
-def createsSale (units inventory deficit minimum : Nat) : Bool :=
-  decide (0 < units ∧ 0 < inventory ∧ minimum ≤ deficit)
-
-structure Quote where
-  settled : Nat
-  validUntil : Nat
-  acceptedCash : Nat
-  acceptedRep : Nat
-  price : Nat
-
-def Quote.funded (q : Quote) (atTime exposure inventory : Nat) : Bool :=
-  decide (0 < q.settled ∧ q.settled ≤ atTime ∧
-    exposure ≤ q.acceptedCash ∧ inventory ≤ q.acceptedRep)
-
-def Quote.opening (q : Quote) (now deadline initialExposure finalExposure inventory : Nat) : Bool :=
-  decide (now + 86400 ≤ deadline ∧ now < q.validUntil) &&
-    q.funded now initialExposure inventory && q.funded now finalExposure inventory
-
-def Quote.closing (q : Quote) (deadline exposure inventory : Nat) : Bool :=
-  q.funded deadline exposure inventory && decide (deadline ≤ q.settled + 86400)
-
-def requiredRep (lot price multiplier : Nat) :=
-  ceilDiv (ceilDiv (lot * price) (10 ^ 18) * multiplier) 10000
-
+/-- Smallest REP step for which a lot's REP converts to a price exactly. -/
 def grid (multiplier : Nat) := multiplier / Nat.gcd multiplier 10000
 
-def lotFloor (lot price multiplier : Nat) :=
-  ceilDiv (requiredRep lot price multiplier) (grid multiplier) * grid multiplier
+/-- At most twice the unchosen REP that the repair stands for. `departed` is
+    the commitment that did not choose this branch. -/
+def repToSell (unchosen shortfall required commitment departed minimum : Nat) :=
+  min unchosen (max (2 * unchosen * (shortfall * commitment) / (required * departed))
+    (2 * unchosen * minimum / departed))
 
-def lotSize (deficit requested minimum : Nat) :=
-  max minimum (ceilDiv deficit requested)
+theorem repToSell_le (u s r c d m : Nat) : repToSell u s r c d m ≤ u := Nat.min_le_left _ _
 
-/-- At opening, compare the grid floor to 101% of the *unrounded* backing.
-Both the attoREP ceiling and the grid ceiling count against this limit. -/
-def roundingLimit (lot price multiplier : Nat) :=
-  ceilDiv (lot * multiplier * 101 * price) (10 ^ 18 * 10000 * 100)
+/-! Lot sizing reads only the shortfall, the REP for sale and the grid.
+    No price enters the auction. -/
 
-/-- Each resize at least halves the previous lot count. Recursing on a
-    separate bound keeps this executable without trusting a loop invariant. -/
-def resize (deficit minimum price multiplier : Nat) : Nat → Nat → Nat
-  | 0, lot => lot
-  | fuel + 1, lot =>
-    let count := ceilDiv deficit lot
-    if 1 < count ∧ roundingLimit lot price multiplier ≤ lotFloor lot price multiplier
-    then resize deficit minimum price multiplier fuel (lotSize deficit (count / 2) minimum)
-    else lot
+def requestedLots (shortfall minimum inventory step : Nat) :=
+  max 1 (min (shortfall / minimum) (inventory / (100 * step)))
 
-def initialLot (deficit minimum : Nat) := lotSize deficit (max 1 (deficit / minimum)) minimum
+def lotSize (shortfall minimum inventory step : Nat) :=
+  max minimum (ceilDiv shortfall (requestedLots shortfall minimum inventory step))
 
-def finalLot (deficit minimum price multiplier : Nat) :=
-  let initial := initialLot deficit minimum
-  resize deficit minimum price multiplier (ceilDiv deficit initial) initial
+def targetLots (shortfall minimum inventory step : Nat) :=
+  ceilDiv shortfall (lotSize shortfall minimum inventory step)
 
-theorem resizeStep {deficit minimum requested : Nat}
-    (hm : 0 < minimum) (hr : 0 < requested) :
-    ceilDiv deficit (lotSize deficit requested minimum) ≤ requested := by
-  have h : 0 < lotSize deficit requested minimum := Nat.lt_of_lt_of_le hm (Nat.le_max_left _ _)
-  rw [ceilDiv_le h, Nat.mul_comm]
-  exact (ceilDiv_le hr).mp (Nat.le_max_right _ _)
+/-- Highest REP per lot a bid may ask, an equal share of the REP for sale. -/
+def maximumBid (shortfall minimum inventory step : Nat) :=
+  inventory / targetLots shortfall minimum inventory step / step * step
 
-def sized (deficit price multiplier lot : Nat) : Prop :=
-  ceilDiv deficit lot ≤ 1 ∨
-    lotFloor lot price multiplier < roundingLimit lot price multiplier
+theorem lotSize_pos {shortfall minimum inventory step : Nat} (hm : 0 < minimum) :
+    0 < lotSize shortfall minimum inventory step :=
+  Nat.lt_of_lt_of_le hm (Nat.le_max_left _ _)
 
-theorem resizeStops {deficit minimum price multiplier fuel lot : Nat}
-    (hm : 0 < minimum) (hl : minimum ≤ lot) (enough : ceilDiv deficit lot ≤ fuel) :
-    minimum ≤ resize deficit minimum price multiplier fuel lot ∧
-      sized deficit price multiplier (resize deficit minimum price multiplier fuel lot) := by
-  induction fuel generalizing lot with
-  | zero =>
-    exact ⟨hl, Or.inl (Nat.le_trans enough (by decide))⟩
-  | succ fuel ih =>
-    rw [resize]
-    split
-    · rename_i h
-      have count := resizeStep (deficit := deficit) (requested := ceilDiv deficit lot / 2)
-        hm (by omega)
-      exact ih (Nat.le_max_left _ _) (by omega)
-    · exact ⟨hl, by unfold sized; omega⟩
+theorem targetLots_le {shortfall minimum inventory step : Nat} (hm : 0 < minimum) :
+    targetLots shortfall minimum inventory step ≤ requestedLots shortfall minimum inventory step := by
+  have pos : 0 < requestedLots shortfall minimum inventory step :=
+    Nat.lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_left _ _)
+  rw [targetLots, ceilDiv_le (lotSize_pos hm), Nat.mul_comm]
+  exact (ceilDiv_le pos).mp (Nat.le_max_right _ _)
 
-theorem finalLotSized {deficit minimum price multiplier : Nat} (hm : 0 < minimum) :
-    minimum ≤ finalLot deficit minimum price multiplier ∧
-      sized deficit price multiplier (finalLot deficit minimum price multiplier) :=
-  resizeStops hm (Nat.le_max_left _ _) (Nat.le_refl _)
+/-- With more than one lot, each lot's share spans at least 100 grid steps. -/
+theorem wideLots {shortfall minimum inventory step : Nat} (hm : 0 < minimum) (hs : 0 < step)
+    (many : 1 < targetLots shortfall minimum inventory step) :
+    100 * step ≤ inventory / targetLots shortfall minimum inventory step := by
+  have le := targetLots_le (shortfall := shortfall) (inventory := inventory) (step := step) hm
+  have bound : targetLots shortfall minimum inventory step ≤ inventory / (100 * step) := by
+    unfold requestedLots at le
+    omega
+  rw [Nat.le_div_iff_mul_le (by omega), Nat.mul_comm]
+  exact (Nat.le_div_iff_mul_le (by omega)).mp bound
 
-/-- The closing stamp can count at the final-day boundary even when the
-    ordinary freshness deadline has already passed. -/
-theorem closingAfterExpiry :
-    let q : Quote := ⟨100, 200, 30, 50, 1⟩
-    q.closing 86500 30 50 = true ∧ q.closing 86501 30 50 = false ∧
-    q.opening 200 86600 30 30 50 = false := by decide
-
-/-! The economic bid book is a ranked sequence of *lots*, including partially
-    accepted bids. Ordinals start at one. Settlement uses the largest affordable
-    prefix. This is a specification, independent of the on-chain search tree. -/
+/-! The bid book is a ranked sequence of *lots*, including partially accepted
+    bids. Ordinals start at one. The general model takes the largest prefix that
+    the REP for sale can pay, at a price no lower than `floor`. The deployed
+    auction has no floor and caps every bid at an equal share of the REP, so the
+    budget never binds. See `filled_of_capped`. This is a specification,
+    independent of the on-chain search tree. -/
 
 structure Sale where
   lot : Nat
@@ -446,6 +444,19 @@ theorem fits_iff {s : Sale} (sorted : Ranked s) (k : Nat) :
   · rintro ⟨cap, demand, budget⟩
     exact scan_maximal (Nat.le_min.mpr ⟨cap, demand⟩) budget
 
+/-- Without a floor, capped bids always fit. Lots and demand alone decide. -/
+theorem filled_of_capped {s : Sale} (free : s.floor = 0)
+    (capped : ∀ j, 0 < j → j ≤ s.demand → s.limit j ≤ s.inventory / s.cap) :
+    s.filled = min s.cap s.demand := by
+  apply Nat.le_antisymm (scan_sound s _).1
+  by_cases zero : min s.cap s.demand = 0
+  · omega
+  apply scan_maximal (Nat.le_refl _)
+  have le := capped (min s.cap s.demand) (by omega) (Nat.min_le_right _ _)
+  rw [Sale.price, free, Nat.zero_max]
+  exact Nat.le_trans (Nat.mul_le_mul (Nat.min_le_left _ _) le) (Nat.mul_div_le _ _)
+
+/-- `eligible` records whether the branch opened an auction. -/
 def Sale.gross (s : Sale) (eligible : Bool) :=
   if eligible then s.filled * s.lot else 0
 
@@ -482,38 +493,42 @@ theorem branchBalance (s : Sale) (deficit : Nat) (eligible : Bool) :
   unfold Sale.net Sale.sold
   split <;> omega
 
-/-- Fixed calibration for all simulations of one source. The price stamps
-    refer to the current accepted observations when opening and closing.
-    `opened` records a successful call, which no pricing condition schedules. -/
-structure Window where
+/-- What one branch receives from the source. `chosen` is the REP that chose
+    any branch. `rep` and `commitment` chose this one. -/
+structure Ballot where
+  chosen : Nat
+  rep : Nat
+  commitment : Nat
+
+structure AuctionTerms where
   minimum : Nat
   multiplier : Nat
-  opened : Bool
-  startQuote : Quote
-  endQuote : Quote
-  deadline : Nat
-  exposure : Nat
 
-def Window.sale (w : Window) (deficit inventory demand : Nat) (limit : Nat → Nat) : Sale :=
-  let lot := finalLot deficit w.minimum w.startQuote.price w.multiplier
-  ⟨lot, ceilDiv deficit lot, inventory, lotFloor lot w.endQuote.price w.multiplier, demand, limit⟩
+def fromParent (s : Source) (w : AuctionTerms) (b : Ballot) : Nat :=
+  carried s.cash s.rep b.chosen b.rep (carryLimit b.commitment w.multiplier)
 
-def Window.eligible (w : Window) (units inventory deficit : Nat) : Bool :=
-  createsSale units inventory deficit w.minimum && w.opened &&
-    w.endQuote.closing w.deadline w.exposure inventory
+def forSale (s : Source) (w : AuctionTerms) (b : Ballot) : Nat :=
+  repToSell (s.rep - b.rep) (s.target - fromParent s w b) s.target s.commitment
+    (s.commitment - b.commitment) w.minimum
 
-def activationCash (s : Source) (w : Window)
-    (chosenCommitment chosenRep demand : Nat) (limit : Nat → Nat) : Nat :=
-  let parent := parentShare s.cash chosenCommitment s.commitment
-  let inventory := s.rep - chosenRep
-  let deficit := s.target - parent
-  let eligible := w.eligible s.units inventory deficit
-  Recovered parent s.target eligible (w.sale deficit inventory demand limit)
+/-- Without a shortfall or one grid step of REP for sale there is no auction. -/
+def opens (s : Source) (w : AuctionTerms) (b : Ballot) : Bool :=
+  decide (0 < s.target - fromParent s w b ∧ grid w.multiplier ≤ forSale s w b)
+
+def auction (s : Source) (w : AuctionTerms) (b : Ballot) (demand : Nat) (limit : Nat → Nat) : Sale :=
+  let shortfall := s.target - fromParent s w b
+  let inventory := forSale s w b
+  let step := grid w.multiplier
+  ⟨lotSize shortfall w.minimum inventory step, targetLots shortfall w.minimum inventory step,
+    inventory, 0, demand, limit⟩
+
+def activationCash (s : Source) (w : AuctionTerms) (b : Ballot) (demand : Nat) (limit : Nat → Nat) : Nat :=
+  Recovered (fromParent s w b) s.target (opens s w b) (auction s w b demand limit)
 
 /-! ## A sufficient strategic condition for repair
 
-    At a fixed, eligible closing book, consider the deviation of appending one
-    lot at the opening minimum. Existing equal bids have time priority.
+    At a fixed closing book, consider the deviation of appending one lot at the
+    lowest bid, `opening`. In the deployed auction this is one grid step. Existing equal bids have time priority.
     Charge includes the effect of repricing any existing winning lots. -/
 
 namespace Entry
@@ -738,30 +753,28 @@ theorem cashBound {s : Source} (live : 0 < s.units) (carry : s.carry < 10 ^ 9) :
       (d := 10 ^ 9) (by decide)).mp (Nat.le_refl _)
     omega
 
-theorem activation_iff {s : Source} {w : Window}
-    {chosenCommitment chosenRep demand goal : Nat} {limit : Nat → Nat}
+theorem activation_iff {s : Source} {w : AuctionTerms} {b : Ballot} {demand goal : Nat} {limit : Nat → Nat}
     (live : 0 < s.units) (carry : s.carry < 10 ^ 9)
-    (bound : chosenCommitment ≤ s.commitment) (minimum : 0 < w.minimum) :
-    let parent := parentShare s.cash chosenCommitment s.commitment
-    let inventory := s.rep - chosenRep
-    let deficit := s.target - parent
-    let sale := w.sale deficit inventory demand limit
+    (own : b.rep ≤ b.chosen) (subset : b.chosen ≤ s.rep) (minimum : 0 < w.minimum) :
+    let sale := auction s w b demand limit
     Ranked sale →
-      (goal ≤ activationCash s w chosenCommitment chosenRep demand limit ↔
-        goal ≤ s.target ∧ (goal ≤ parent ∨
-          (w.eligible s.units inventory deficit = true ∧
-            sale.fits (ceilDiv (goal - parent) sale.lot)))) := by
-  intro parent inventory deficit sale sorted
-  have allocated : parent ≤ s.cash := by
-    by_cases zero : s.commitment = 0
-    · simp [parent, parentShare, zero]
-    have h := parentBudget (total := s.commitment) (cash := s.cash) [chosenCommitment] (by omega) (by simpa using bound)
-    simpa [parent] using h
-  have pos : 0 < sale.lot := Nat.lt_of_lt_of_le minimum (finalLotSized minimum).1
-  exact recovery_iff (Nat.le_trans allocated (cashBound live carry)) pos sorted
+      (goal ≤ activationCash s w b demand limit ↔
+        goal ≤ s.target ∧ (goal ≤ fromParent s w b ∨
+          (opens s w b = true ∧ sale.fits (ceilDiv (goal - fromParent s w b) sale.lot)))) := by
+  intro sale sorted
+  have allocated : fromParent s w b ≤ s.cash := by
+    by_cases zero : b.chosen = 0
+    · have : b.rep = 0 := by omega
+      simp [fromParent, carried, this]
+    have h := carriedBudget (cash := s.cash) (pledged := s.rep)
+      [(b.rep, carryLimit b.commitment w.multiplier)]
+      (Nat.pos_of_ne_zero zero) subset (by simpa using own)
+    simpa [fromParent] using h
+  exact recovery_iff (Nat.le_trans allocated (cashBound live carry)) (lotSize_pos minimum) sorted
 
-/-- A fixed cash floor across a chain of forks. The next source must pass
-    this test again. Clearings may differ at each step. -/
+/-- A fixed cash floor across a chain of forks. Each step counts only a given
+    share of the source, such as the branch's own share of pledged REP. A branch
+    never carries less than that. The next source must pass this test again. -/
 theorem maintainFloor {floor : Nat} {cash chosen total net : Nat → Nat}
     (initial : floor ≤ cash 0)
     (transition : ∀ t, cash (t + 1) = parentShare (cash t) (chosen t) (total t) + net t)
@@ -786,7 +799,7 @@ theorem maintainFloor {floor : Nat} {cash chosen total net : Nat → Nat}
 namespace Owners
 
 structure Account (Branch : Type) where
-  commitment : Nat
+  pledged : Nat
   election : Option Branch
   available : Option Branch → Prop
   franchise : Option Branch → Int
@@ -824,142 +837,83 @@ theorem elects {a : Account Branch} {b : Branch} (h : covered a b) :
   omega
 
 def electedAmount [DecidableEq Branch] (b : Branch) (a : Account Branch) :=
-  if a.election = some b then a.commitment else 0
+  if a.election = some b then a.pledged else 0
 
 /-- The accounting link only says chosen totals include the identified
     addresses. Their decisions follow from their outside options. -/
 theorem parentFloor [DecidableEq Branch] {b : Branch} {group : List (Account Branch)}
-    {cash total chosen goal target : Nat} {eligible : Bool} {sale : Sale}
+    {cash total chosenAll chosen limit goal target : Nat} {eligible : Bool} {sale : Sale}
     (ht : 0 < total)
     (accounts : ∀ a, a ∈ group → covered a b)
     (book : (group.map (electedAmount b)).sum ≤ chosen)
-    (size : goal * total ≤ cash * (group.map Account.commitment).sum) :
-    goal ≤ Recovered (parentShare cash chosen total) target eligible sale := by
-  have eq : group.map (electedAmount b) = group.map Account.commitment := by
+    (size : goal * total ≤ cash * (group.map Account.pledged).sum) :
+    goal ≤ Recovered (carried cash total chosenAll chosen limit) target eligible sale := by
+  have eq : group.map (electedAmount b) = group.map Account.pledged := by
     apply List.map_congr_left
     intro a ha
     simp [electedAmount, elects (accounts a ha)]
   rw [eq] at book
   have h := (parentShare_iff ht).mpr (Nat.le_trans size (Nat.mul_le_mul_left cash book))
-  exact Nat.le_trans h (Nat.le_add_right _ _)
+  exact Nat.le_trans (Nat.le_trans h (ownShare_le_carried _ _ _ _ _)) (Nat.le_add_right _ _)
 
 end Owners
-
-/-! Scheduling and price observations are external to the bid optimization.
-    `openingAt` measures transaction inclusion. -/
-structure Attempts where
-  startedAt : Nat
-  openingAt : Nat
-  finalizingAt : Nat
-  initialExposure : Nat
-
-def ACalls (w : Window) (t : Attempts) : Prop :=
-  w.deadline ≤ t.startedAt + 7 * 86400 ∧ t.startedAt ≤ t.openingAt ∧
-  t.openingAt + 86400 ≤ w.deadline ∧ w.deadline ≤ t.finalizingAt
-
-def AOpeningObservation (w : Window) (t : Attempts) (inventory : Nat) : Prop :=
-  w.startQuote.opening t.openingAt w.deadline t.initialExposure w.exposure inventory = true
-
-def AClosingObservation (w : Window) (inventory : Nat) : Prop :=
-  w.endQuote.closing w.deadline w.exposure inventory = true
-
-def saleable (w : Window) (units inventory deficit : Nat) : Prop :=
-  let lot := finalLot deficit w.minimum w.startQuote.price w.multiplier
-  createsSale units inventory deficit w.minimum = true ∧
-  lotFloor lot w.startQuote.price w.multiplier ≤ inventory ∧
-  ceilDiv deficit lot * lot < 2 ^ 128 ∧ inventory ≤ 11000000 * 10 ^ 18
-
-/-- A refinement obligation, with valid clone, token and arithmetic ranges,
-    all external calls working, and the quoted exposures at both size checks. -/
-def OpenRule (w : Window) (t : Attempts) (units inventory deficit : Nat) : Prop :=
-  ACalls w t → AOpeningObservation w t inventory →
-    saleable w units inventory deficit → w.opened = true
-
-theorem eligibleFromCalls {w : Window} {t : Attempts} {units inventory deficit : Nat}
-    (calls : ACalls w t) (start : AOpeningObservation w t inventory)
-    (finish : AClosingObservation w inventory) (size : saleable w units inventory deficit)
-    (implementation : OpenRule w t units inventory deficit) :
-    w.eligible units inventory deficit = true := by
-  unfold Window.eligible
-  rw [size.1, implementation calls start size, show w.endQuote.closing _ _ _ = true from finish]
-  rfl
-
-/-- Exact largest conservative price supporting k lots after both integer
-    conversions and grid rounding. The quote is a separate input. -/
-def priceCeiling (lot multiplier inventory k : Nat) :=
-  let step := grid multiplier
-  let backed := inventory / k / step * step
-  backed * 10000 / multiplier * 10 ^ 18 / lot
-
-theorem floorFit_iff {lot multiplier inventory k price : Nat}
-    (hl : 0 < lot) (hm : 0 < multiplier) (hg : 0 < grid multiplier) (hk : 0 < k) :
-    k * lotFloor lot price multiplier ≤ inventory ↔
-      price ≤ priceCeiling lot multiplier inventory k := by
-  unfold priceCeiling lotFloor requiredRep
-  rw [Nat.mul_comm k, ← Nat.le_div_iff_mul_le hk, ← Nat.le_div_iff_mul_le hg,
-    ceilDiv_le hg, ceilDiv_le (by decide), ← Nat.le_div_iff_mul_le hm,
-    ceilDiv_le (by decide), Nat.mul_comm lot, ← Nat.le_div_iff_mul_le hl]
-
-theorem marginalFit_iff {lot multiplier inventory k price limit : Nat}
-    (hl : 0 < lot) (hm : 0 < multiplier) (hg : 0 < grid multiplier) (hk : 0 < k) :
-    k * max (lotFloor lot price multiplier) limit ≤ inventory ↔
-      price ≤ priceCeiling lot multiplier inventory k ∧ limit ≤ inventory / k := by
-  rw [← floorFit_iff hl hm hg hk, Nat.mul_comm k, ← Nat.le_div_iff_mul_le hk,
-    Nat.max_le, Nat.mul_comm k, ← Nat.le_div_iff_mul_le hk]
 
 /-! Small economic countermodels with synthetic inputs. EVM reachability
     and deployed parameters require independent checks. -/
 namespace Examples
 
-def window (minimum exposure closingPrice : Nat) : Window :=
-  ⟨minimum, 20000, true, ⟨5450000, 5451000, 100, 100, 10 ^ 18⟩,
-    ⟨5999900, 6000100, 100, 100, closingPrice⟩, 6000000, exposure⟩
+def terms (minimum : Nat) : AuctionTerms := ⟨minimum, 20000⟩
 
-def ten (commitment : Nat) : Source :=
-  ⟨10, 10 * 10 ^ 9, 1, 1, 0, commitment, 40⟩
+def ten : Source := ⟨10, 10 * 10 ^ 9, 1, 1, 0, 10, 4000⟩
+
+/-- Two fifths of the commitment and a fifth of the REP. Three quarters of
+    the REP chose some branch. -/
+def minority : Ballot := ⟨3000, 800, 4⟩
 
 /-- The application's reliance and the other controllers' financing are
     separate coordinates in these two examples. -/
 theorem truthWithoutCash :
     AResponse Network.application 0 .correct ∧ Serves Network.application true .correct ∧
-      activationCash (ten 10) (window 1 10 (10 ^ 18)) 0 0 0 (fun _ => 0) = 0 := by
-  refine ⟨Network.concreteService.2.2.2.1, ?_, by decide⟩
+      activationCash ten (terms 1) ⟨3000, 0, 0⟩ 0 (fun _ => 0) = 0 := by
+  refine ⟨Network.concreteService.2.2.2.1, ?_, by decide +kernel⟩
   simp [Serves, Truthful, Network.application]
 
 theorem cashWithoutTruth :
     Network.Strict (Network.payoff 1 0 8 .wrong) .wrong ∧
-      activationCash (ten 10) { window 1 10 (10 ^ 18) with opened := false }
-        10 40 0 (fun _ => 0) = 10 :=
-  ⟨Network.twoConventions.2.1, by decide⟩
+      activationCash ten (terms 1) ⟨4000, 4000, 10⟩ 0 (fun _ => 0) = 10 :=
+  ⟨Network.twoConventions.2.1, by decide +kernel⟩
 
+/-- Almost every owner chose the second branch, which leaves less than one grid
+    step of REP to sell. No amount of demand can repair its rounding shortfall. -/
 theorem moreSupportLessCash :
-    let w := window 2 18 (10 ^ 18)
-    activationCash (ten 20) w 16 32 1 (fun _ => 4) = 10 ∧
-    activationCash (ten 20) { w with opened := false } 18 36 0 (fun _ => 0) = 9 := by decide
+    activationCash ten (terms 1) minority 8 (fun _ => 400) = 10 ∧
+    opens ten (terms 1) ⟨4000, 3999, 9⟩ = false ∧
+    activationCash ten (terms 1) ⟨4000, 3999, 9⟩ 8 (fun _ => 400) = 9 := by decide +kernel
 
-theorem inventoryEffect :
-    let w := window 1 10 (2 * 10 ^ 18)
-    activationCash (ten 10) w 4 8 6 (fun _ => 2) = 10 ∧
-    activationCash (ten 10) w 5 30 6 (fun _ => 2) = 7 := by decide
+/-- The book alone sets the proceeds. Asking for less REP raises no more cash. -/
+theorem demandSetsProceeds :
+    activationCash ten (terms 1) minority 0 (fun _ => 2) = 2 ∧
+    activationCash ten (terms 1) minority 3 (fun _ => 2) = 5 ∧
+    activationCash ten (terms 1) minority 3 (fun _ => 400) = 5 := by decide +kernel
+
+/-- When others abstain the branch carries more than its own share, up to its
+    limit. Nothing carries the remaining 6 units. -/
+theorem abstentionLocksCash :
+    parentShare 10 800 4000 = 2 ∧ parentShare 10 800 800 = 10 ∧
+    fromParent ten (terms 1) ⟨800, 800, 4⟩ = 4 := by decide +kernel
 
 theorem oversizedLastLot :
-    let w := window 3 12 (10 ^ 18)
-    let s := w.sale 11 24 3 (fun _ => 8)
-    s.lot = 4 ∧ s.cap = 3 ∧ s.gross true = 12 ∧ s.net true 11 = 11 ∧
-      s.sold true = 24 := by decide
-
-theorem eligibilityMatters :
-    let w := window 1 10 (10 ^ 18)
-    let stale := { w with endQuote := w.startQuote }
-    activationCash (ten 10) w 4 8 6 (fun _ => 2) = 10 ∧
-    activationCash (ten 10) stale 4 8 6 (fun _ => 2) = 4 ∧
-    activationCash (ten 10) w 4 8 0 (fun _ => 2) = 4 := by decide
+    lotSize 11 3 2400 2 = 4 ∧ targetLots 11 3 2400 2 = 3 ∧ maximumBid 11 3 2400 2 = 800 ∧
+    (let s : Sale := ⟨4, 3, 2400, 0, 3, fun _ => 800⟩
+     s.gross true = 12 ∧ s.net true 11 = 11 ∧ s.sold true = 2400) := by decide +kernel
 
 theorem impairedAgain :
-    let s := { ten 10 with cash := 8 }
-    s.target = 10 ∧
-    activationCash s { window 1 10 (10 ^ 18) with opened := false }
-      10 40 0 (fun _ => 0) = 8 := by decide
+    let s := { ten with cash := 8 }
+    s.target = 10 ∧ activationCash s (terms 1) ⟨4000, 4000, 10⟩ 0 (fun _ => 0) = 8 := by decide +kernel
+
+/-! The remaining examples study bidding in a hypothetical sale of two lots with
+    a minimum price of 2 REP. A single bid may ask for the entire inventory of 4.
+    The deployed auction has no such minimum and would cap each bid at 2. -/
 
 def offer (lots limit : Nat) : Sale := ⟨1, 2, 4, 2, lots, fun _ => limit⟩
 

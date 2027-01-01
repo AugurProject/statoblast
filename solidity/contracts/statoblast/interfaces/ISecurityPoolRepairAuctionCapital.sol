@@ -3,9 +3,9 @@ pragma solidity 0.8.39;
 
 /// @notice The security pool auction controller authenticates one immutable bid
 /// owner and its exact winning lots. Winning lots belong to the bidder's own
-/// capital account once the capital ledger claims the bid.
+/// capital account once the underwriter ledger claims the bid.
 interface ISecurityPoolRepairAuctionCapital {
-	/// @dev `claimed` is whether the capital ledger already claimed the bid.
+	/// @dev `claimed` is whether the underwriter ledger already claimed the bid.
 	struct BidPosition {
 		address bidder;
 		uint256 filledLots;

@@ -1,6 +1,6 @@
 import { areaY, dot, line, lineY, plot, rect, ruleX, text } from '@observablehq/plot'
 import { computeCanonicalEscalationBindingCapital, computeCanonicalEscalationDeadlineDays, projectDocumentationEscalationDeposit, calculateForkThresholdSeries } from './chartModels'
-import { ESCALATION_ACTIVATION_DELAY_DAYS, ESCALATION_TIME_LENGTH_DAYS, quantitativeChartAxisLabels, quantitativeChartIds } from './chartModels'
+import { ESCALATION_ACTIVATION_DELAY_DAYS, ESCALATION_DURATION_DAYS, quantitativeChartAxisLabels, quantitativeChartIds } from './chartModels'
 import { centeredDiagramScrollLeft, type DiagramAttributeState, type DiagramBackgroundState, enforceDiagramBackground, expandDiagramAttributes, hasDiagramOverflow, isolateDiagramBackground, resolveChartEnvelopeWidth, restoreDiagramAttributes, restoreDiagramBackground, updateDiagramControl } from './diagramControl'
 import { fitArrowEndpointOutsideRectangles, layerDiagramRectangles } from './diagramGeometry'
 import { quantitativeChartMetadata } from './chartMetadata'
@@ -98,14 +98,14 @@ function bindingCapitalThresholdChart(spec: ChartSpec): SVGSVGElement {
 	const simulator = document.querySelector<HTMLElement>('#escalation-game-example')
 	const startBond = readInput(simulator, 'startBond', 1)
 	const nonDecisionThreshold = readInput(simulator, 'nonDecisionThreshold', 10)
-	const sampled = Array.from({ length: ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_TIME_LENGTH_DAYS + 1 }, (_, day) => ({
+	const sampled = Array.from({ length: ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_DURATION_DAYS + 1 }, (_, day) => ({
 		day,
 		bindingCapital: day < ESCALATION_ACTIVATION_DELAY_DAYS ? 0 : computeCanonicalEscalationBindingCapital(startBond, nonDecisionThreshold, day),
 	}))
 	// The contract requires nothing through the activation second and the start bond right after it, so the curve steps up at day 3.
 	const curve = [...sampled.slice(0, ESCALATION_ACTIVATION_DELAY_DAYS), { day: ESCALATION_ACTIVATION_DELAY_DAYS, bindingCapital: 0 }, ...sampled.slice(ESCALATION_ACTIVATION_DELAY_DAYS)]
 	const activation = sampled[ESCALATION_ACTIVATION_DELAY_DAYS]
-	const end = sampled[ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_TIME_LENGTH_DAYS]
+	const end = sampled[ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_DURATION_DAYS]
 	if (activation === undefined || end === undefined) {
 		throw new Error('Escalation cost curve must include both endpoints')
 	}
@@ -159,7 +159,7 @@ function bindingCapitalThresholdChart(spec: ChartSpec): SVGSVGElement {
 		],
 		style: { background: 'transparent', color: 'var(--ink, currentColor)' },
 		width: spec.width,
-		x: { domain: [0, ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_TIME_LENGTH_DAYS], grid: true, label: axes.x, ticks: spec.width < 720 ? [0, 52] : [0, 3, 52], tickFormat: (value: number) => `day ${value}` },
+		x: { domain: [0, ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_DURATION_DAYS], grid: true, label: axes.x, ticks: spec.width < 720 ? [0, 52] : [0, 3, 52], tickFormat: (value: number) => `day ${value}` },
 		y: { domain: [0, Math.max(nonDecisionThreshold * 1.08, 1)], grid: true, label: axes.y, tickFormat: (value: number) => `${value.toFixed(1)} REP` },
 	}) as SVGSVGElement
 }
@@ -481,16 +481,16 @@ function updateEscalationSimulator(): void {
 	if (error !== null) error.hidden = true
 	const balances: { Invalid: number; No: number; Yes: number } = { Yes: Math.min(read('yes', 1), nonDecisionThreshold), No: Math.min(read('no', 1), nonDecisionThreshold), Invalid: Math.min(read('invalid', 0), nonDecisionThreshold) }
 	const balanceValues = [balances.Yes, balances.No, balances.Invalid]
-	const median = [...balanceValues].sort((left, right) => left - right)[1] ?? 0
+	const bindingCapital = [...balanceValues].sort((left, right) => right - left)[1] ?? 0
 	const daysSinceStart = read('days', 0)
-	const deadlineDays = computeCanonicalEscalationDeadlineDays(startBond, nonDecisionThreshold, median)
+	const deadlineDays = computeCanonicalEscalationDeadlineDays(startBond, nonDecisionThreshold, bindingCapital)
 	const depositOutcome = simulator.querySelector<HTMLSelectElement>('[data-example-input="depositOutcome"]')?.value ?? 'yes'
 	const depositAmount = Math.max(read('depositAmount', startBond), 0)
 	const beforeBalances: [bigint, bigint, bigint] = [BigInt(Math.round(balances.Invalid * 1e18)), BigInt(Math.round(balances.Yes * 1e18)), BigInt(Math.round(balances.No * 1e18))]
 	const { gameClosed, projection } = projectDocumentationEscalationDeposit({ amountRep: depositAmount, balances: beforeBalances, elapsedDays: daysSinceStart, nonDecisionThresholdRep: nonDecisionThreshold, outcome: depositOutcome as 'invalid' | 'yes' | 'no', startBondRep: startBond })
 	const afterBalances = projection === undefined ? balances : { Invalid: attoRepToNumber(projection.projectedBalancesAttoRep[0]), Yes: attoRepToNumber(projection.projectedBalancesAttoRep[1]), No: attoRepToNumber(projection.projectedBalancesAttoRep[2]) }
-	const projectedMedian = [afterBalances.Yes, afterBalances.No, afterBalances.Invalid].sort((left, right) => left - right)[1] ?? 0
-	const afterDeadlineDays = computeCanonicalEscalationDeadlineDays(startBond, nonDecisionThreshold, projectedMedian)
+	const projectedBindingCapital = [afterBalances.Yes, afterBalances.No, afterBalances.Invalid].sort((left, right) => right - left)[1] ?? 0
+	const afterDeadlineDays = computeCanonicalEscalationDeadlineDays(startBond, nonDecisionThreshold, projectedBindingCapital)
 	const afterOrdered = (
 		[
 			['Yes', afterBalances.Yes],
@@ -520,7 +520,7 @@ function updateEscalationSimulator(): void {
 	simulator.querySelector<HTMLOutputElement>('[data-escalation-output="startBond"]')?.replaceChildren(`${startBond} REP`)
 	simulator.querySelector<HTMLOutputElement>('[data-escalation-output="threshold"]')?.replaceChildren(`${nonDecisionThreshold} REP`)
 	simulator.querySelector<HTMLOutputElement>('[data-escalation-output="leader"]')?.replaceChildren(afterOrdered[0]?.[1] === afterOrdered[1]?.[1] ? 'No strict leader' : (afterOrdered[0]?.[0] ?? 'None'))
-	simulator.querySelector<HTMLOutputElement>('[data-escalation-output="median"]')?.replaceChildren(`${projectedMedian} REP`)
+	simulator.querySelector<HTMLOutputElement>('[data-escalation-output="bindingCapital"]')?.replaceChildren(`${projectedBindingCapital} REP`)
 	simulator.querySelector<HTMLOutputElement>('[data-escalation-output="balances"]')?.replaceChildren(`Yes ${balances.Yes} → ${afterBalances.Yes} REP; No ${balances.No} → ${afterBalances.No} REP; Invalid ${balances.Invalid} → ${afterBalances.Invalid} REP`)
 	const accepted = projection === undefined ? 0 : attoRepToNumber(projection.acceptedAmountAttoRep)
 	let depositState = gameClosed ? 'rejected: game closed' : 'rejected'

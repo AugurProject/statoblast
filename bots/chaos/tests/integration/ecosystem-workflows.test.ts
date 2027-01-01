@@ -19,7 +19,13 @@ import { executionProfileId } from '../../src/runtime/operator.ts'
 import { preflightTransactionSubmissionNetwork } from '../../src/runtime/submission-preflight.ts'
 import { loadRuntimeState } from '../../src/state/operator-state.ts'
 import { initialDurableState, initialRuntimeState } from '../../src/state/initial-state.ts'
-import { ZoltarQuestionData_ZoltarQuestionData, statoblast_WETH9_WETH9, trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory } from '../../../../solidity/ts/types/contractArtifact.ts'
+import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
+import { createWriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients.ts'
+import { TEST_ADDRESSES } from '../../../../solidity/ts/testSupport/simulator/utils/constants.ts'
+import { approveToken } from '../../../../solidity/ts/testSupport/simulator/utils/utilities.ts'
+import { createQuestion } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/zoltarQuestionData.ts'
+import { forkUniverse, getRepTokenAddress } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/zoltar.ts'
+import { ZoltarQuestionData_ZoltarQuestionData, Zoltar_Zoltar, statoblast_WETH9_WETH9, statoblast_questions_QuestionForker_QuestionForker, trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory } from '../../../../solidity/ts/types/contractArtifact.ts'
 import { CHAOS_TEST_FINALITY_BLOCKS, CHAOS_TEST_PRIVATE_KEY, ONE_TOKEN, WETH_ADDRESS, createChaosAnvilFixture, type ChaosAnvilFixture, type ChaosRpcProxy } from './anvil-fixture.ts'
 
 const SCAN_SEED = 42
@@ -197,6 +203,44 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 		}
 	})
 
+	for (const { kind, labels, numTicks, displayValueMax, outcomes } of [
+		{ kind: 'binary', labels: ['Yes', 'No'], numTicks: 1n, displayValueMax: 0n, outcomes: 3 },
+		{ kind: 'scalar', labels: ['Lower', 'Upper'], numTicks: 100n, displayValueMax: 100n * ONE_TOKEN, outcomes: 16 },
+	])
+		test(`scans a ${kind} fork whose candidate child universes are not all deployed`, async () => {
+			const current = requiredFixture()
+			await current.restoreBaseline()
+			const proxy = current.createRpcProxy()
+			const stateFile = await temporaryStateFile()
+			try {
+				const settings = settingsFor(current, proxy, stateFile.path)
+				settings.strategy.allowIrreversibleOperations = true
+				settings.strategy.selectableOperationAllowlist = ['zoltar.child.deploy']
+				const client = createWriteClient(current.node.anvilWindowEthereum, TEST_ADDRESSES[0])
+				const now = await current.node.anvilWindowEthereum.getTime()
+				const question = { answerUnit: '', description: '', displayValueMax, displayValueMin: 0n, endTime: now + 5n, numTicks, startTime: 0n, title: `Unrelated ${kind} fork` }
+				await createQuestion(client, question, labels)
+				await current.node.anvilWindowEthereum.setTime(now + 100n)
+				await approveToken(client, getRepTokenAddress(0n), current.infra.zoltar)
+				await forkUniverse(client, 0n, getQuestionId(question, labels))
+				await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_questions_QuestionForker_QuestionForker.abi, address: current.infra.questionForker, functionName: 'initiateQuestionLedgerFork', args: [current.pool] }))
+				const scan = async () => {
+					const clock = Number(await current.node.anvilWindowEthereum.getTime()) * 1000
+					const result = await performCanonicalScan(settings, createChaosReadPool(settings), privateKeyToAccount(CHAOS_TEST_PRIVATE_KEY).address, SCAN_SEED, undefined, undefined, { clock: () => clock })
+					const branches = Object.values(result.snapshot.pools[0]?.childPoolPreparations ?? {})
+					expect(branches).toHaveLength(outcomes)
+					expect(branches.every(branch => !branch.branchReady)).toBe(true)
+					return result
+				}
+				expect(requiredPlan((await scan()).evaluations, 'zoltar.child.deploy').steps.length).toBeGreaterThan(0)
+				await writeContractAndWait(client, () => client.writeContract({ abi: Zoltar_Zoltar.abi, address: current.infra.zoltar, functionName: 'ensureChild', args: [0n, 0n] }))
+				expect((await scan()).snapshot.universes).toHaveLength(2)
+			} finally {
+				proxy.dispose()
+				await stateFile.dispose()
+			}
+		})
+
 	test('confirms direct shared-feed report funding through the production receipt validator', async () => {
 		const current = requiredFixture()
 		await current.restoreBaseline()
@@ -368,7 +412,7 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 			const context = runtimeContext(settings)
 			const { plans, scan } = await canonicalPlans(context)
 			const capital = scan.snapshot.securityPoolCapital[0]
-			if (capital === undefined) throw new Error('Missing native capital ledger')
+			if (capital === undefined) throw new Error('Missing native underwriter ledger')
 			const readClient = createPublicClient({ chain: context.chain, transport: context.pool.transport })
 			const wethBefore = await readClient.readContract({ abi: statoblast_WETH9_WETH9.abi, address: getAddress(WETH_ADDRESS), args: [context.account.address], functionName: 'balanceOf' })
 
@@ -391,7 +435,7 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 				readClient.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: current.infra.zoltarQuestionData, functionName: 'getQuestionCount' }),
 				readClient.readContract({ abi: statoblast_WETH9_WETH9.abi, address: getAddress(WETH_ADDRESS), args: [context.account.address], functionName: 'balanceOf' }),
 				readClient.readContract({ abi: trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory.abi, address: current.tradingFactory, args: [current.pool], functionName: 'getPair' }),
-				readOwnerCollateral(readClient, capital.capitalLedger, context.account.address),
+				readOwnerCollateral(readClient, capital.underwriterLedger, context.account.address),
 			])
 			expect(questionCount).toBe(current.baselineQuestionCount + 1n)
 			expect(wethAfter).toBeGreaterThan(wethBefore)
@@ -472,7 +516,7 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 			const depositedCapital = scan.snapshot.securityPoolCapital.find(capital => capital.owner.toLowerCase() === context.account.address.toLowerCase())
 			if (depositedCapital === undefined) throw new Error('Deposit did not expose owner capital')
 			expect(BigInt(depositedCapital.principalAttoRep)).toBeGreaterThan(0n)
-			expect(BigInt(depositedCapital.commitmentAttoEth)).toBe(0n)
+			expect(BigInt(depositedCapital.commitmentRawCollateral)).toBe(0n)
 			await execute('statoblast.capital.set-commitment')
 			const purchaseWrap = requiredPlan(evaluateOperationCatalog(scan.snapshot, { ...planningOptions(settings, SCAN_SEED), operationInputs: { amount: (ONE_TOKEN / 100n).toString() } }), 'open-oracle.weth.wrap')
 			expect((await executeOperationPlan(context.environment, purchaseWrap)).status).toBe('completed')
@@ -494,9 +538,11 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 			const redeemedShares = scan.snapshot.wallet.shares.find(shares => shares.universeId === '0')
 			expect(redeemedShares).toMatchObject({ invalid: '0', no: '0', yes: '0' })
 
+			// Two router mints share the 0.006 WETH backed under the reserve stress.
+			settings.strategy.maximumEthPerOperationAttoEth = ONE_TOKEN / 200n
 			await execute('trading.pair.create')
 			const uninitializedPair = scan.snapshot.pairs.find(pair => pair.pool.toLowerCase() === current.pool.toLowerCase())
-			expect(uninitializedPair?.status).toBe(5)
+			expect(uninitializedPair?.status).toBe(3)
 
 			await execute('trading.pair.initialize-eth')
 			const initializedPair = scan.snapshot.pairs.find(pair => pair.pool.toLowerCase() === current.pool.toLowerCase())

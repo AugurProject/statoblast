@@ -46,15 +46,19 @@
 				<h2>Security pools, question ledgers, shares, and vaults</h2>
 				<dl>
 					<dt id="security-pool">Security pool</dt>
-					<dd>A shared REP capital ledger and ERC-20 settlement system backing questions admitted by its configured policy. Owners retain individual commitments and health settings; questions have separate outcome shares and settlement balances. A security pool with one fixed question uses the same architecture as a security pool admitting many questions.</dd>
+					<dd>A shared REP underwriter ledger and ERC-20 settlement system backing questions admitted by its configured policy. Owners retain individual commitments and health settings; questions have separate outcome shares and settlement balances. A security pool with one fixed question uses the same architecture as a security pool admitting many questions.</dd>
 					<dt id="question-ledger">Question ledger</dt>
 					<dd>The security-pool-bound contract for one question in one universe. It exposes shares, local reporting and redemption; its security pool modules hold capital and settlement cash.</dd>
+					<dt id="underwriter-ledger">Underwriter ledger</dt>
+					<dd>The security pool module that records each owner’s REP principal, underwriting commitment, health target and earned income.</dd>
+					<dt id="claim-ledger">Claim ledger</dt>
+					<dd>The security pool module that records each question’s settlement collateral, outcome claims and fee stream.</dd>
 					<dt id="lineage">Lineage</dt>
 					<dd>An origin question ledger and every child question ledger forked from it. Question ledgers in one lineage share one security pool, one question and one outcome-share token contract.</dd>
 					<dt id="origin-pool">Origin question ledger</dt>
 					<dd>A question ledger first registered in a security pool, before any child question ledger is prepared for its lineage.</dd>
 					<dt id="settlement-collateral">Settlement collateral</dt>
-					<dd>The question’s backing in the security pool collateral ledger. Complete sets and winning shares redeem their proportional value; holding fees reduce backing only above the configured floor.</dd>
+					<dd>The question’s backing in the security pool claim ledger. Complete sets and winning shares redeem their proportional value; holding fees reduce backing only above the configured floor.</dd>
 					<dt id="open-interest">Open interest</dt>
 					<dd>The exposure created by outstanding question claims. Security pool settlement demand aggregates the obligations that healthy underwriting commitments must support.</dd>
 					<dt id="complete-set">Complete set</dt>
@@ -62,17 +66,19 @@
 					<dt id="outcome-share">Outcome share</dt>
 					<dd>An ERC-1155 token representing one outcome claim in one universe-specific question ledger.</dd>
 					<dt id="vault">Vault</dt>
-					<dd>An owner’s capital account: its own REP principal, commitment and fee claims in the shared capital ledger. Claiming a winning repair-auction bid moves its lots into the bidder’s own vault and normally pledges the bidder’s free REP.</dd>
+					<dd>An owner’s capital account: its own REP principal, commitment and fee claims in the shared underwriter ledger. Claiming a winning repair-auction bid moves its lots into the bidder’s own vault and normally pledges the bidder’s free REP.</dd>
 					<dt id="underwriting-commitment">Underwriting commitment</dt>
-					<dd>An owner’s authorized amount of collateral obligations. Every outstanding commitment earns a proportional share of fees. Only active commitment backed at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a> contributes to purchase capacity, even after that price expires. Losses from a distressed position stay with its owner.</dd>
+					<dd>An owner’s authorized amount of collateral obligations. It earns a share of <a href="../explanation/fees.html#security-pool-fees">fees</a> while its owner’s REP backs all of it, or while no vault in the pool is fully backed, at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a>. Losses from a distressed position stay with its owner.</dd>
+					<dt id="commitment-reduction">Commitment reduction</dt>
+					<dd>An owner’s request to lower their underwriting commitment to a target, or to zero for a full exit. A request that cannot complete immediately waits in a queue. Earlier requests keep priority over later ones. A position with a queued reduction cannot take over another.</dd>
 					<dt id="security-multiplier">Security multiplier</dt>
 					<dd>The security pool’s fixed protocol backing multiplier, expressed in basis points. Owners can select an additional personal health target; the two settings have different purposes.</dd>
 					<dt id="vault-health">Vault health</dt>
 					<dd>Whether an owner’s pledged principal covers its commitment at the protocol backing requirement and liquidation REP price. See <a href="../explanation/liquidations.html#capacity-and-health">liquidations</a>.</dd>
 					<dt id="health-factor">Health target</dt>
-					<dd>An owner-selected target of at least 100% relative to the protocol backing requirement. It constrains commitment changes and surplus withdrawals; falling below that personal buffer alone does not trigger liquidation.</dd>
+					<dd>An owner-selected target of at least 100% relative to the protocol backing requirement. It constrains commitment changes and surplus withdrawals; falling below that target alone does not trigger liquidation.</dd>
 					<dt id="minting-capacity">Minting capacity</dt>
-					<dd>The amount of additional settlement demand a security pool can support at the last accepted conservative price. See <a href="./contracts/questionledger.html#settlement-accounting">settlement accounting</a> for the purchase limits.</dd>
+					<dd>The additional settlement demand a security pool can support while keeping its <a href="../explanation/liquidations.html#safety-buffer">safety buffer</a>, measured from the <a href="./contracts/securitypoolfactory.html#purchase-capacity">last accepted conservative price</a>. Capacity is zero before the first accepted report and survives price expiry. See <a href="./contracts/questionledger.html#settlement-accounting">settlement accounting</a> for the purchase limits.</dd>
 					<dt id="utilization">Utilization</dt>
 					<dd>The fraction of shared capacity already supporting settlement demand. The security pool’s configured annual holding-fee rate does not vary with utilization.</dd>
 					<dt id="fee-reserve">Fee reserve</dt>
@@ -87,21 +93,21 @@
 					<dt id="escalation-game">Escalation Game</dt>
 					<dd>The local Statoblast dispute mechanism in which REP-backed balances accumulate behind Invalid, Yes, and No.</dd>
 					<dt id="start-bond">Start bond</dt>
-					<dd>The minimum opening Escalation Game deposit, based on the larger of 1 REP and theoretical REP supply at question ledger deployment divided by 10<sup>7</sup>. See <a href="./contracts/escalationgame.html">Escalation Game deposit rules</a> for exceptions and continuations.</dd>
+					<dd>The starting point of the Escalation Game curve and the basis of the first report’s minimum. The configured bond is the larger of 1 REP and theoretical REP supply at question ledger deployment divided by 10<sup>7</sup>. The effective bond is that amount, capped at one attoREP below the <a href="#non-decision-threshold">non-decision threshold</a> when the game deploys. The opening minimum is 1.3 times the effective start bond, rounded up to the nearest attoREP and capped at the threshold. Later deposits have no minimum. See <a href="./contracts/escalationgame.html">Escalation Game deposit rules</a>.</dd>
 					<dt id="binding-capital">Binding capital</dt>
-					<dd>The median of the three outcome balances. See <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game deadlines</a> for its role in finality.</dd>
+					<dd>The second-largest outcome balance. When outcomes tie for the lead, it equals the leading balance. See <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game deadlines</a> for its role in finality.</dd>
 					<dt id="required-support">Required support</dt>
-					<dd>The rising REP level that closes the Escalation Game when it exceeds binding capital. See <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game deadlines</a> for the clock and <code>totalCostAttoRep</code> for the contract value.</dd>
+					<dd>The rising REP level that closes the Escalation Game when it exceeds binding capital. See <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game deadlines</a> for the clock and <code>requiredSupportAttoRep</code> for the contract value.</dd>
 					<dt id="non-decision-threshold">Non-decision threshold</dt>
 					<dd>The balance that two outcomes must each reach for the Escalation Game to enter non-decision: half of the universe's fork threshold, rounded up, read when the game opens and fixed for that game and any game carried from it.</dd>
 					<dt id="non-decision">Non-decision</dt>
-					<dd>The Escalation Game state in which two outcomes have each reached the non-decision threshold (<code>NonDecisionState.Local</code>). The game picks no winner, and anyone can fork the universe on the question ledger's own question.</dd>
+					<dd>The Escalation Game state in which two outcomes have each reached the non-decision threshold (<code>hasReachedNonDecision</code>) and no outcome is fixed by a fork. The game picks no winner, and anyone can fork the universe on the question ledger's own question.</dd>
 					<dt id="escalation-reward">Escalation reward</dt>
 					<dd>REP a winning Escalation Game deposit receives on top of its returned principal. It is a share of the runner-up’s forfeited stake, not paid by the protocol: three fifths of binding capital, split across winning deposits up to the reward-eligible cap. See the <a href="./contracts/escalationgame.html#winning-deposit-payout">EscalationGame reference</a>.</dd>
 					<dt id="reward-eligible-cap">Reward-eligible cap</dt>
 					<dd>One and a half times binding capital. Only the portion of winning Escalation Game deposits up to this cap earns an <a href="#escalation-reward">escalation reward</a>; deposits beyond it return principal only. See the <a href="./contracts/escalationgame.html#winning-deposit-payout">EscalationGame reference</a>.</dd>
 					<dt id="escalation-haircut">Escalation haircut</dt>
-					<dd>Two fifths of binding capital, burned at Escalation Game settlement instead of being paid to winners as an escalation reward, unless the question ledger's own fork already paid it through the fork haircut. The contracts call it the winner haircut (<code>burnEscalationWinnerHaircut</code>).</dd>
+					<dd>Two fifths of binding capital, reserved at Escalation Game settlement and burned as winning deposits are claimed instead of being paid to winners as an escalation reward, unless the question ledger's own fork already paid it through the fork haircut. The contracts call it the winner haircut (<code>winnerHaircutPaidByFork</code>).</dd>
 				</dl>
 			</section>
 			<section id="forks-and-repair">
@@ -116,7 +122,9 @@
 					<dt id="fork-continuation">Fork continuation</dt>
 					<dd>The preparation needed before a child question resumes an inherited unresolved reporting game. Purchases wait until the question and shared branch are ready.</dd>
 					<dt id="collateral-repair-auction">Collateral Repair Auction</dt>
-					<dd>A uniform-price auction of a security pool branch’s saleable REP for the selected collateral to repair branch claims. Each winning bid’s lots move into its bidder’s vault when that bid is claimed. It does not select truth.</dd>
+					<dd>An auction that sells REP of owners who did not choose a security pool branch, to repair the branch’s claims. Every lot costs the same collateral, the bidders who accept the least REP per lot win, and all winning lots receive the same REP. It reads no REP price. Each winning bid’s lots move into its bidder’s vault when that bid is claimed. It does not select truth.</dd>
+					<dt id="leftover-rep">Leftover REP</dt>
+					<dd>REP of owners who did not choose a security pool branch that its <a href="#collateral-repair-auction">Collateral Repair Auction</a> did not sell, or all of that REP if there was no auction. The owners who chose the branch <a href="../explanation/collateral-repair-auctions.html#leftover-rep">share it</a> by commitment, and it backs their positions once the branch activates. If nobody chose the branch, it is burned.</dd>
 				</dl>
 			</section>
 			<section id="liquidation">
@@ -125,11 +133,11 @@
 					<dt id="target-vault">Target vault</dt>
 					<dd>The unhealthy vault whose underwriting commitment a liquidation reduces.</dd>
 					<dt id="receiver-vault">Receiver vault</dt>
-					<dd>The vault that receives transferred commitment and a <a href="#takeover-reward">takeover reward</a> taken from the target vault’s pledged REP, supplies the remaining backing and earns future fees. It must remain healthy on its whole resulting commitment; the takeover reward remains pledged principal.</dd>
+					<dd>The vault that receives transferred commitment and a <a href="#takeover-reward">takeover reward</a> taken from the target vault’s pledged REP, supplies the remaining backing and earns future fees. After the takeover, its pledged REP must back its whole resulting commitment at its health target. The reward stays pledged.</dd>
 					<dt id="takeover-reward">Takeover reward</dt>
-					<dd>REP a receiver vault gains by taking over distressed commitment. It is taken from the <a href="#target-vault">target vault</a>’s pledged REP, not paid by the protocol, and grows linearly from zero to all of that REP over one hour from the start of liquidation; a partial takeover receives a proportional share.</dd>
+					<dd>REP a receiver vault gains by taking over distressed commitment. It comes from the <a href="#target-vault">target vault</a>’s pledged REP. The <a href="../explanation/liquidations.html#capacity-and-health">two-hour auction</a> limits the reward by both the pledge and the current REP shortfall. Part of the maximum can go to the <a href="../explanation/liquidations.html#reporter-fee">report’s sponsor</a> instead.</dd>
 					<dt id="liquidation-penalty">Liquidation penalty</dt>
-					<dd>Pledged REP the <a href="#target-vault">target vault</a> loses to the receiver as the <a href="#takeover-reward">takeover reward</a>.</dd>
+					<dd>Pledged REP the <a href="#target-vault">target vault</a> loses to the receiver as the <a href="#takeover-reward">takeover reward</a> and to the price report’s sponsor as its <a href="../explanation/liquidations.html#reporter-fee">fee</a>.</dd>
 					<dt id="operator">Operator</dt>
 					<dd>An account submitting permissionless maintenance transactions, such as a funded takeover of distressed commitment. A takeover receiver must authorize its own capital and satisfy the transaction bounds.</dd>
 				</dl>

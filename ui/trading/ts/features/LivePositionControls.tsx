@@ -73,7 +73,7 @@ export type TicketBalances = Readonly<{
 	retry(): Promise<void>
 }>
 
-// A sale is entered and paid in its own terms (shares in, ETH out), so its hints name share quantities without the conditional payout a holding shows elsewhere.
+// A sale is entered and paid in its own terms (shares in, collateral out), so its hints name share quantities without the conditional payout a holding shows elsewhere.
 function amountHint(model: TradeTicketModel, mode: TradeMode, side: 'YES' | 'NO', holdings: LiveBalances | undefined, walletEthAttoEth: bigint | undefined, market: LiveMarket) {
 	if (mode === 'entry') return walletEthAttoEth === undefined ? undefined : workflowCopy.formatWalletBalance(`${formatTrimmedUnits(walletEthAttoEth, collateralAsset(market).decimals)} ${collateralAsset(market).symbol}`)
 	const holding = side === 'YES' ? holdings?.yes : holdings?.no
@@ -173,8 +173,8 @@ export function LivePositionControls({
 		balanceState: holdings.balanceState,
 		walletConnected: wallet.connected,
 		networkMismatchReason: wallet.networkMismatchReason,
-		walletEthAttoEth: fundingBalance,
-		walletEthState: tokenFunded(market) ? funding.balanceState : wallet.walletEthState,
+		fundingBalanceRawCollateral: fundingBalance,
+		fundingBalanceState: tokenFunded(market) ? funding.balanceState : wallet.walletEthState,
 		marketClosed: closed,
 		nowSeconds,
 		acknowledgedImpactBps: ticket.acknowledgedImpactBps,

@@ -13,7 +13,8 @@ private def ceilDiv (a b : Nat) := (a + b - 1) / b
 
 /-- Raw collateral across all universes of one settlement clone. Aggregate
 distinct frozen reserve IDs once. Sealed source cash is represented only by
-the unassigned balance. Purchase fees paid directly to capital never enter. -/
+the unassigned balance, which includes cash no branch carries. Purchase fees
+enter with the principal and are owed to capital at once. -/
 structure Custody where
   balance : Nat
   active : Nat
@@ -43,8 +44,8 @@ theorem activate_preserves {c : Custody} (h : «I-SOLVENCY» c) {parent : Nat}
 
 theorem duplicate_source : ¬ «I-SOLVENCY» ⟨10, 7, 0, 0, 0, 10⟩ := by simp [«I-SOLVENCY», liabilities]
 
-/-- Positive purchase reservation BEFORE minting, at the conservative price.
-Repair and falling prices do not satisfy the preconditions of a purchase. -/
+/-- Positive purchase reservation BEFORE minting. `active` is the commitment
+still healthy at the buffered price, less every queued reduction. -/
 def «I-CAPACITY» (active demand cash reserved : Nat) : Prop :=
   0 < cash ∧ reserved = demand + cash ∧ reserved ≤ active
 
@@ -111,34 +112,42 @@ def «I-POOL-AUTHORITY» (root ledgerRoot : Nat) (deployed : Nat → Bool)
   deployed root = true ∧ ledgerRoot = root ∧ implementation = expected ∧
   modules = pinned ∧ policy = configured ∧ admitted = true
 
-/-- Deltas attributable solely to the deposit or purchase, excluding lazy
+/-- Custody receives both parts of a purchase and owes the fee to capital.
+Deltas attributable solely to the deposit or purchase, excluding lazy
 checkpointing of existing positions. -/
 inductive Funding
   | report (rep : Nat)
   | purchase (cash fee : Nat)
 
-def «I-POOL-CUSTODY» (op : Funding) (reporterCredit settlementReceipt feeReceipt newProviderRep
+def «I-POOL-CUSTODY» (op : Funding) (reporterCredit custodyReceipt feeOwed newProviderRep
     newCommitment : Nat) : Prop :=
   newProviderRep = 0 ∧ newCommitment = 0 ∧
   match op with
-  | .report n => reporterCredit = n ∧ settlementReceipt = 0 ∧ feeReceipt = 0
-  | .purchase n fee => reporterCredit = 0 ∧ settlementReceipt = n ∧ feeReceipt = fee
+  | .report n => reporterCredit = n ∧ custodyReceipt = 0 ∧ feeOwed = 0
+  | .purchase n fee => reporterCredit = 0 ∧ custodyReceipt = n + fee ∧ feeOwed = fee
 
-/-- Post-lot position before the possible pledge of free REP. Neither trading
-collateral nor fee income enters the REP amount for a health check. -/
-def «I-CAPITAL-HEALTH» (forked distressed canRepair : Bool)
+/-- Post-lot position before the possible pledge of free REP. `joined` means the
+lots entered the owner's position and `short` that REP backs less than the
+combined commitment at the repair price. Collateral fees never count as REP. -/
+def «I-CAPITAL-HEALTH» (forked joined short : Bool)
     (pledged free pledgedAfter freeAfter : Nat) : Prop :=
-  if forked || (distressed && !canRepair) then pledgedAfter = pledged ∧ freeAfter = free
-  else pledgedAfter = pledged + free ∧ freeAfter = 0
+  if !forked && joined && !short then pledgedAfter = pledged + free ∧ freeAfter = 0
+  else pledgedAfter = pledged ∧ freeAfter = free
 
 def requiredRep (commitment price multiplier health : Nat) :=
   ceilDiv (ceilDiv (ceilDiv (commitment * price) precision * multiplier) bps * health) bps
 
+/-- The price after REP loses the 20% safety buffer. -/
+def buffered (price : Nat) := ceilDiv (price * bps) 8000
+
+/-- A pledged withdrawal meets the owner's target at the repair price and full
+backing at the buffered price. -/
 def «I-CAPITAL-EXIT» (amount free pledged commitment price multiplier health eligible demand : Nat)
     (fresh openUniverse : Bool) : Prop :=
   0 < amount ∧ amount ≤ free + pledged ∧
   (amount > free → fresh = true ∧ openUniverse = true ∧ demand ≤ eligible ∧
-    requiredRep commitment price multiplier health ≤ pledged - (amount - free))
+    requiredRep commitment price multiplier health ≤ pledged - (amount - free) ∧
+    requiredRep commitment (buffered price) multiplier bps ≤ pledged - (amount - free))
 
 /-- Pre-mint exchange rate on an existing question in a funded basket.
 The unit price uses the basket's net cash with the fee carry removed. -/
@@ -166,11 +175,14 @@ def «I-FORK-CHOICE» (forkTime activatedAt choicePeriod recapPeriod cutoff acti
   cutoff = max forkTime activatedAt + choicePeriod ∧ activation = cutoff + recapPeriod ∧
   choices.length ≤ 1 ∧ ∀ c ∈ choices, c.1 < cutoff
 
-def «I-BRANCH-AUCTION» (inventory unchosen sold burned lots repPerLot grid closingFloor
-    capitalCredit cohortCommitment lotSize : Nat) : Prop :=
-  inventory = unchosen ∧ sold + burned = inventory ∧ sold = lots * repPerLot ∧
-  capitalCredit = sold ∧ cohortCommitment = lots * lotSize ∧
-  (0 < lots → 0 < grid ∧ repPerLot % grid = 0 ∧ closingFloor ≤ repPerLot)
+/-- `unchosen` is the REP of owners who did not choose the branch and `offered`
+the part for sale. REP is never burned while somebody chose the branch. -/
+def «I-BRANCH-AUCTION» (unchosen offered sold shared burned lots repPerLot grid targetLots
+    capitalCredit positionCommitment lotSize chosenCommitment : Nat) : Prop :=
+  offered ≤ unchosen ∧ sold + shared + burned = unchosen ∧ sold = lots * repPerLot ∧
+  (if chosenCommitment = 0 then shared = 0 else burned = 0) ∧
+  capitalCredit = sold ∧ positionCommitment = lots * lotSize ∧ lots ≤ targetLots ∧
+  (0 < lots → 0 < grid ∧ repPerLot % grid = 0 ∧ repPerLot ≤ offered / targetLots)
 
 def «I-BID-REFUNDS» (bidder caller recipient lots filled lotSize amount : Nat)
     (finalized excluded settledBefore settledAfter : Bool) : Prop :=
@@ -178,12 +190,13 @@ def «I-BID-REFUNDS» (bidder caller recipient lots filled lotSize amount : Nat)
   (finalized = false → excluded = true ∧ filled = 0) ∧
   amount = (lots - filled) * lotSize ∧ amount > 0
 
-def «I-PRICE-ACCEPTANCE» (accepted reportingOpen fresh funded : Bool)
+/-- `pending` lists the feed's open reports before this one completes. -/
+def «I-PRICE-ACCEPTANCE» (pending : List Nat) (accepted reportingOpen fresh funded : Bool)
     (observation oldTime oldExpiry expiry validity liquidation oldPrice checkpointPrice : Nat) : Prop :=
+  pending.length ≤ 1 ∧
   (accepted = true → reportingOpen = true ∧ fresh = true ∧ funded = true ∧
-    oldTime ≤ observation ∧ 0 < liquidation) ∧
-  (if accepted && decide (oldTime < observation)
-   then expiry = observation + validity ∧ checkpointPrice = oldPrice
+    oldTime < observation ∧ 0 < liquidation) ∧
+  (if accepted then expiry = observation + validity ∧ checkpointPrice = oldPrice
    else expiry = oldExpiry)
 
 def «I-BOUNDED-WORK» (commitmentAncestors maturityBranches : Nat) : Prop :=
@@ -210,36 +223,47 @@ def «I-REP-PER-LOT» (rep commitment multiplier lots : Nat) : Prop :=
   0 < commitment ∧ 0 < multiplier ∧ 0 < lots ∧ (rep * bps) % multiplier = 0 ∧
   maximumPrice (lots * rep) (lots * commitment) multiplier = maximumPrice rep commitment multiplier
 
-def «I-KEPT-COMMITMENT» (healthy : Bool) (commitment reduction eligible : Nat) : Prop :=
-  reduction ≤ commitment ∧ eligible = (if healthy then commitment - reduction else 0)
+/-- `healthy` is the commitment fully backed at the buffered price and `queued`
+the sum of all requested reductions, healthy or not. -/
+def «I-KEPT-COMMITMENT» (healthy queued demand increase : Nat) : Prop :=
+  0 < increase → demand + increase + queued ≤ healthy
 
-structure Distress where
-  since : Nat
-  penalty : Nat
-  deriving DecidableEq
-
-/-- Clock projection before a subsequent free-REP pledge. -/
-def «I-DISTRESS-AGE» (existing wasDistressed nowDistressed fresh : Bool)
-    (cohort receiver result : Distress) (now : Nat) : Prop :=
-  if !existing then result.since = cohort.since
-  else if fresh && !nowDistressed then result.since = 0
-  else if wasDistressed && nowDistressed then result = receiver
-  else if nowDistressed then result.since = now ∧ result.penalty = 0
-  else result.since = 0
-
-def «I-RETIREMENT-MERGE» (commitment kept added nextCommitment nextKept : Nat) : Prop :=
-  kept ≤ commitment ∧ nextCommitment = commitment + added ∧ nextKept = kept + added
-
-theorem reduction_fixed {c k n c' k' : Nat} (h : «I-RETIREMENT-MERGE» c k n c' k') :
-    c' - k' = c - k := by
-  unfold «I-RETIREMENT-MERGE» at h
+theorem queue_reduces_room {healthy queued demand increase : Nat} (pos : 0 < increase)
+    (h : «I-KEPT-COMMITMENT» healthy queued demand increase) : increase ≤ healthy - queued - demand := by
+  have := h pos
   omega
 
-def «I-SELF-RESCUE» (prior amount required resulting clockBefore clockAfter : Nat)
-    (success : Bool) : Prop :=
-  0 < amount ∧ (success = true ↔ required ≤ prior + amount) ∧
-  (if success then resulting = prior + amount ∧ clockAfter = 0
-   else resulting = prior ∧ clockAfter = clockBefore)
+/-- Each value is the last report at which the position's liquidation was
+resolved. An open liquidation starts at the first breach after it. -/
+def «I-DISTRESS-AGE» (newPosition short : Bool) (source receiver latest : Nat) : Prop :=
+  if newPosition then short = true → receiver = source else receiver = latest
+
+def «I-REDUCTION-MERGE» (commitment kept added nextCommitment nextKept : Nat) : Prop :=
+  kept ≤ commitment ∧ nextCommitment = commitment + added ∧ nextKept = kept + added
+
+theorem reduction_fixed {c k n c' k' : Nat} (h : «I-REDUCTION-MERGE» c k n c' k') :
+    c' - k' = c - k := by
+  unfold «I-REDUCTION-MERGE» at h
+  omega
+
+/-- A start of zero means no open liquidation. `paid` is the total that counts
+against the next payout. -/
+structure Liquidation where
+  start : Nat
+  paid : Nat
+
+/-- A deposit into a position in an open liquidation, at the last repair price. -/
+def «I-LIQUIDATION-LOCK» (prior amount required resulting trigger shortage : Nat)
+    (before after : Liquidation) : Prop :=
+  0 < amount ∧ resulting = prior + amount ∧ before.start = max trigger shortage ∧
+  after = (if required ≤ resulting then ⟨0, 0⟩ else before)
+
+theorem small_deposit_keeps_clock {prior amount required resulting trigger shortage : Nat}
+    {before after : Liquidation}
+    (h : «I-LIQUIDATION-LOCK» prior amount required resulting trigger shortage before after)
+    (low : prior + amount < required) : after = before ∧ prior < resulting := by
+  obtain ⟨pos, rfl, _, rfl⟩ := h
+  exact ⟨if_neg (Nat.not_le.mpr low), by omega⟩
 
 def «I-FEE-UNIT-LIMIT» (units total net floor budget : Nat) : Prop :=
   let value := fun q => q * net / (total * scale)
@@ -299,20 +323,20 @@ def sameTarget (x y : Target) : Prop :=
   0 < x.denominator ∧ 0 < y.denominator ∧
   x.numerator * y.denominator = y.numerator * x.denominator
 
-def «I-RUNOFF-TARGET» (parent child : Target)
-    (activeNeed activeCash reserveNeed reserveCash deficit : Nat) : Prop :=
-  sameTarget parent child ∧ deficit = (activeNeed - activeCash) + (reserveNeed - reserveCash)
+/-- `reserveRate` is the cash per unit that claims finalized in runoff keep. -/
+def «I-RUNOFF-TARGET» (parent child activeRate reserveRate : Target) : Prop :=
+  sameTarget parent child ∧ sameTarget activeRate reserveRate
 
 def «I-PURCHASE-FEE» (cash principal annualBps seconds minimum fee : Nat) : Prop :=
   fee = max minimum (ceilDiv (min cash principal * annualBps * seconds) (bps * 365 * 86400))
 
-def «I-DEFERRED-FEES» (caller canonical owed paid remaining otherBefore otherAfter : Nat)
-    (payout : Nat) : Prop :=
-  otherBefore = otherAfter ∧
-  if 0 < payout ∧ 0 < owed then caller = canonical ∧ paid = owed ∧ remaining = 0
-  else paid = 0 ∧ remaining = owed
+/-- One payout from custody to an account or the burn address. -/
+def «I-DEFERRED-FEES» (caller canonical owed requested paid remaining otherBefore otherAfter : Nat) :
+    Prop :=
+  otherBefore = otherAfter ∧ paid = requested ∧ remaining + paid = owed ∧
+  (0 < requested → caller = canonical)
 
-/-- Fee collection decrements only the calling universe's part of the aggregate debt. -/
+/-- A fee payout decrements only the calling universe's part of the aggregate debt. -/
 theorem fee_payment_preserves {c : Custody} (h : «I-SOLVENCY» c) {n : Nat}
     (funded : n ≤ c.owed) :
     «I-SOLVENCY» { c with balance := c.balance - n, owed := c.owed - n } := by

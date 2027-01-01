@@ -21,8 +21,8 @@ export function useMintQuote(market: LiveMarket, budget: bigint | undefined, ena
 					if (block.number === undefined) throw new Error(copy.mintQuoteUnavailable)
 					return await loadBudgetMintState(client, market, budget, block.number)
 				})
-				.then(({ cash, fee }) => {
-					if (current && getActiveBackend() === backend) setLoaded({ key, backend, quote: { budget, cash, fee } })
+				.then(({ cash, fee, estimatedResolutionFee }) => {
+					if (current && getActiveBackend() === backend) setLoaded({ key, backend, quote: { budget, cash, fee, estimatedResolutionFee } })
 				})
 				.catch(error => {
 					if (current && getActiveBackend() === backend) setLoaded({ key, backend, error: getErrorMessage(error, copy.mintQuoteUnavailable) })

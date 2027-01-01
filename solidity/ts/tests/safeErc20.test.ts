@@ -23,6 +23,16 @@ describe('Safe ERC20 Operations', () => {
 			}),
 		)
 
+	const deployReputationToken = async () =>
+		await deployContract(
+			client,
+			encodeDeployData({
+				abi: ReputationToken_ReputationToken.abi,
+				bytecode: `0x${ReputationToken_ReputationToken.evm.bytecode.object}`,
+				args: [client.account.address],
+			}),
+		)
+
 	const deployHarness = async () =>
 		await deployContract(
 			client,
@@ -81,14 +91,7 @@ describe('Safe ERC20 Operations', () => {
 
 	test('safe helper wrappers replace an underlying token revert with the canonical call failure', async () => {
 		const harness = await deployHarness()
-		const reputationToken = await deployContract(
-			client,
-			encodeDeployData({
-				abi: ReputationToken_ReputationToken.abi,
-				bytecode: `0x${ReputationToken_ReputationToken.evm.bytecode.object}`,
-				args: [client.account.address],
-			}),
-		)
+		const reputationToken = await deployReputationToken()
 
 		await assert.rejects(
 			writeContractAndWait(client, () =>
@@ -101,5 +104,25 @@ describe('Safe ERC20 Operations', () => {
 			),
 			/SafeERC20Ops token call reverted/,
 		)
+	})
+
+	test('safe helper wrappers approve and move tokens held by, or approved to, the calling contract', async () => {
+		const harness = { abi: test_statoblast_SafeERC20OpsHarness_SafeERC20OpsHarness.abi, address: await deployHarness() }
+		const token = { abi: ReputationToken_ReputationToken.abi, address: await deployReputationToken() }
+		const owner = client.account.address
+		const receiver = createWriteClient(mockWindow, TEST_ADDRESSES[1]).account.address
+		await writeContractAndWait(client, () => client.writeContract({ ...token, functionName: 'initialize', args: [1n, 100n, 1n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...token, functionName: 'mint', args: [harness.address, 20n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...token, functionName: 'mint', args: [owner, 30n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...harness, functionName: 'safeApproveToken', args: [token.address, receiver, 7n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...harness, functionName: 'safeTransferToken', args: [token.address, receiver, 5n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...token, functionName: 'approve', args: [harness.address, 9n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...harness, functionName: 'safeTransferFromToken', args: [token.address, owner, receiver, 9n] }))
+
+		const balance = (holder: `0x${string}`) => client.readContract({ ...token, functionName: 'balanceOf', args: [holder] })
+		assert.strictEqual(await client.readContract({ ...token, functionName: 'allowance', args: [harness.address, receiver] }), 7n, 'the calling contract owns the allowance')
+		assert.strictEqual(await balance(receiver), 14n, 'both transfers reach the receiver')
+		assert.strictEqual(await balance(harness.address), 15n)
+		assert.strictEqual(await balance(owner), 21n)
 	})
 })

@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { decodeFunctionData } from '@zoltar/bot-shared/ethereum'
 import { CHAOS_OPERATION_CATALOG, evaluateOperationCatalog, reevaluateOperationContinuation } from '../../src/operations/catalog.ts'
 import { operationInputCoverage } from '../../src/operations/input-coverage.ts'
-import { inputFieldValue, operationInputSchema, resolveOperationInputs } from '../../src/operations/input-schema.ts'
+import { inputFieldValue, manualTokenUnit, operationInputSchema, resolveOperationInputs } from '../../src/operations/input-schema.ts'
 import { restoreOperationPlanningInputs, type ManualInput, type ManualInputs } from '../../src/operations/manual-inputs.ts'
 import { decodedTransaction, readableTransaction } from '../../src/operations/transaction-description.ts'
 import { genesisReputationTokenAbi, openOracleAbi } from '@zoltar/bot-shared/contracts/abi'
@@ -39,8 +39,8 @@ function editableSnapshot() {
 	if (question === undefined || pool === undefined) throw new Error('Missing fixture')
 	question.endTime = (BigInt(snapshot.anchor.timestamp) + 10000n).toString()
 	pool.escalationGame = '0x0000000000000000000000000000000000000000'
-	pool.additionalMintCapacityAttoEth = (2n * 10n ** 18n).toString()
-	pool.purchaseQuote = { spender: pool.coordinator, mintAttoEth: 10000n.toString(), feeAttoEth: 300n.toString(), minimumShares: '10000' }
+	pool.additionalMintCapacityRawCollateral = (2n * 10n ** 18n).toString()
+	pool.purchaseQuote = { spender: pool.coordinator, mintRawCollateral: 10000n.toString(), feeRawCollateral: 300n.toString(), minimumShares: '10000' }
 	snapshot.securityPoolCapital = [capitalFixture(snapshot)]
 	pool.shareTokenSupplyAttoShares = '1000000000000000000'
 	for (const token of snapshot.wallet.tokens) token.openOracleCredit = '1000000000000000000'
@@ -69,8 +69,8 @@ test('transaction descriptions skip unknown selectors but surface invalid transa
 	if (step === undefined) throw new Error('Missing transaction')
 	expect(decodedTransaction({ ...step, data: '0xdeadbeef' })).toBeUndefined()
 	expect(readableTransaction({ ...step, data: '0xdeadbeef' }).method).toBe('Deployment')
-	expect(() => decodedTransaction({ ...step, data: '0xzz' })).toThrow()
-	expect(() => readableTransaction({ ...step, data: '0xzz' })).toThrow()
+	expect(() => decodedTransaction({ ...step, data: '0xzz' })).toThrow(/hex/i)
+	expect(() => readableTransaction({ ...step, data: '0xzz' })).toThrow(/hex/i)
 })
 
 test('all catalog entries expose coverage and every supported field resolves from an eligible plan', () => {
@@ -78,7 +78,7 @@ test('all catalog entries expose coverage and every supported field resolves fro
 	const initializing = editableSnapshot()
 	const pair = initializing.pairs[0]
 	if (pair === undefined) throw new Error('Missing pair')
-	Object.assign(pair, { status: 5, totalSupply: '0', yesReserve: '0', noReserve: '0' })
+	Object.assign(pair, { status: 3, totalSupply: '0', yesReserve: '0', noReserve: '0' })
 	const deploying = editableSnapshot()
 	deploying.pairs = []
 	const forked = editableSnapshot()
@@ -113,7 +113,7 @@ test('all catalog entries expose coverage and every supported field resolves fro
 
 test('decimal amount controls preserve single base units and large integers exactly', () => {
 	for (const value of ['0', '1', '999999999999999999', '1000000000000000000', ((1n << 256n) - 1n).toString()]) expect(serializeOperationInput('amount', displayOperationInput('amount', value))).toBe(value)
-	for (const value of ['-1', '1e2', 'NaN', '0.0000000000000000001']) expect(() => serializeOperationInput('amount', value)).toThrow()
+	for (const value of ['-1', '1e2', 'NaN', '0.0000000000000000001']) expect(() => serializeOperationInput('amount', value)).toThrow('Enter an amount with at most 18 decimal places')
 	expect(serializeOperationInput('list', 'One\nTwo')).toBe('["One","Two"]')
 })
 
@@ -156,16 +156,19 @@ test('question text, timing, labels, and scalar bounds are encoded before comput
 		else custom['labels'] = kind === 'binary' ? '["Cold","Hot"]' : '["Cold","Warm","Hot"]'
 		const plan = build(`zoltar.question.create-${kind}`, custom)
 		expect(transaction(plan).args[0]).toMatchObject({ title: 'Custom question', description: '', startTime: 2000001000n, endTime: 2000002000n })
-		if (kind === 'scalar') expect(transaction(plan).args[0]).toMatchObject({ answerUnit: 'degrees', numTicks: 40n, displayValueMin: -10n, displayValueMax: 30n })
-		else {
+		if (kind === 'scalar') {
+			expect(transaction(plan).args[1]).toEqual(['Lower', 'Upper'])
+			expect(transaction(plan).args[0]).toMatchObject({ answerUnit: 'degrees', numTicks: 40n, displayValueMin: -10n, displayValueMax: 30n })
+		} else {
 			const labels = transaction(plan).args[1]
 			if (!Array.isArray(labels)) throw new Error('Missing labels')
-			expect(new Set(labels)).toEqual(new Set(kind === 'binary' ? ['Cold', 'Hot'] : ['Cold', 'Warm', 'Hot']))
+			expect(labels).toEqual(kind === 'binary' ? ['Hot', 'Cold'] : ['Hot', 'Warm', 'Cold'])
 		}
 	}
 	expect(() => build('zoltar.question.create-scalar', { displayValueMin: '200', displayValueMax: '100' })).toThrow('maximum')
 	expect(() => build('zoltar.question.create-binary', { startTime: '200', endTime: '100' })).toThrow('end time')
 	expect(() => build('zoltar.question.create-binary', { labels: '["Same","Same"]' })).toThrow('distinct')
+	expect(() => build('zoltar.question.create-binary', { labels: '["Same","SAME"]' })).toThrow('distinct')
 })
 
 test('trading controls affect amounts, direction, quote bounds, and deadlines', () => {
@@ -180,9 +183,10 @@ test('trading controls affect amounts, direction, quote bounds, and deadlines', 
 	const enter = build('trading.position.enter', { amount: '10000', longOutcome: '2', minimumOutput: '15000', deadline: '2000000190' })
 	expect(transaction(enter).args.slice(2, 4)).toEqual([2n, 15000n])
 	expect(transaction(enter).args[5]).toBe(2000000190n)
-	for (const deadline of ['1999999999', '2000010001']) expect(() => build('trading.position.enter', { deadline })).toThrow()
-	expect(() => build('trading.swap.exact-input', { amount: '10000', minimumOutput: '100000' })).toThrow()
-	expect(() => build('open-oracle.weth.wrap', { amount: '1000000000000001' })).toThrow()
+	expect(() => build('trading.position.enter', { deadline: '1999999999' })).toThrow('No anchored security pool mint fits the router lifecycle')
+	expect(() => build('trading.position.enter', { deadline: '2000010001' })).toThrow('deadline is outside the available balance, policy, or protocol bounds')
+	expect(() => build('trading.swap.exact-input', { amount: '10000', minimumOutput: '100000' })).toThrow('minimumOutput is outside the available balance, policy, or protocol bounds')
+	expect(() => build('open-oracle.weth.wrap', { amount: '1000000000000001' })).toThrow('open-oracle.weth.wrap: No ETH is spendable')
 	expect(() => build('trading.swap.exact-input', { pair: address(999) })).toThrow('available')
 })
 
@@ -219,7 +223,7 @@ for (const id of ['trading.pair.create-and-initialize', 'trading.pair.initialize
 		else {
 			const pair = snapshot.pairs[0]
 			if (pair === undefined) throw new Error('Missing pair')
-			Object.assign(pair, { status: 5, totalSupply: '0', yesReserve: '0', noReserve: '0' })
+			Object.assign(pair, { status: 3, totalSupply: '0', yesReserve: '0', noReserve: '0' })
 		}
 		const plan = build(id, { minimumLiquidity: '8000' }, snapshot)
 		if (plan.deadlineTimestamp === undefined) throw new Error('Missing initialization deadline')
@@ -234,3 +238,35 @@ for (const id of ['trading.pair.create-and-initialize', 'trading.pair.initialize
 		expect(transaction(roundtrip).args).toEqual(transaction(plan).args)
 	})
 }
+
+test('commitments and minimum proceeds use decimal token amounts', () => {
+	for (const [id, key] of [
+		['statoblast.capital.set-commitment', 'commitmentRawCollateral'],
+		['trading.position.exit', 'minimumRawCollateral'],
+	] as const) {
+		const field = operationInputSchema(id).find(input => input.key === key)
+		if (field === undefined) throw new Error('Missing collateral input')
+		expect(displayOperationInput(field.kind, '1000000', 6)).toBe('1')
+		expect(serializeOperationInput(field.kind, '1.000001', 6)).toBe('1000001')
+		expect(serializeOperationInput(field.kind, '1', 18)).toBe('1000000000000000000')
+		expect(serializeOperationInput(field.kind, '1', 0)).toBe('1')
+		expect(() => serializeOperationInput(field.kind, '1.0000001', 6)).toThrow('Enter an amount with at most 6 decimal places')
+		expect(() => serializeOperationInput(field.kind, '0.1', 0)).toThrow('Enter an amount with at most 0 decimal places')
+		expect(field.label).not.toContain('raw')
+	}
+})
+
+test('manual amounts follow the selected security pool and refuse to guess missing precision', () => {
+	const snapshot = editableSnapshot()
+	const pool = snapshot.pools[0]
+	const field = operationInputSchema('statoblast.capital.set-commitment').find(item => item.unit === 'collateral')
+	if (!pool || !field) throw new Error('Missing pool or commitment')
+	const metadata = { securityPool: pool.securityPool }
+	pool.oracleRequestFunding.collateralToken = address(222)
+	expect(manualTokenUnit(snapshot, metadata, field)?.decimals).toBeUndefined()
+	pool.oracleRequestFunding.collateralDecimals = 6
+	pool.oracleRequestFunding.collateralSymbol = 'USDC'
+	expect(manualTokenUnit(snapshot, metadata, field)).toEqual({ decimals: 6, symbol: 'USDC' })
+	pool.oracleRequestFunding.collateralToken = snapshot.deployments.weth
+	expect(manualTokenUnit(snapshot, metadata, field)).toEqual({ decimals: 18, symbol: 'WETH' })
+})

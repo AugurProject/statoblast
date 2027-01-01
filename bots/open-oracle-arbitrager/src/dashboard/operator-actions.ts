@@ -1,6 +1,6 @@
 import { CONFIGURATION_REQUEST_TIMEOUT_MS, requestWithTimeout } from '@zoltar/bot-shared/dashboard/polling'
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
-import { EXECUTOR_DEPLOYMENT_RECOVERY_REQUIRED } from '#state/executor-deployment-recovery'
+import { EXECUTOR_DEPLOYMENT_RECOVERY_REQUIRED, PAUSE_NOT_SAVED } from '#state/executor-deployment-recovery'
 import { confirmOperatorAction } from '@zoltar/bot-shared/dashboard/confirmation'
 import { markFormClean, setFormSubmitting } from '@zoltar/bot-shared/dashboard/form-state'
 import { closeResumePreflight, openResumePreflight } from '@zoltar/bot-shared/dashboard/resume-preflight'
@@ -43,8 +43,15 @@ export function registerPauseControls({ state, elements, controls, view, configu
 		} catch (error) {
 			// The bot refused the request; the dashboard is still connected, so only the readiness check closes and the notice explains why.
 			closeResumePreflight()
-			state.pauseFailure = { message: errorMessage(error), recoverySeen: false, requestedPaused: paused }
-			if (state.latestSnapshot !== undefined) view.renderOperatorNotice(state.latestSnapshot)
+			const message = errorMessage(error)
+			if (message === PAUSE_NOT_SAVED) {
+				// The bot does pause, so without the opened notice this would look like a complete success.
+				elements.pauseNotSavedNotice.hidden = false
+				elements.pauseNotSavedNotice.closest('details')?.setAttribute('open', '')
+			} else {
+				state.pauseFailure = { message, recoverySeen: false, requestedPaused: paused }
+				if (state.latestSnapshot !== undefined) view.renderOperatorNotice(state.latestSnapshot)
+			}
 			await refresh()
 		} finally {
 			state.pauseRequestPending = undefined

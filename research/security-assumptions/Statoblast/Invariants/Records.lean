@@ -5,11 +5,13 @@ number key denotes an ABI value. Callers supply the actual hash, recorded rows,
 and initialized state. No cryptographic injectivity follows from these laws. -/
 namespace Statoblast.Invariants.Records
 
+/-- `splits` counts the ways to divide a question's ticks among its labels.
+    Answer zero is Invalid. -/
 def «I-QUESTION-REGISTRY» {Question : Type} (hash : Question → Nat) (q : Question)
     (id : Nat) (before after : List (Nat × Question))
-    (malformed : Nat → Nat → Bool) (name : Nat → Nat → String) :=
+    (splits : Question → Nat) (malformed : Nat → Nat → Bool) :=
   id = hash q ∧ id ∉ before.map Prod.fst ∧ after = before ++ [(id,q)] ∧
-  ∀ row ∈ after, ∀ answer, malformed row.1 answer = true ↔ name row.1 answer = "Malformed"
+  ∀ row ∈ after, ∀ answer, malformed row.1 answer = true ↔ splits row.2 < answer
 
 def «I-SCALAR-LABELS» (ticks : Nat) (lo hi : Int) (label : Nat → String) (value : Nat → Int) :=
   value 0 = lo ∧ value ticks = hi ∧
@@ -76,20 +78,6 @@ theorem replay_suffix {State Log : Type} (step : State → Log → State) (initi
     (common replacement : List Log) :
     replacement.foldl step (common.foldl step initial) =
       (common ++ replacement).foldl step initial := (List.foldl_append).symm
-
-abbrev NonceKey := Nat × Nat × Nat
-def «I-NONCE-SCOPE» (key : NonceKey) (used next : NonceKey → Bool)
-    (permit permitNext : Nat → Nat → Nat) :=
-  used key = false ∧ next key = true ∧ permitNext = permit ∧
-    ∀ other, other ≠ key → next other = used other
-
-theorem single_use {k : NonceKey} {used next later : NonceKey → Bool} {a b c : Nat → Nat → Nat}
-    (consumed : «I-NONCE-SCOPE» k used next a b) : ¬ «I-NONCE-SCOPE» k next later b c := by
-  intro repeated
-  exact Bool.false_ne_true (repeated.1.symm.trans consumed.2.1)
-
-def «I-AUTH-WINDOW» (now deadline validAfter validBefore : Nat) (permit transfer : Bool) :=
-  (permit = true ↔ now ≤ deadline) ∧ (transfer = true ↔ validAfter < now ∧ now < validBefore)
 
 /-- Persistent contract state and emitted logs only. Excludes gas and the
 transaction sender's protocol nonce. Caught nested failures are separate. -/

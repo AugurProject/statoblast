@@ -59,11 +59,11 @@ test('manifest parsing rejects a different genesis outcome', async () => {
 	expect(() => parseDeploymentManifest(manifest, 'sepolia', 'yes')).toThrow('Expected yes genesis outcome, received no')
 })
 
-test('verification does not require a deployment for the internal scalar library', async () => {
+test('verification uses the question registry for scalar questions', async () => {
 	const artifactLookup = await loadRealArtifactLookup()
 	for (const networkId of ['mainnet', 'sepolia'] as const) {
 		const manifest = await loadRealManifest(networkId)
-		const plan = buildVerificationPlan({ ...manifest, deploymentSteps: manifest.deploymentSteps.filter(step => step.id !== 'scalarOutcomes') }, artifactLookup)
+		const plan = buildVerificationPlan(manifest, artifactLookup)
 		expect(plan.jobs.some(job => job.id === 'scalarOutcomes')).toBe(false)
 		expect(plan.jobs.some(job => job.id === 'zoltarQuestionData')).toBe(true)
 	}
@@ -189,7 +189,7 @@ const testJob: VerificationJob = {
 
 const testInputs: StandardJsonInputs = {
 	main: { compilerVersion: 'v0.8.39+commit.ce47f2c8', inputJson: '{"language":"Solidity"}' },
-	collateralLedger: { compilerVersion: 'v0.8.39', inputJson: '{"language":"Solidity"}' },
+	claimLedger: { compilerVersion: 'v0.8.39', inputJson: '{"language":"Solidity"}' },
 	openOracle: { compilerVersion: 'v0.8.28+commit.7893614a', inputJson: '{"language":"Solidity"}' },
 }
 
@@ -680,22 +680,22 @@ test('sourcify verification classifies undeployed contracts and bytecode mismatc
 
 test('settlement verification selects the isolated profile and excludes unrelated sources', async () => {
 	const inputs = await buildStandardJsonInputs()
-	const input: unknown = JSON.parse(inputs.collateralLedger.inputJson)
+	const input: unknown = JSON.parse(inputs.claimLedger.inputJson)
 	if (typeof input !== 'object' || input === null || !('sources' in input) || typeof input.sources !== 'object' || input.sources === null) throw new Error('Missing verification sources')
 	expect('contracts/Zoltar.sol' in input.sources).toBe(false)
 	expect('contracts/statoblast/securityPool/settlement/SecurityPoolSettlementState.sol' in input.sources).toBe(true)
 	const manifest = await loadRealManifest('sepolia')
 	const plan = buildVerificationPlan(manifest, await loadRealArtifactLookup())
-	const collateralLedger = plan.jobs.find(job => job.id === 'securityPoolCollateralLedgerImplementation')
-	if (collateralLedger === undefined) throw new Error('Missing settlement verification job')
-	expect(collateralLedger.compilerProfile).toBe('collateralLedger')
+	const claimLedger = plan.jobs.find(job => job.id === 'securityPoolClaimLedgerImplementation')
+	if (claimLedger === undefined) throw new Error('Missing settlement verification job')
+	expect(claimLedger.compilerProfile).toBe('claimLedger')
 	const { calls, fetchFn } = createExplorerFetchStub(action => {
 		if (action === 'getsourcecode') return { result: [{ SourceCode: '' }], status: '1' }
 		return { result: action === 'verifysourcecode' ? 'test-guid' : 'Pass - Verified', status: '1' }
 	})
-	const outcomes = await verifyContractsWithExplorer({ fetchFn, inputs, jobs: [collateralLedger], log: () => {}, sleep: immediateSleep, target: testTarget })
+	const outcomes = await verifyContractsWithExplorer({ fetchFn, inputs, jobs: [claimLedger], log: () => {}, sleep: immediateSleep, target: testTarget })
 	expect(outcomes[0]?.status).toBe('verified')
 	const submission = calls.find(call => call.type === 'POST')
-	expect(submission?.bodyParameters.get('sourceCode')).toBe(inputs.collateralLedger.inputJson)
-	expect(submission?.bodyParameters.get('compilerversion')).toBe(inputs.collateralLedger.compilerVersion)
+	expect(submission?.bodyParameters.get('sourceCode')).toBe(inputs.claimLedger.inputJson)
+	expect(submission?.bodyParameters.get('compilerversion')).toBe(inputs.claimLedger.compilerVersion)
 })

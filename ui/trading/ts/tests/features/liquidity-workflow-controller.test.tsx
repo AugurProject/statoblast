@@ -19,7 +19,7 @@ const account = `0x${'11'.repeat(20)}` as Address
 const transactionHash = `0x${'88'.repeat(32)}` as Hash
 const configuration = deploymentConfigurationFixture({ securityPoolFactory: `0x${'22'.repeat(20)}`, factory: `0x${'33'.repeat(20)}`, router: `0x${'44'.repeat(20)}` })
 const market = smallReserveMarketFixture({
-	availableMintingCapacityAttoEth: 10n ** 19n,
+	availableMintingCapacityRawCollateral: 10n ** 19n,
 	pool: `0x${'55'.repeat(20)}`,
 	pair: `0x${'66'.repeat(20)}`,
 	shareToken: `0x${'77'.repeat(20)}`,
@@ -167,7 +167,7 @@ describe('liquidity workflow controller state', () => {
 			await act(() => controller?.updateProbability('49'))
 			expect(controller?.initialLockAccepted).toBe(false)
 			await act(() => controller?.acceptInitialLock(true))
-			await act(() => render(probe({ ...initialMarket, settlementCollateralAttoEth: 101n }), rendered.container))
+			await act(() => render(probe({ ...initialMarket, settlementRawCollateral: 101n }), rendered.container))
 			expect(controller?.initialLockAccepted).toBe(false)
 			await act(() => render(probe(), rendered.container))
 			expect(controller?.initialLockAccepted).toBe(false)
@@ -258,22 +258,22 @@ describe('liquidity workflow controller state', () => {
 		let controller: Controller | undefined
 		const unit = 10n ** 18n
 		const feeAccounting = {
-			settlementCollateralAttoEth: 100n * unit,
-			totalUnderwritingLimitAttoEth: 100n * unit,
-			healthyUnderwritingLimitAttoEth: 100n * unit,
+			settlementRawCollateral: 100n * unit,
+			totalUnderwritingLimitRawCollateral: 100n * unit,
+			healthyUnderwritingLimitRawCollateral: 100n * unit,
 			lastFeeCheckpointNativeTime: 1n,
-			linearFee: { rateAttoEthPerSecond: unit / 1000n, endTime: 10_000n },
+			linearFee: { rateRawCollateralPerSecond: unit / 1000n, endTime: 10_000n },
 		}
 		const endingMarket = {
 			...market,
-			mintFees: { minimumPurchaseFeeAttoEth: 0n, annualFeeBps: 100n, purchaseFeePeriod, feePrincipalAttoEth: 100n * unit },
+			mintFees: { minimumPurchaseFeeRawCollateral: 0n, annualFeeBps: 100n, purchaseFeePeriod, feePrincipalRawCollateral: 100n * unit },
 			...feeAccounting,
 			endTime: 101n,
 			shareTokenSupplyAttoShares: 100n * unit,
 			yesReserve: 50n * unit,
 			noReserve: 50n * unit,
 			lpTotalSupply: 50n * unit,
-			valuation: { timestamp: 1n, feeEndTime: 10_000n, projectedCollateralAttoEth: 100n * unit, feeAccounting },
+			valuation: { timestamp: 1n, feeEndTime: 10_000n, projectedRawCollateral: 100n * unit, feeAccounting },
 		}
 		const walletClient = createWalletClient({ account, transport: custom({ request: async () => undefined }) })
 		const rendered = await renderIntoDocument(
@@ -301,8 +301,8 @@ describe('liquidity workflow controller state', () => {
 	test('#1659 first liquidity on an existing fee-paying question checks signed deposit ceilings', async () => {
 		let controller: Controller | undefined
 		const unit = 10n ** 18n
-		const feeAccounting = { settlementCollateralAttoEth: 100n * unit, totalUnderwritingLimitAttoEth: 100n * unit, healthyUnderwritingLimitAttoEth: 100n * unit, lastFeeCheckpointNativeTime: 1n, linearFee: { rateAttoEthPerSecond: unit / 100n, endTime: 10000n } }
-		const existingQuestion = { ...market, ...feeAccounting, shareTokenSupplyAttoShares: 100n * unit, yesReserve: 0n, noReserve: 0n, lpTotalSupply: 0n, valuation: { timestamp: 1n, feeEndTime: 10000n, projectedCollateralAttoEth: 100n * unit, feeAccounting } }
+		const feeAccounting = { settlementRawCollateral: 100n * unit, totalUnderwritingLimitRawCollateral: 100n * unit, healthyUnderwritingLimitRawCollateral: 100n * unit, lastFeeCheckpointNativeTime: 1n, linearFee: { rateRawCollateralPerSecond: unit / 100n, endTime: 10000n } }
+		const existingQuestion = { ...market, ...feeAccounting, shareTokenSupplyAttoShares: 100n * unit, yesReserve: 0n, noReserve: 0n, lpTotalSupply: 0n, valuation: { timestamp: 1n, feeEndTime: 10000n, projectedRawCollateral: 100n * unit, feeAccounting } }
 		const walletClient = createWalletClient({ account, transport: custom({ request: async () => undefined }) })
 		const rendered = await renderIntoDocument(
 			controllerProbe(

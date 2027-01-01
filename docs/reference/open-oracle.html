@@ -39,19 +39,18 @@
 				<p id="reference-bot-collateral">The reference arbitrager supports WETH. For other collateral it disputes and settles only <a href="https://github.com/AugurProject/statoblast/blob/main/bots/open-oracle-arbitrager/EXECUTION.md#required-eth-weth-and-tokens">compatible, allowlisted tokens</a>. It hedges REP against the token and values risk and profit through its Uniswap V3 WETH pool. Other pools need independent correctors and settlers.</p>
 
 				<p id="integration-terms"><code>lastSettlementTimestamp</code> is the final report timestamp plus <code>settlementTime</code>. Freshness starts at that eligibility time, even if settlement is late. It lasts another <code>settlementTime</code> plus one hour on Sepolia or five minutes elsewhere. On mainnet that gives 780 seconds after eligibility, at most 21 minutes after reporting. The price becomes stale at <code>priceValidUntil()</code>. Pending reports never extend it. The feed does not meter volume during this window.</p>
-				<p id="shared-feed-rules">Aggregate exposure is the largest of commitment, backing demand and the maximum commitment a preparing branch auction can add to chosen backing. The feed uses these totals for <a href="#security-guarantee">report sizing</a> and escalation halts without scanning questions or bidders.</p>
-				<p>Only a strictly newer observation replaces the price and limits and advances the epoch. Acceptance checkpoints pool fees and updates capital eligibility atomically. At equal eligibility times, the first accepted report sets the canonical values. Later candidates can still be accepted and run <a href="#sponsor-takeover">operations</a> against that canonical price.</p>
-				<p id="report-headroom">The REP price form shows current exposure, coverage and headroom. Settlement rechecks both collateral and REP funding against live exposure. Growth before settlement can cause <a href="#rejected-price-cleanup">rejection</a>.</p>
+				<p id="shared-feed-rules">Aggregate exposure is the larger of commitment and backing demand. The feed uses these totals for <a href="#security-guarantee">report sizing</a> and escalation halts without scanning questions or bidders.</p>
+				<p>Every accepted report replaces the price and limits and advances the epoch. Acceptance checkpoints pool fees and updates capital eligibility atomically. The feed handles <a href="#rolling-dispute-exclusivity">one report at a time</a>, so each accepted observation is newer than the last.</p>
+				<p id="report-headroom">The REP price form shows current exposure, coverage and headroom. Settlement rechecks collateral funding against live exposure, so commitment or demand growth before settlement can cause <a href="#rejected-price-cleanup">rejection</a>. For REP funding, settlement uses the minimum at the request, or the current one if it is lower. Pledging more REP than at the request cannot raise it.</p>
 				<p id="capacity-race">Spare coverage is shared across owners. Sponsors can attach commitment growth to settlement, but must check <code>ReportOperationAttempted</code> for success.</p>
-				<h3 id="security-pool-preparation-reports">Security pool branch preparation</h3>
-				<p>Anyone can call <code>SecurityPoolFactory.ensurePriceFeed(securityPool, universeId)</code> for a known branch without a seed question. The pool ensures its origin feed at setup and child feeds at activation. The fork controller’s <code>isPriceReportingOpen(universeId)</code> permits requests and acceptance from <code>startBranch</code> until one week after the choice deadline, even if the child forks. Late preparation cannot extend this window. The observation then freezes until activation. Active branches accept reports only while unforked.</p>
-				<p>Preparation caches price and coverage without starting trading, holding fees or liquidation history. At activation, a fully funded, unforked branch starts accruing holding fees even without a price. Purchases require an accepted price, which can be stale. Starting a liquidation requires a fresh price. A closed window rejects prices but preserves funding recovery.</p>
+				<h3 id="security-pool-preparation-reports">First report of a child branch</h3>
+				<p>The pool creates its origin feed at setup and each child feed when the branch activates, without a seed question. Nobody else can create a feed. The fork controller’s <code>isPriceReportingOpen(universeId)</code> permits requests and acceptance only while a branch is active and unforked. A branch in preparation has no price, and its <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">repair auction</a> needs none. A child that forks before it activates never gets one.</p>
+				<p>At activation, a fully funded, unforked branch starts accruing holding fees even without a price. Operations that need a price wait for the first accepted report. See <a href="../explanation/statoblast.html#rep-price-validity">price requirements by operation</a>. Once reporting closes, the feed rejects prices but still releases report funding.</p>
 				<h3 id="shared-report-coverage">Shared report coverage and capital prices</h3>
-				<p><code>minimumToken2ReportAttoRep()</code> rounds up 1% of the sum of pledged REP and fresh fork-auction sale inventory. <code>minimumToken1ReportAttoEthForPrice(price)</code> raises the collateral minimum as needed to cover that REP at the proposed price. Final REP funding times 100 sets <code>acceptedRepExposureLimitAttoRep</code>.</p>
-				<p>A canonical acceptance sets <code>acceptedExposureLimitAttoEth</code> to <code>(final collateral − configured collateral stake floor) × 100</code> and increments <code>acceptedEpoch</code>. An ordinary <code>setCommitment</code> raise cannot lift aggregate exposure above that accepted limit. An owner can also call <code>setCommitmentWithReport(reportId, commitment)</code> using a fresh report the shared feed accepted whose final funding covers the projected exposure. <code>reportAuthorization(reportId, newExposure)</code> validates that proof even if a newer, smaller canonical report superseded it.</p>
-				<p><code>canonicalObservation()</code> returns the pool’s last accepted price, conservative and liquidation bounds, settlement-eligibility timestamp, exclusive expiry, collateral and REP exposure limits, and current epoch. The observation starts empty. After expiry, the last accepted price still governs purchase capacity and ongoing liquidations. See <a href="../explanation/statoblast.html#rep-price-validity">price requirements by operation</a>.</p>
-				<p><code>previewReportAuthorization(reportId, newExposure)</code> checks a specific report against projected aggregate exposure. It returns the report’s base fee ceiling, the current canonical epoch and a status. Only accepted reports include their own observation. Statuses in order from zero are <code>Unknown</code>, <code>Pending</code>, <code>Rejected</code>, <code>BaseFeeExceeded</code>, <code>Stale</code>, <code>InsufficientExposure</code> and <code>Eligible</code>. Eligibility applies to the report proof at the queried block. The capital ledger still checks the owner’s position at execution.</p>
-				<p>For accepted price <code>q</code>, target error <code>e</code>, and percentage precision <code>P = 10,000,000</code>, the upper bound is <code>q × P / (P − e)</code>, rounded up, and the liquidation bound is <code>q × P / (P + e)</code>, rounded down. Capital entry, withdrawals and capacity use the conservative upper bound. Rewarded adverse actions use the lower bound. Proof authorization also retains the higher of the owner’s current conservative price and the proof’s upper bound for that owner’s collateral checks until a later canonical epoch covers the enlarged live exposure. Selecting a smaller report cannot remove this owner-specific floor.</p>
+				<p><code>minimumToken2ReportAttoRep()</code> rounds up 1% of pledged REP. <code>minimumToken1ReportRawCollateralForPrice(price)</code> raises the collateral minimum as needed to cover that REP at the proposed price.</p>
+				<p>A canonical acceptance sets <code>acceptedExposureLimitRawCollateral</code> to <code>(final collateral − configured collateral stake floor) × 100</code> and increments <code>acceptedEpoch</code>. An ordinary <code>setCommitment</code> raise cannot lift aggregate exposure above that accepted limit. To grow beyond it, fund a larger report. Its limit applies from acceptance until the next report is accepted.</p>
+				<p>Read the last accepted price from <code>lastPrice()</code>, its bounds from <code>conservativePrice()</code> and <code>liquidationPrice()</code>, its settlement-eligibility timestamp from <code>lastSettlementTimestamp()</code> and its exclusive expiry from <code>priceValidUntil()</code>. All are zero before the first acceptance. After expiry, the last accepted price still governs purchase capacity and ongoing liquidations. See <a href="../explanation/statoblast.html#rep-price-validity">price requirements by operation</a>.</p>
+				<p>For accepted price <code>q</code>, target error <code>e</code>, and percentage precision <code>P = 10,000,000</code>, the upper bound is <code>q × P / (P − e)</code>, rounded up, and the liquidation bound is <code>q × P / (P + e)</code>, rounded down. Capital entry, <a href="./contracts/securitypoolfactory.html#purchase-capacity">new sales</a> and pledged withdrawals use the conservative upper bound. New sales and pledged withdrawals also apply the <a href="../explanation/liquidations.html#safety-buffer">safety buffer</a> to it. The lower bound triggers liquidation.</p>
 			</section>
 
 			<section id="optional-upstream-capabilities">
@@ -72,24 +71,37 @@
 					<li>During the challenge window, anyone can dispute the price by trading against the report.</li>
 					<li>After the window, anyone can settle. OpenOracle calls the relay, then the feed validates the result.</li>
 				</ol>
-				<p id="report-tracking">Each <code>PriceRequested</code> event on the shared feed identifies one candidate. For each emitted ID, <code>reportOutcome(reportId)</code> returns 1 for acceptance, 2 for rejection or 0 while the feed has recorded neither. For an unknown ID it also returns 0. If OpenOracle’s <code>storedGame(reportId)</code> shows settlement but the feed still returns 0, the candidate may need <a href="#callback-rejection-and-recovery">settlement recovery</a>.</p>
+				<p id="report-tracking">Each <code>PriceRequested</code> event on the shared feed identifies one report. For each emitted ID, <code>reportOutcome(reportId)</code> returns 1 for acceptance, 2 for rejection or 0 while the feed has recorded neither. For an unknown ID it also returns 0. If OpenOracle’s <code>storedGame(reportId)</code> shows settlement but the feed still returns 0, the report may need <a href="#callback-rejection-and-recovery">settlement recovery</a>.</p>
 			</section>
 
 			<section id="request-funding">
 				<h2>Funding and report ownership</h2>
-				<p>The sponsor funds both tokens, gas and the settlement bounty. OpenOracle credits the bounty in ETH to whoever settles, including a self-settling sponsor. Under <strong>Oracle balances</strong>, use <code>withdraw(address(0), amount)</code> or <code>withdrawTo(address(0), amount, recipient)</code> if the caller cannot receive ETH.</p>
-				<p id="settlement-incentive">The minimum bounty encourages independent settlement. Otherwise sponsors could wait to settle only when an older price favors their withdrawal or takeover.</p>
+				<p>The sponsor funds both tokens, gas and the settlement bounty. The feed holds the bounty in ETH until the report completes, then splits it between the settler and the sponsor as OpenOracle balances. Under <strong>Oracle balances</strong>, use <code>withdraw(address(0), amount)</code> or <code>withdrawTo(address(0), amount, recipient)</code> if the caller cannot receive ETH.</p>
+				<p id="settlement-incentive">Call the feed’s <code>settle(reportId, game, helper)</code> to earn from the bounty. It takes the same arguments as <code>OpenOracle.settle</code>. The payment is zero when the report becomes eligible and grows with the square of the elapsed time to the whole bounty after five minutes. The sponsor gets the rest back. For example, settling after one minute pays 4% of the bounty and returns 96%. <code>settlementPayment(reportId)</code> previews the payment, and <code>SettlementBountyPaid</code> records the split. Rejected reports pay the same way.</p>
+				<p><code>settle</code> reverts with <code>Base fee too high</code> above the <a href="#settlement-base-fee-cap">report’s cap</a>. Anyone can still settle in OpenOracle directly, but that pays the caller nothing. If the feed completes the report, the sponsor gets the whole bounty back. If a deferral or a failed callback leaves the report unprocessed, the feed keeps the bounty and <code>recoverReport</code> pays its caller by the same schedule, counted from the original eligibility time.</p>
+				<p>The minimum bounty encourages independent settlement. Otherwise sponsors could wait to settle only when an older price favors their withdrawal or takeover.</p>
 				<p>The minimum bounty is the callback gas budget, plus its EIP-150 forwarding allowance and <code>310,000 gas</code> for settlement overhead and reward collection, padded by 20% plus 20,000 gas for the two transaction margins, multiplied by the configured settlement fee allowance, plus <code>101 attoETH</code>. The fee allowance uses the request block's base fee plus the configured priority fee, multiplied by the settlement base-fee multiplier. The ordinary callback budget is <code>4,000,000 gas</code>; attached operation batches add their declared gas budget. Sponsors can offer more. A rising inclusion-time base fee can require a new quote; the contract rejects an insufficient bounty instead of charging more silently.</p>
 				<p><code>requestSecurityPoolPrice</code> takes the signed collateral amount and corresponding REP from the sponsor. Pool settlement funds stay untouched.</p>
-				<p id="refund-callback">Both shared-feed request methods commit the specified bounty and refund excess native ETH to the caller after storing the candidate and any operation batch. Rejecting that refund reverts the whole request.</p>
+				<p>Both request methods accept a sponsor-signed <code>inclusionDeadline</code>. The feed opens a report only if the block timestamp is at or before that deadline. The shared request builders set it to 120 seconds after the snapshot block timestamp. Time spent signing counts toward those 120 seconds.</p>
+				<p id="refund-callback">Both shared-feed request methods hold the specified bounty and refund excess native ETH to the caller after storing the report and any operation batch. Rejecting that refund reverts the whole request.</p>
 				<h3 id="sponsor-takeover">Sponsor-authorized operation batches</h3>
-				<p><code>requestSecurityPoolPriceWithOperations(price, wethBudget, bounty, batch)</code> funds a direct report and records ordered capital-ledger calls. The funding caller supplies the owner authority for every call; withdrawal and earnings recipients remain explicit in the signed calldata. A batch fixes accepted-price bounds, an expiry, a total gas allowance, and an array of operations containing calldata and individual gas limits. There is no fixed operation-count cap; each operation's calldata is at most <code>MAXIMUM_REPORT_OPERATION_DATA_BYTES</code> (512 bytes).</p>
-				<p>The ledger supports <code>takeOverWithBounds</code>, <code>takeOverRepairAuctionBid</code>, <code>deposit</code>, <code>depositAndSetHealthTarget</code>, <code>withdrawPrincipal</code>, <code>setHealthTarget</code>, <code>setCommitment</code>, <code>setCommitmentWithReport</code>, <code>claimEarnings</code>, <code>serveRetirement</code> and <code>claimRepairAuctionBids</code>. Its <code>executeReportOperation</code> rejects every other selector, so privileged accounting and fork entrypoints are excluded. Each call retains its ordinary owner, collateral, cohort, funding and reentrancy checks. A report-bound takeover may use zero for <code>expectedAcceptedPriceEpoch</code> to accept the settlement epoch; direct takeovers retain exact epoch checks. Funding can be deposited beforehand or by an earlier batch operation with the required REP approval.</p>
+				<p><code>requestSecurityPoolPriceWithOperations(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, batch)</code> funds a direct report and records ordered underwriter-ledger calls. The funding caller supplies the owner authority for every call; withdrawal and earnings recipients remain explicit in the signed calldata. A batch fixes accepted-price bounds, a separate execution deadline that must allow time for settlement, a total gas allowance, and an array of operations containing calldata and individual gas limits. There is no fixed operation-count cap; each operation's calldata is at most <code>MAXIMUM_REPORT_OPERATION_DATA_BYTES</code> (512 bytes).</p>
+				<p>The ledger supports <code>takeOverWithBounds</code>, <code>takeOverRepairAuctionBid</code>, <code>deposit</code>, <code>depositAndSetHealthTarget</code>, <code>withdrawPrincipal</code>, <code>setHealthTarget</code>, <code>setCommitment</code>, <code>claimEarnings</code>, <code>tryExecuteReduction</code> and <code>claimRepairAuctionBids</code>. Its <code>executeReportOperation</code> rejects every other selector, so privileged accounting and fork entrypoints are excluded. Each call retains its ordinary owner, collateral, <a href="./glossary.html#commitment-reduction">reduction queue</a>, funding and reentrancy checks. A report-bound takeover may use zero for <code>expectedAcceptedPriceEpoch</code> to accept the settlement epoch; direct takeovers retain exact epoch checks. Funding can be deposited beforehand or by an earlier batch operation with the required REP approval.</p>
 				<p>Budget each operation’s gas limit plus 100,000 gas. Adding the batch to the ordinary 4,000,000 gas callback must fit 10,000,000 gas or the request reverts with <code>Callback gas exceeds limit</code>. See <a href="#callback-gas">callback gas</a> for underfunded settlements.</p>
 				<p>Only the canonical feed can call <code>executeReportOperation</code> with the authenticated sponsor. After mandatory checkpoints, each call runs in order with independent rollback, even on gas exhaustion. Expired or out-of-range batches record failures without execution. Check <code>ReportOperationAttempted(reportId, sponsor, operationIndex, success)</code> for each result.</p>
-				<p>Settlement grants no priority, reservation or reimbursement. <code>sponsorOperationReport(sponsor)</code> identifies the latest batch report. Its terms are in the request transaction.</p>
-				<h3 id="rolling-dispute-exclusivity">Independent candidates</h3>
-				<p>Anyone can fund a candidate while another remains pending or the price is fresh. OpenOracle records the funding caller as that candidate’s reporter. A dispute replaces the reporter and restarts the settlement clock. <code>pendingReportId</code> tracks only the latest request and may clear while older reports remain pending.</p>
+				<p>Settlement grants no priority or reservation. A report that starts a liquidation during a shortage can earn its sponsor a share of the takeover payout, the <a href="../explanation/liquidations.html#reporter-fee">liquidation reporter fee</a>. <code>sponsorOperationReport(sponsor)</code> identifies the latest batch report. Its terms are in the request transaction.</p>
+				<h3 id="rolling-dispute-exclusivity">One pending report</h3>
+				<p>Each feed handles one report at a time. While <code>pendingReportId</code> is nonzero, both request methods revert with <code>Price report already pending</code>. Anyone can open the next report once the feed accepts or rejects this one, even if the accepted price is still fresh. OpenOracle records the funding caller as the reporter. A dispute replaces the reporter and restarts the settlement clock.</p>
+				<p>A report also stays pending after a <a href="#settlement-base-fee-cap">deferral</a>, a <a href="#callback-rejection-and-recovery">failed callback</a> or its own expiry. Anyone can complete it by settling or recovering it. An expired report is rejected at any base fee.</p>
+				<h3 id="pending-report-stall">Stalling by dispute</h3>
+				<p>The protocol accepts that someone willing to pay can hold back new prices. Each successful dispute restarts the settlement wait, and nothing limits the number of disputes. Replacing someone else’s report at almost the same price costs about 1.1% of the current stake. Disputing your own report costs about 1%, so on mainnet a stall costs at least about 1% of the current stake every eight minutes. The stake grows by 15% per dispute until the <a href="#dispute-escalation">escalation halt</a>. OpenOracle credits the replaced reporter at once, all in one of the two tokens.</p>
+				<p>During a stall, the feed accepts no new price for that pool and universe:</p>
+				<ul>
+					<li>New REP price drops start no liquidations, and recoveries end none.</li>
+					<li>After the accepted price expires, commitment increases, exits and withdrawals of pledged REP wait. Commitment growth beyond the accepted exposure limit waits even earlier.</li>
+					<li>Operations attached to the pending report wait, and their deadline can pass.</li>
+				</ul>
+				<p>Purchases and ongoing liquidations continue at the last accepted price. Other pools and universes have their own feeds.</p>
 			</section>
 
 			<section id="security-guarantee">
@@ -97,17 +109,17 @@
 
 				<p>The creator fixes a positive <code>minimumReportCollateral</code> in raw units for all branches. Renewals use live exposure regardless of price freshness or unused coverage. The <a href="#shared-report-coverage">REP requirement</a> can raise this minimum.</p>
 				<div class="equation" id="eq-openoracle-initial-report-size">
-					<math display="block" aria-label="minimum collateral report equals configured floor plus rounded up aggregate exposure divided by one hundred" data-source="minimumToken1ReportAttoEth = minimumReportCollateral + ⌈aggregateExposure / 100⌉"
+					<math display="block" aria-label="minimum collateral report equals configured floor plus rounded up aggregate exposure divided by one hundred" data-source="minimumToken1ReportRawCollateral = minimumReportCollateral + ⌈aggregateExposure / 100⌉"
 						><mrow
-							><mi>minimumToken1ReportAttoEth</mi><mo>=</mo><mi>minimumReportCollateral</mi><mo>+</mo><mo>⌈</mo><mfrac><mi>aggregateExposure</mi><mn>100</mn></mfrac
+							><mi>minimumToken1ReportRawCollateral</mi><mo>=</mo><mi>minimumReportCollateral</mi><mo>+</mo><mo>⌈</mo><mfrac><mi>aggregateExposure</mi><mn>100</mn></mfrac
 							><mo>⌉</mo></mrow
 						></math
 					>
-					<p class="equation-note">Amounts use raw collateral units, including accessors with legacy <code>AttoEth</code> names. The escalation halt remains the larger of one hundredth of aggregate exposure, rounded up, and the configured fraction of initial collateral funding.</p>
+					<p class="equation-note">Amounts use raw collateral units. The escalation halt remains the larger of one hundredth of aggregate exposure, rounded up, and the configured fraction of initial collateral funding.</p>
 				</div>
 				<p>Evaluate <a href="./security-model.html#incentive-analysis">correction incentives</a> even at zero exposure, where only the floor and REP requirement apply. The feed uses no collateral/ETH quote. Raising the floor requires a new pool.</p>
 
-				<p>The feed requires <code>requestedInitialAttoWeth</code> to meet <code>minimumToken1ReportAttoEthForPrice(proposedRepPerEthPrice)</code> at inclusion. It uses the signed collateral amount as OpenOracle's <code>currentAmount1</code> and derives <code>amount2 = ⌈currentAmount1 × proposedRepPerEthPrice / 1e18⌉</code>.</p>
+				<p><code>proposedRepPerCollateralPrice</code> is the number of attoREP per raw collateral unit, scaled by 10<sup>18</sup>. The feed requires <code>requestedInitialRawCollateral</code> to meet <code>minimumToken1ReportRawCollateralForPrice(proposedRepPerCollateralPrice)</code> at inclusion. It uses the signed collateral amount as OpenOracle's <code>currentAmount1</code> and derives <code>amount2 = ⌈currentAmount1 × proposedRepPerCollateralPrice / 1e18⌉</code>.</p>
 
 				<h3 id="formula-inputs">Report configuration</h3>
 				<p>Default report configuration comes from <code>shared/statoblast/ts/initialReport/oracleInitialReport.ts</code> and is copied into the shared feed configuration.</p>
@@ -127,11 +139,11 @@
 						</tr>
 						<tr>
 							<td><code>initialReportPriorityFeeAttoEthPerGas</code></td>
-							<td>Origin question ledger parameter; the UI defaults to <code>10 nanoETH</code></td>
-							<td>Immutable lineage configuration inherited by child question ledgers</td>
+							<td>Security pool origin parameter. The UI defaults to <code>10 nanoETH</code></td>
+							<td>Each feed reads the fee from its security pool, which validates it at creation.</td>
 						</tr>
 						<tr>
-							<td><code>aggregateExposureAttoEth</code></td>
+							<td><code>aggregateExposureRawCollateral</code></td>
 							<td>Current aggregate security pool exposure</td>
 							<td>Configured security pool (<code>oracleExposure(universeId)</code>)</td>
 						</tr>
@@ -179,7 +191,7 @@
 				<ol>
 					<li>a target error strictly below 100%, with combined OpenOracle fees below that error</li>
 					<li>a nonzero <code>escalationHaltMultiplierBps</code></li>
-					<li><code>settlementTime</code> greater than <code>disputeDelay</code>, and a dispute <code>multiplier</code> of at least <code>100</code></li>
+					<li><code>settlementTime</code> greater than <code>disputeDelay</code> and at least 240 seconds, so that 30 settlements span the two hours in which a <a href="../explanation/liquidations.html">liquidation</a> reward grows, and a dispute <code>multiplier</code> of at least <code>100</code></li>
 					<li><code>maxSettlementBaseFeeMultiplierBps</code> of at least <code>1x</code></li>
 				</ol>
 				<p>The priority-fee bound uses the fixed gas and security factors above and half the smaller of the maximum report amount and the escalation-halt capacity. It also requires the minimum ordinary settlement bounty to fit <code>uint96</code> at zero base fee. A larger fee reverts with <code>Initial report priority fee exceeds OpenOracle limits</code>. Each security pool validates its positive priority fee against that configuration when it is created, and its feeds read the fee from it.</p>
@@ -196,41 +208,40 @@
 
 				<h3 id="settlement-validation-scope">Price-source settlement validation</h3>
 
-				<p>The first matching <code>PriceReportRejectionReason</code> below determines <code>PriceReportRejected</code>. Rejection preserves the cache and clears the pending pointer only if it names this candidate. Entries give the code, enum member and client message.</p>
+				<p>The first matching <code>PriceReportRejectionReason</code> below determines <code>PriceReportRejected</code>. Rejection preserves the cache and lets the next report open. Entries give the code, enum member and client message.</p>
 
 				<ul>
 					<li>for a shared feed, the security pool reporting window is closed: 1, <code>ReportingClosed</code>, “Security pool reporting window closed”;</li>
 					<li><code>storedGame(reportId).numReports</code> is saturated at the <code>uint24</code> maximum: 2, <code>CounterSaturated</code>, “Counter saturated”;</li>
-					<li><code>numReports</code> is zero, or the settled collateral amount is below the configured floor plus <code>⌈live aggregate exposure / 100⌉</code>: 3, <code>Uneconomic</code>, “Report uneconomic”;</li>
-					<li>final REP funding is below the live REP exposure minimum: 4, <code>RepBudgetInsufficient</code>, “Report REP inventory budget insufficient”;</li>
-					<li>for a shared feed, settlement eligibility is earlier than the accepted observation: 5, <code>NotNewer</code>, “Report timestamp not newer”;</li>
-					<li>the freshness window measured from settlement eligibility has already closed: 6, <code>Stale</code>, “Report stale”;</li>
-					<li>the integer REP/collateral price, reduced by the dispute price error, is zero, including when the settled REP amount is zero: 7, <code>ZeroLiquidationPrice</code>, “Oracle liquidation price is zero”.</li>
+					<li>the settled collateral amount is below the configured floor plus <code>⌈live aggregate exposure / 100⌉</code>: 3, <code>Uneconomic</code>, “Report uneconomic”;</li>
+					<li>final REP funding is below both the REP minimum at the request and the current one, which a dispute at a lower price can cause: 4, <code>RepBudgetInsufficient</code>, “Report REP inventory budget insufficient”;</li>
+					<li>the freshness window measured from settlement eligibility has already closed: 5, <code>Stale</code>, “Report stale”;</li>
+					<li>the integer REP/collateral price, reduced by the dispute price error, is zero, including when the settled REP amount is zero: 6, <code>ZeroLiquidationPrice</code>, “Oracle liquidation price is zero”.</li>
 				</ul>
 
-				<p id="settlement-base-fee-cap">The cap is <code>(request block.basefee + initialReportPriorityFeeAttoEthPerGas) × maxSettlementBaseFeeMultiplierBps / 10000</code>. Above it, a valid price or an eligible fallback batch triggers <code>PriceReportDeferred(reportId, baseFee, maxSettlementBaseFee)</code>. OpenOracle settles and credits funding, but the feed leaves the report pending without applying a price or operations. High base fees alone never reject a candidate.</p>
+				<p id="settlement-base-fee-cap">The cap is <code>(request block.basefee + initialReportPriorityFeeAttoEthPerGas) × maxSettlementBaseFeeMultiplierBps / 10000</code>. Above it, a valid price triggers <code>PriceReportDeferred(reportId, baseFee, maxSettlementBaseFee)</code>. OpenOracle settles and credits funding, but the feed leaves the report pending without applying a price or operations. High base fees alone never reject a report.</p>
 
-				<p><code>PriceCandidateAccepted</code> gives the candidate and canonical prices, observation time and whether the cache changed. <code>PriceReported</code> gives the canonical price used for signed bounds.</p>
+				<p><code>PriceReported</code> gives the accepted price used for signed bounds.</p>
 
 				<h3 id="rejected-price-cleanup">Rejected-price cleanup</h3>
 
-				<p>Only <code>Uneconomic</code>, <code>RepBudgetInsufficient</code> and <code>NotNewer</code> allow attached operations to use a fresh canonical price. Original expiry, price bounds and capital checks still apply. Rejected reports grant no growth authority.</p>
+				<p>A rejected report runs none of its attached operations, even while an earlier accepted price is still fresh. The sponsor can send those operations directly or attach them to a new report. A commitment or demand increase before settlement can raise the collateral minimum, so fund a report with attached operations <a href="#report-headroom">above its minimum</a>. Rejected reports grant no growth authority.</p>
 
 				<h3>Recovering a settled report after callback failure or deferral</h3>
 
-				<p>Anyone can retry an unprocessed settlement with <code>recoverReport(reportId)</code> using the request or deferral ID. <code>recoverSettledPendingReport()</code> targets only <code>pendingReportId</code>. Recovery rechecks stored amounts and original eligibility time against current conditions. Recovery preserves the original expiry. It can execute attached capital operations, including withdrawals. Sponsors must <a href="#report-funding-withdrawal">withdraw released report funding</a> separately from OpenOracle.</p>
-				<p>Above the cap, recovery reverts with <code>Base fee too high</code> if the price qualifies or the fallback batch can run. The three fallback reasons precede the stale check, so fallback can survive candidate expiry. Otherwise an invalid report can retire at any base fee.</p>
+				<p>Anyone can retry an unprocessed settlement with <code>recoverReport(reportId)</code> using the request or deferral ID. Until someone does, no other report can open. Recovery rechecks stored amounts and original eligibility time against current conditions. Recovery preserves the original expiry. It can execute attached capital operations, including withdrawals. Sponsors must <a href="#report-funding-withdrawal">withdraw released report funding</a> separately from OpenOracle.</p>
+				<p>Above the cap, recovery reverts with <code>Base fee too high</code> if the price qualifies. An invalid report can retire at any base fee.</p>
 
 				<h3 id="report-funding-withdrawal">Withdrawing released report funding</h3>
 
-				<p>OpenOracle credits released REP and collateral to the sponsor’s internal balance per token across reports, including funds released by disputes before settlement. Only the sponsor can call <code>withdraw(token, amount)</code> or <code>withdrawTo(token, amount, recipient)</code>. An oversized amount withdraws the balance. Contracts without either call cannot retrieve their credits.</p>
+				<p>OpenOracle credits released REP and collateral to the sponsor’s internal balance per token across reports, including funds released by disputes before settlement. Only the sponsor can withdraw these credits with <code>withdraw(token, amount)</code> or <code>withdrawTo(token, amount, recipient)</code>. Both calls preserve a virtual one-unit sentinel. They send at most the stored token balance minus one raw unit and send nothing if the balance is at most one. Contracts without either call cannot retrieve their credits.</p>
 			</section>
 
 			<section id="intentional-economic-tradeoffs">
 				<h2>Liveness and exposure limits</h2>
 				<p>Validation cannot establish market accuracy. A <a href="./security-model.html#correction-test">funded observer</a> must <a href="./security-model.html#a-dispatch">submit a dispute</a> that is <a href="./security-model.html#a-inclusion">included</a> and executes successfully within the dispute window. The base-fee cap cannot prevent censorship.</p>
 
-				<p>Disputes can continue indefinitely without blocking other candidates. A <a href="./security-model.html#eligibility-proof">dispute bound</a> limits time to eligibility only. See <a href="./security-model.html#excluded-guarantee-eg03">EG03</a> and <a href="./security-model.html#excluded-guarantee-eg04">EG04</a>.</p>
+				<p>Disputes can keep one report pending indefinitely, and <a href="#pending-report-stall">no other report can open meanwhile</a>. A <a href="./security-model.html#eligibility-proof">dispute bound</a> limits time to eligibility only. See <a href="./security-model.html#excluded-guarantee-eg03">EG03</a> and <a href="./security-model.html#excluded-guarantee-eg04">EG04</a>.</p>
 
 				<h3 id="dispute-escalation">Dispute escalation amounts</h3>
 
@@ -256,13 +267,13 @@
 							<td>Defines the REP/collateral price pair used for security-pool solvency checks.</td>
 						</tr>
 						<tr>
-							<td><code>minimumToken1ReportAttoEth()</code></td>
+							<td><code>minimumToken1ReportRawCollateral()</code></td>
 							<td>See <a href="#security-guarantee">Report sizing and correction incentives</a>.<br />Configured collateral floor plus one hundredth of the aggregate exposure</td>
 							<td>Minimum initial collateral position for a feed report.</td>
 						</tr>
 						<tr>
 							<td>OpenOracle initial <code>currentAmount1</code></td>
-							<td>The sponsor’s <code>requestedInitialAttoWeth</code>, which must meet the current minimum</td>
+							<td>The sponsor’s <code>requestedInitialRawCollateral</code>, which must meet the current minimum</td>
 							<td>Initial collateral position; the sponsor may fund more than the minimum.</td>
 						</tr>
 						<tr>
@@ -272,13 +283,13 @@
 						</tr>
 						<tr>
 							<td><code>settlerReward</code></td>
-							<td>The committed <code>bountyAttoEth</code>; at least the <a href="#request-funding">request cost</a><br />Derived per request</td>
-							<td>Paid to the account that settles the report.</td>
+							<td><code>0</code></td>
+							<td>The feed holds the <a href="#settlement-incentive">settlement bounty</a> and pays it instead of OpenOracle.</td>
 						</tr>
 						<tr>
 							<td>Stake sizing: <code>minimumReportCollateral</code>, <code>OPEN_INTEREST_DIVIDER</code>, <code>escalationHaltMultiplierBps</code></td>
 							<td>See <a href="#security-guarantee">Report sizing and correction incentives</a>.</td>
-							<td>The configured collateral floor plus one hundredth of the aggregate exposure sets the minimum. Pledged REP and sale inventory can raise it. The halt scales selected collateral funding.</td>
+							<td>The configured collateral floor plus one hundredth of the aggregate exposure sets the minimum. The <a href="#shared-report-coverage">pledged REP requirement</a> can raise it. The halt scales selected collateral funding.</td>
 						</tr>
 
 						<tr>
@@ -300,7 +311,7 @@
 						<tr>
 							<td><code>settlementTime</code></td>
 							<td><code>480 seconds</code><br />Deployment configuration <code>ORACLE_SETTLEMENT_TIME</code></td>
-							<td>Report settlement delay on the timestamp clock. The shared price feed implementation’s constructor requires it to exceed <code>disputeDelay</code>.</td>
+							<td>Report settlement delay on the timestamp clock. The shared price feed implementation’s constructor requires it to exceed <code>disputeDelay</code> and last at least 240 seconds.</td>
 						</tr>
 						<tr>
 							<td><code>disputeDelay</code></td>

@@ -106,31 +106,34 @@ async function renderDiscoveryController(
 	}
 }
 
+/** Answers every media query with `matches`; each test has its own window, so nothing needs restoring. */
+function stubMatchMedia(matches: boolean) {
+	Reflect.set(window, 'matchMedia', (query: string) => ({ matches, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }))
+}
+
 describe('live market refresh', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
 	let stopBlocks: (() => void) | undefined
 
-	installDomTestLifecycle({
-		afterTest: async () => {
+	const { trackRendered } = installDomTestLifecycle({
+		afterTest: () => {
 			stopBlocks?.()
 			stopBlocks = undefined
-			await cleanupRendered?.()
-			cleanupRendered = undefined
 		},
 		url: `http://localhost/?demo=0#/market/${pool}`,
 	})
 
 	test('a metadata refresh cannot reinterpret the typed number in new collateral units', async () => {
 		let decimals = 0
-		const rendered = await renderDiscoveryController(
-			{
-				...offlineControllerServices,
-				discoverAddressedMarket: async () => discoveryPage([{ ...market, collateral: { decimals, token: shareToken, symbol: decimals === 0 ? 'Collateral base units' : 'USDC', native: false } }]),
-			},
-			`market/${pool}`,
+		const rendered = trackRendered(
+			await renderDiscoveryController(
+				{
+					...offlineControllerServices,
+					discoverAddressedMarket: async () => discoveryPage([{ ...market, collateral: { decimals, token: shareToken, symbol: decimals === 0 ? 'Whole token' : 'USDC', native: false } }]),
+				},
+				`market/${pool}`,
+			),
 		)
-		cleanupRendered = rendered.cleanup
-		await waitForDom(() => rendered.state().discovery.selected?.collateral?.decimals === 0, 'base unit fallback')
+		await waitForDom(() => rendered.state().discovery.selected?.collateral?.decimals === 0, 'zero decimal token')
 		await act(() => rendered.state().position.setAmount('100'))
 		expect(rendered.state().position.amount).toBe('100')
 		decimals = 6
@@ -142,14 +145,15 @@ describe('live market refresh', () => {
 	})
 
 	test('a panel awaiting a receipt locks only its market while wallet actions stay locked', async () => {
-		const rendered = await renderDiscoveryController(
-			{
-				...offlineControllerServices,
-				discoverAddressedMarket: async (_client, _config, address) => discoveryPage([{ ...market, pool: address }]),
-			},
-			`market/${pool}`,
+		const rendered = trackRendered(
+			await renderDiscoveryController(
+				{
+					...offlineControllerServices,
+					discoverAddressedMarket: async (_client, _config, address) => discoveryPage([{ ...market, pool: address }]),
+				},
+				`market/${pool}`,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await act(() => rendered.state().workflow.updateLiquidityWorkflowLock(true, pool.toLowerCase()))
 		expect(rendered.state().workflow.marketWorkflowLocked).toBe(true)
 		await rendered.navigate(`market/${shareToken}`)
@@ -161,14 +165,15 @@ describe('live market refresh', () => {
 
 	test('an empty saved portfolio checks only the saved list, including manual refreshes', async () => {
 		const snapshots: Array<readonly { pool: Address }[]> = []
-		const rendered = await renderDiscoveryController({
-			...offlineControllerServices,
-			discoverSavedMarkets: async (_client, _configuration, _universe, saved) => {
-				snapshots.push(saved)
-				return discoveryPage([])
-			},
-		})
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(
+			await renderDiscoveryController({
+				...offlineControllerServices,
+				discoverSavedMarkets: async (_client, _configuration, _universe, saved) => {
+					snapshots.push(saved)
+					return discoveryPage([])
+				},
+			}),
+		)
 		await waitForDom(() => rendered.state().discovery.discoveryState === 'ready', 'empty portfolio')
 		await act(async () => {
 			await rendered.state().discovery.refresh()
@@ -190,14 +195,15 @@ describe('live market refresh', () => {
 		setEntityFavorite(poolScope, other.pool, true)
 		setEntityFavorite(marketScope, market.pool, true)
 		const snapshots: Array<readonly Address[]> = []
-		const rendered = await renderDiscoveryController({
-			...offlineControllerServices,
-			discoverSavedMarkets: async (_client, _configuration, _universe, saved) => {
-				snapshots.push(saved.map(entry => entry.pool))
-				return discoveryPage([])
-			},
-		})
-		cleanupRendered = rendered.cleanup
+		trackRendered(
+			await renderDiscoveryController({
+				...offlineControllerServices,
+				discoverSavedMarkets: async (_client, _configuration, _universe, saved) => {
+					snapshots.push(saved.map(entry => entry.pool))
+					return discoveryPage([])
+				},
+			}),
+		)
 		await waitForDom(() => snapshots.length === 1, 'saved pools')
 		expect(snapshots[0]).toEqual([other.pool, market.pool])
 		await act(() => {
@@ -212,26 +218,26 @@ describe('live market refresh', () => {
 		let started = false
 		let laterReads = 0
 		let universeUpdates = 0
-		const rendered = await renderDiscoveryController(
-			{
-				...offlineControllerServices,
-				discoverSavedMarkets: async (_client, _configuration, _universe, _saved, _progress, isCurrent) => {
-					started = true
-					await firstRead.promise
-					if (isCurrent?.()) laterReads += 1
-					return discoveryPage([market])
+		const rendered = trackRendered(
+			await renderDiscoveryController(
+				{
+					...offlineControllerServices,
+					discoverSavedMarkets: async (_client, _configuration, _universe, _saved, _progress, isCurrent) => {
+						started = true
+						await firstRead.promise
+						if (isCurrent?.()) laterReads += 1
+						return discoveryPage([market])
+					},
 				},
-			},
-			'portfolio',
-			undefined,
-			() => {
-				universeUpdates += 1
-			},
+				'portfolio',
+				undefined,
+				() => {
+					universeUpdates += 1
+				},
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await waitForDom(() => started, 'first portfolio read')
 		await rendered.cleanup()
-		cleanupRendered = undefined
 		firstRead.resolve()
 		await settle()
 		expect(laterReads).toBe(0)
@@ -241,23 +247,24 @@ describe('live market refresh', () => {
 	test('caching a saved market summary does not restart portfolio discovery', async () => {
 		setEntityFavorite(getLocalEntityScope('trading', 'market'), market.pool, true)
 		let reads = 0
-		const rendered = await renderIntoDocument(
-			<LiveTrading
-				route='portfolio'
-				configuration={configuration}
-				configurationError={undefined}
-				selectedUniverseId='1'
-				onWorkflowLockChange={() => undefined}
-				controllerServices={{
-					...offlineControllerServices,
-					discoverSavedMarkets: async () => {
-						reads += 1
-						return discoveryPage([{ ...market }])
-					},
-				}}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<LiveTrading
+					route='portfolio'
+					configuration={configuration}
+					configurationError={undefined}
+					selectedUniverseId='1'
+					onWorkflowLockChange={() => undefined}
+					controllerServices={{
+						...offlineControllerServices,
+						discoverSavedMarkets: async () => {
+							reads += 1
+							return discoveryPage([{ ...market }])
+						},
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await waitForDom(() => marketDownloadStore.read(getLocalEntityScope('trading', 'market')).length === 1, 'saved summary cache')
 		await settle()
 		expect(reads).toBe(1)
@@ -269,20 +276,21 @@ describe('live market refresh', () => {
 		const oldRoute = `security-pool/${pool}`
 		const nextRoute = `market/${nextPool}`
 		const observations: string[] = []
-		const harness = await renderDiscoveryController(
-			{
-				...offlineControllerServices,
-				discoverAddressedMarket: async (_client, _config, address) => {
-					if (address === pool) throw Object.assign(new Error('Question ledger does not exist.'), { name: 'QuestionLedgerNotFoundError' })
-					return await pending.promise
+		const harness = trackRendered(
+			await renderDiscoveryController(
+				{
+					...offlineControllerServices,
+					discoverAddressedMarket: async (_client, _config, address) => {
+						if (address === pool) throw Object.assign(new Error('Question ledger does not exist.'), { name: 'QuestionLedgerNotFoundError' })
+						return await pending.promise
+					},
 				},
-			},
-			oldRoute,
-			(route, discovery) => {
-				if (route === nextRoute) observations.push(discovery.discoveryState)
-			},
+				oldRoute,
+				(route, discovery) => {
+					if (route === nextRoute) observations.push(discovery.discoveryState)
+				},
+			),
 		)
-		cleanupRendered = harness.cleanup
 		await waitForDom(() => harness.state().discovery.discoveryState === 'not-found', 'missing first route')
 		await harness.navigate(nextRoute)
 		expect(observations[0]).toBe('loading')
@@ -305,8 +313,7 @@ describe('live market refresh', () => {
 			await finish.promise
 			return discoveryPage([market, second])
 		}
-		const rendered = await renderDiscoveryController({ ...offlineControllerServices, discoverSavedMarkets: discover })
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderDiscoveryController({ ...offlineControllerServices, discoverSavedMarkets: discover }))
 		try {
 			await waitForDom(() => rendered.state().discovery.visibleMarkets.length === 1, 'first row')
 			await act(() => {
@@ -335,8 +342,7 @@ describe('live market refresh', () => {
 				return discoveryPage([{ ...market, title: read >= 3 ? 'Explicitly refreshed' : 'Old state' }])
 			},
 		}
-		const rendered = await renderDiscoveryController(services)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderDiscoveryController(services))
 		await waitForDom(() => rendered.state().discovery.discoveryState === 'ready', 'initial discovery')
 		await act(() => {
 			appBlockWatcher.reportBlock(appBlockWatcher.getLatestBlockNumber() ?? 0n)
@@ -376,8 +382,7 @@ describe('live market refresh', () => {
 					if (outcome === 'error') throw new Error('Read failed')
 					return discoveryPage([market])
 				}
-				const rendered = await renderDiscoveryController({ ...offlineControllerServices, discoverSavedMarkets: discover })
-				cleanupRendered = rendered.cleanup
+				const rendered = trackRendered(await renderDiscoveryController({ ...offlineControllerServices, discoverSavedMarkets: discover }))
 				try {
 					await waitForDom(() => rendered.state().discovery.visibleMarkets.length === 1, 'partial row')
 					if (supersede) {
@@ -411,8 +416,7 @@ describe('live market refresh', () => {
 			await finish.promise
 			return discoveryPage([second])
 		}
-		const rendered = await renderDiscoveryController({ ...offlineControllerServices, discoverSavedMarkets: discover })
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderDiscoveryController({ ...offlineControllerServices, discoverSavedMarkets: discover }))
 		await waitForDom(() => rendered.state().discovery.visibleMarkets.length === 2, 'initial unsaved holdings')
 		let refresh: Promise<boolean> | undefined
 		await act(async () => {
@@ -466,8 +470,7 @@ describe('live market refresh', () => {
 				</div>
 			)
 		}
-		const rendered = await renderIntoDocument(<Harness />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<Harness />))
 		await waitForDom(() => document.body.textContent?.includes('Slow market') === true, 'initial markets')
 		if (controller === undefined) throw new Error('Controller has not rendered')
 		let refresh: Promise<boolean> | undefined
@@ -524,7 +527,7 @@ describe('live market refresh', () => {
 				return { scope: shareBalanceScope(selected), invalid: 3n * 10n ** 18n, yes: yesBalance, no: 3n * 10n ** 18n, lp: 0n }
 			},
 			simulateEntry: async () => ({
-				mintAttoEth: 10n ** 16n,
+				mintRawCollateral: 10n ** 16n,
 				blockNumber: 1n,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
 				amount: 10n ** 16n,
@@ -533,7 +536,7 @@ describe('live market refresh', () => {
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ethSpent: 10n ** 16n, completeSetShares: 10n ** 16n, additionalLongShares: 10n ** 16n, totalLongShares: 2n * 10n ** 16n, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
+				result: { spentRawCollateral: 10n ** 16n, completeSetShares: 10n ** 16n, additionalLongShares: 10n ** 16n, totalLongShares: 2n * 10n ** 16n, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
 			}),
 			simulateExit: async (_client: unknown, _configuration: unknown, selected: LiveMarket, _account: unknown, _side: unknown, completeSets: bigint) => {
 				exitRequests.push(completeSets)
@@ -548,15 +551,14 @@ describe('live market refresh', () => {
 					slippageBps: 50n,
 					longBalance: yesBalance,
 					maximumLongShares: 2n * completeSets,
-					minimumEth: 1n,
-					result: { completeSetShares: completeSets, longSharesSwapped: completeSets, totalLongShares: 2n * completeSets, invalidInsurance: completeSets, ethOut: 10n ** 15n },
+					minimumRawCollateral: 1n,
+					result: { completeSetShares: completeSets, longSharesSwapped: completeSets, totalLongShares: 2n * completeSets, invalidInsurance: completeSets, rawCollateralOut: 10n ** 15n },
 				}
 			},
 		}
 		stopBlocks?.()
 		stopBlocks = produceBlocks(40)
-		const rendered = await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} onWalletSummaryChange={observeWallet} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} onWalletSummaryChange={observeWallet} controllerServices={services} />))
 		await act(async () => {
 			await buttonByLabel('Connect wallet').click()
 		})
@@ -678,19 +680,18 @@ describe('live market refresh', () => {
 			simulateEntry: async (_client: unknown, _configuration: unknown, quoted: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => ({
 				blockNumber: 1n,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
-				mintAttoEth: amount,
+				mintRawCollateral: amount,
 				amount,
 				side,
 				market: quoted,
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ...quoteEnterPosition(side, amount, quoted), ethSpent: amount },
+				result: { ...quoteEnterPosition(side, amount, quoted), spentRawCollateral: amount },
 			}),
 			submitFreshEntry: async (_client: unknown, _configuration: unknown, _account: unknown, _quote: unknown, guardedWrite: <T>(write: () => Promise<T>) => Promise<T>) => await guardedWrite(async () => `0x${'88'.repeat(32)}` as Hash),
 		}
-		const rendered = await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await act(async () => {
 			await buttonByLabel('Connect wallet').click()
 		})
@@ -739,18 +740,17 @@ describe('live market refresh', () => {
 			simulateEntry: async (_client: unknown, _configuration: unknown, quoted: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => ({
 				blockNumber: 1n,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
-				mintAttoEth: amount,
+				mintRawCollateral: amount,
 				amount,
 				side,
 				market: quoted,
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ...quoteEnterPosition(side, amount, quoted), ethSpent: amount, totalLongShares: 1n },
+				result: { ...quoteEnterPosition(side, amount, quoted), spentRawCollateral: amount, totalLongShares: 1n },
 			}),
 		}
-		const rendered = await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await act(async () => {
 			await buttonByLabel('Connect wallet').click()
 		})
@@ -794,8 +794,7 @@ describe('live market refresh', () => {
 		}
 		stopBlocks?.()
 		stopBlocks = produceBlocks(30)
-		const rendered = await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await act(async () => {
 			await buttonByLabel('Connect wallet').click()
 		})
@@ -818,8 +817,7 @@ describe('live market refresh', () => {
 			},
 		}
 		stopBlocks = produceBlocks(30)
-		const rendered = await renderIntoDocument(<LiveTrading route='portfolio' configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<LiveTrading route='portfolio' configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await waitForDom(() => document.body.textContent?.includes('Portfolio market 1') === true, 'initial portfolio discovery')
 		await settle(150)
 		expect(discoveries).toBe(1)
@@ -835,17 +833,18 @@ describe('live market refresh', () => {
 		installSilentInjectedWallet()
 		let discoveries = 0
 		let failMarketRead = true
-		const rendered = await renderDiscoveryController({
-			...offlineControllerServices,
-			...connectedWalletServices(account, configuration.chainId),
-			createTradingWalletClient: () => testDouble<WriteClient>({}),
-			discoverSavedMarkets: async () => {
-				discoveries += 1
-				return discoveryPage([{ ...market, ...(failMarketRead ? { loadError: 'Pool read failed' } : {}) }])
-			},
-			loadLiveBalances: async (_client, selected) => ({ scope: shareBalanceScope(selected), invalid: 1n, yes: 1n, no: 0n, lp: 0n }),
-		})
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(
+			await renderDiscoveryController({
+				...offlineControllerServices,
+				...connectedWalletServices(account, configuration.chainId),
+				createTradingWalletClient: () => testDouble<WriteClient>({}),
+				discoverSavedMarkets: async () => {
+					discoveries += 1
+					return discoveryPage([{ ...market, ...(failMarketRead ? { loadError: 'Pool read failed' } : {}) }])
+				},
+				loadLiveBalances: async (_client, selected) => ({ scope: shareBalanceScope(selected), invalid: 1n, yes: 1n, no: 0n, lp: 0n }),
+			}),
+		)
 		await waitForDom(() => rendered.state().discovery.discoveryState === 'ready', 'failed pool snapshot')
 		await act(async () => {
 			await rendered.state().wallet.connect()
@@ -871,26 +870,27 @@ describe('live market refresh', () => {
 		setEntityFavorite(scope, market.pool, true)
 		const finish = createDeferred<void>()
 		let reads = 0
-		const rendered = await renderIntoDocument(
-			<LiveTrading
-				route='portfolio'
-				configuration={configuration}
-				configurationError={undefined}
-				selectedUniverseId='1'
-				onWorkflowLockChange={() => undefined}
-				controllerServices={{
-					...offlineControllerServices,
-					discoverSavedMarkets: async (_client, _configuration, _universe, _saved, onProgress) => {
-						if (++reads === 1) return discoveryPage([market, second])
-						const first = { ...market, title: 'Refreshed first pool' }
-						onProgress?.({ ...discoveryPage([first, second]), markets: [first, undefined] })
-						await finish.promise
-						return discoveryPage([first, { ...second, title: 'Refreshed second pool' }])
-					},
-				}}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<LiveTrading
+					route='portfolio'
+					configuration={configuration}
+					configurationError={undefined}
+					selectedUniverseId='1'
+					onWorkflowLockChange={() => undefined}
+					controllerServices={{
+						...offlineControllerServices,
+						discoverSavedMarkets: async (_client, _configuration, _universe, _saved, onProgress) => {
+							if (++reads === 1) return discoveryPage([market, second])
+							const first = { ...market, title: 'Refreshed first pool' }
+							onProgress?.({ ...discoveryPage([first, second]), markets: [first, undefined] })
+							await finish.promise
+							return discoveryPage([first, { ...second, title: 'Refreshed second pool' }])
+						},
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		try {
 			await waitForDom(() => document.body.textContent?.includes('Previous second pool') === true, 'initial portfolio')
 			await act(() => {
@@ -930,8 +930,7 @@ describe('live market refresh', () => {
 			['liquidity', 1],
 			['create-market', 0],
 		] as const) {
-			const rendered = await renderIntoDocument(<LiveTrading route={route} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-			cleanupRendered = rendered.cleanup
+			const rendered = trackRendered(await renderIntoDocument(<LiveTrading route={route} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 			await waitForDom(() => universeReads > 0, 'universe discovery')
 			await settle(50)
 			await act(() => {
@@ -943,7 +942,6 @@ describe('live market refresh', () => {
 			expect(rendered.container.querySelector('form.market-list-search')).not.toBeNull()
 			expect(rendered.container.querySelector('.discovery-control')).toBeNull()
 			await rendered.cleanup()
-			cleanupRendered = undefined
 			universeReads = 0
 			pairPageReads = 0
 		}
@@ -954,8 +952,7 @@ describe('live market refresh', () => {
 		marketDownloadStore.record(getLocalEntityScope('trading', 'market'), [{ id: unrelated.pool, data: unrelated }])
 		const services = { ...offlineControllerServices, discoverUniverses: async () => universeDiscoveryPage(), discoverAddressedMarket: async () => discoveryPage([{ ...market }]) }
 		const view = (route: 'market' | `market/${Address}`, universe = '1') => <LiveTrading route={route} configuration={configuration} configurationError={undefined} selectedUniverseId={universe} onWorkflowLockChange={() => undefined} controllerServices={services} />
-		const rendered = await renderIntoDocument(view(`market/${pool}`))
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(view(`market/${pool}`)))
 		await waitForDom(() => marketDownloadStore.read(getLocalEntityScope('trading', 'market')).some(entry => entry.id === pool.toLowerCase()), 'opened market cached')
 		await act(() => {
 			render(view('market'), rendered.container)
@@ -994,8 +991,7 @@ describe('live market refresh', () => {
 			},
 		}
 		const view = (route: 'market' | `market/${Address}`) => <LiveTrading route={route} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />
-		const rendered = await renderIntoDocument(view('market'))
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(view('market')))
 		// No favorites and no address: the first page arrives on its own.
 		await waitForDom(() => document.querySelectorAll('.market-record').length === 2, 'first registry page')
 		expect(requests).toEqual([{ universe: 1n, start: 0n }])
@@ -1017,8 +1013,7 @@ describe('live market refresh', () => {
 	test('a market list whose universe discovery fails reports the failure instead of loading its registry page forever', async () => {
 		const universes = createDeferred<never>()
 		const services = { ...offlineControllerServices, discoverUniverses: async () => await universes.promise }
-		const rendered = await renderIntoDocument(<LiveTrading route='market' configuration={configuration} configurationError={undefined} selectedUniverseId={undefined} onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<LiveTrading route='market' configuration={configuration} configurationError={undefined} selectedUniverseId={undefined} onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		// Until discovery names the universe, the list waits for it with its loading rows.
 		await settle()
 		expect(document.querySelector('.skeleton-list')?.textContent).toBe('Loading markets…')
@@ -1037,8 +1032,7 @@ describe('live market refresh', () => {
 		marketDownloadStore.record(scope, [{ id: ended.pool, data: ended }])
 		setEntityFavorite(scope, ended.pool, true)
 		const services = { ...offlineControllerServices, discoverUniverses: async () => universeDiscoveryPage() }
-		const rendered = await renderIntoDocument(<LiveTrading route='create-market' configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<LiveTrading route='create-market' configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await waitForDom(() => document.querySelector('.market-record') !== null, 'saved pool')
 		expect(document.querySelector('.market-record')?.textContent).toContain('Ended pool')
 		const input = document.querySelector<HTMLInputElement>('input[type="search"]')
@@ -1058,8 +1052,7 @@ describe('live market refresh', () => {
 		}
 		const services = { ...offlineControllerServices, discoverUniverses: async () => universeDiscoveryPage() }
 		const view = (route: 'market' | 'create-market') => <LiveTrading route={route} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />
-		const rendered = await renderIntoDocument(view('market'))
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(view('market')))
 		await act(() => {
 			document.querySelector<HTMLButtonElement>('.enum-dropdown-trigger')?.click()
 		})
@@ -1075,14 +1068,9 @@ describe('live market refresh', () => {
 
 	test('the liquidity route exposes its controls on narrow screens without opening a dialog', async () => {
 		window.location.hash = `#/liquidity/${pool}?simulate=1`
-		const originalMatchMedia = window.matchMedia
-		Reflect.set(window, 'matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }))
+		stubMatchMedia(true)
 		const services = { ...offlineControllerServices, discoverAddressedMarket: async () => discoveryPage([market]) }
-		const rendered = await renderIntoDocument(<LiveTrading route={`liquidity/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = async () => {
-			await rendered.cleanup()
-			Reflect.set(window, 'matchMedia', originalMatchMedia)
-		}
+		trackRendered(await renderIntoDocument(<LiveTrading route={`liquidity/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await waitForDom(() => document.querySelector('.liquidity-controls') !== null, 'liquidity controls')
 		expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Liquidity')
 		expect(document.querySelector('.market-ticket__panel')?.hasAttribute('hidden')).toBe(false)
@@ -1098,16 +1086,8 @@ describe('live market refresh', () => {
 			discoverAddressedMarket: async () => discoveryPage([{ ...market, description: 'Resolves YES when the bridge opens.\n<b>not markup</b>' }]),
 		}
 		// The desktop layout keeps the ticket beside the market, so the compact-ticket media query must not match.
-		const originalMatchMedia = window.matchMedia
-		Reflect.set(window, 'matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }))
-		cleanupRendered = async () => {
-			Reflect.set(window, 'matchMedia', originalMatchMedia)
-		}
-		const rendered = await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = async () => {
-			await rendered.cleanup()
-			Reflect.set(window, 'matchMedia', originalMatchMedia)
-		}
+		stubMatchMedia(false)
+		trackRendered(await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await waitForDom(() => document.querySelector('.outcome-picker') !== null, 'trade ticket')
 		expect(document.querySelector('.outcome-picker button[aria-pressed="true"]')?.textContent).toBe('No 50.0%')
 		expect(document.querySelector('.trade-ticket-switchers .view-tabs:not(.outcome-picker) button[aria-pressed="true"]')?.textContent).toBe('Sell')
@@ -1131,13 +1111,8 @@ describe('live market refresh', () => {
 	test('a closed market restores its chosen view from the hash and its ticket points to Settlement', async () => {
 		window.location.hash = `#/market/${pool}?simulate=1&view=trade`
 		const services = { ...offlineControllerServices, discoverAddressedMarket: async () => discoveryPage([{ ...market, endTime: 1n }]) }
-		const originalMatchMedia = window.matchMedia
-		Reflect.set(window, 'matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }))
-		const rendered = await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = async () => {
-			await rendered.cleanup()
-			Reflect.set(window, 'matchMedia', originalMatchMedia)
-		}
+		stubMatchMedia(false)
+		trackRendered(await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await waitForDom(() => document.querySelector('.trade-ticket-closed') !== null, 'closed trade ticket')
 		expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Trade')
 		expect(document.querySelector('.trade-ticket-closed')?.textContent).toContain('Trading has ended for this market.')
@@ -1168,7 +1143,7 @@ describe('live market refresh', () => {
 			loadLiveBalances: async (_client: unknown, selected: LiveMarket) => ({ scope: shareBalanceScope(selected), invalid: 0n, yes: 0n, no: 0n, lp: 0n }),
 			simulateEntry: async (_client: unknown, _configuration: unknown, selected: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => ({
 				blockNumber: 1n,
-				mintAttoEth: amount,
+				mintRawCollateral: amount,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
 				amount,
 				side,
@@ -1176,12 +1151,11 @@ describe('live market refresh', () => {
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ethSpent: amount, completeSetShares: amount, additionalLongShares: amount, totalLongShares: 2n * amount, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
+				result: { spentRawCollateral: amount, completeSetShares: amount, additionalLongShares: amount, totalLongShares: 2n * amount, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
 			}),
 			submitFreshEntry: async (_client: unknown, _configuration: unknown, _account: unknown, _quote: unknown, guardedWrite: <T>(write: () => Promise<T>) => Promise<T>) => await guardedWrite(async () => pendingHash),
 		}
-		const rendered = await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await waitForDom(() => document.querySelector('[role="tabpanel"] input[name="amount"]') !== null, 'trade ticket')
 		await act(async () => {
 			await buttonByLabel('Connect wallet').click()
@@ -1214,30 +1188,24 @@ describe('live market refresh', () => {
 	})
 
 	test('a side request for a market that never loads does not leak into the next visible ticket', async () => {
-		const originalMatchMedia = window.matchMedia
-		Reflect.set(window, 'matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }))
-		try {
-			const unavailablePool = `0x${'88'.repeat(20)}` as Address
-			window.location.hash = `#/market/${unavailablePool}?ticket=buy-yes`
-			const addressedMarket = (address: Address) => (address.toLowerCase() === unavailablePool ? { ...market, pool: unavailablePool, loadError: 'market RPC unavailable' } : { ...market })
-			const services = {
-				...offlineControllerServices,
-				discoverAddressedMarket: async (_client: unknown, _configuration: unknown, address: Address) => discoveryPage([addressedMarket(address)]),
-			}
-			const rendered = await renderIntoDocument(<LiveTrading route={`market/${unavailablePool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-			cleanupRendered = rendered.cleanup
-			await waitForDom(() => document.body.textContent?.includes('This question could not be loaded') === true, 'unavailable market')
-			window.location.hash = `#/market/${pool}`
-			await act(() => {
-				render(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />, rendered.container)
-			})
-			await waitForDom(() => document.querySelector('.market-ticket__panel') !== null, 'visible ticket')
-			expect(document.querySelector('.market-ticket__panel')?.hasAttribute('hidden')).toBe(false)
-			expect(document.querySelector('.outcome-picker button[aria-pressed="true"]')?.textContent).toBe('Yes 50.0%')
-			expect(document.querySelector('.trade-ticket-switchers .view-tabs:not(.outcome-picker) button[aria-pressed="true"]')?.textContent).toBe('Buy')
-			expect(document.querySelector('[role="dialog"]')).toBeNull()
-		} finally {
-			Reflect.set(window, 'matchMedia', originalMatchMedia)
+		stubMatchMedia(true)
+		const unavailablePool = `0x${'88'.repeat(20)}` as Address
+		window.location.hash = `#/market/${unavailablePool}?ticket=buy-yes`
+		const addressedMarket = (address: Address) => (address.toLowerCase() === unavailablePool ? { ...market, pool: unavailablePool, loadError: 'market RPC unavailable' } : { ...market })
+		const services = {
+			...offlineControllerServices,
+			discoverAddressedMarket: async (_client: unknown, _configuration: unknown, address: Address) => discoveryPage([addressedMarket(address)]),
 		}
+		const rendered = trackRendered(await renderIntoDocument(<LiveTrading route={`market/${unavailablePool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
+		await waitForDom(() => document.body.textContent?.includes('This question could not be loaded') === true, 'unavailable market')
+		window.location.hash = `#/market/${pool}`
+		await act(() => {
+			render(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />, rendered.container)
+		})
+		await waitForDom(() => document.querySelector('.market-ticket__panel') !== null, 'visible ticket')
+		expect(document.querySelector('.market-ticket__panel')?.hasAttribute('hidden')).toBe(false)
+		expect(document.querySelector('.outcome-picker button[aria-pressed="true"]')?.textContent).toBe('Yes 50.0%')
+		expect(document.querySelector('.trade-ticket-switchers .view-tabs:not(.outcome-picker) button[aria-pressed="true"]')?.textContent).toBe('Buy')
+		expect(document.querySelector('[role="dialog"]')).toBeNull()
 	})
 })

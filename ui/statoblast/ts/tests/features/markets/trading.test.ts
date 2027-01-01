@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	estimateMintCheckpoint,
-	convertAttoSharesToSettlementCollateralAttoEth,
+	convertAttoSharesToSettlementRawCollateral,
 	getDefaultShareMigrationTargetOutcomeIndexes,
 	getMaximumMintAmount,
 	getRemainingMintCapacity,
@@ -81,7 +81,7 @@ void describe('trading helpers', () => {
 			endTime: 1n,
 			exists: true,
 			marketType: 'binary',
-			numTicks: 0n,
+			numTicks: 1n,
 			outcomeLabels: ['Yes', 'No'],
 			questionId: '0x0000000000000000000000000000000000000000000000000000000000000001',
 			startTime: 0n,
@@ -108,7 +108,7 @@ void describe('trading helpers', () => {
 			exists: true,
 			marketType: 'scalar',
 			numTicks: 10n,
-			outcomeLabels: [],
+			outcomeLabels: ['Lower', 'Upper'],
 			questionId: '0x0000000000000000000000000000000000000000000000000000000000000002',
 			startTime: 0n,
 			title: 'Scalar fork',
@@ -140,12 +140,12 @@ void describe('trading helpers', () => {
 	void test('keeps the gas reserve in the wallet when validating a mint amount', () => {
 		const mintGuardInput = {
 			accountAddress: '0x1234567890123456789012345678901234567890',
-			settlementCollateralAttoEth: 0n,
+			settlementRawCollateral: 0n,
 			hasSelectedPool: true,
 			isOnActiveAppChain: true,
 			shareTokenSupplyAttoShares: 0n,
 			totalPoolHeldAttoRep: 0n,
-			mintingCapacityAttoEth: 5n * TOKEN_PRECISION,
+			mintingCapacityRawCollateral: 5n * TOKEN_PRECISION,
 		} as const
 		expect(getTradingMintGuardMessage({ ...mintGuardInput, ethBalanceAttoEth: TOKEN_PRECISION, mintAmountInput: '1' })).toBe('Need 0.01\u00a0more\u00a0ETH in this wallet to mint the selected amount and keep 0.01\u00a0ETH for gas.')
 		expect(getTradingMintGuardMessage({ ...mintGuardInput, ethBalanceAttoEth: TOKEN_PRECISION, mintAmountInput: '0.99' })).toBeUndefined()
@@ -154,18 +154,18 @@ void describe('trading helpers', () => {
 	void test('names a missing mint or redeem amount instead of disabling without a reason', () => {
 		const mintGuardInput = {
 			accountAddress: '0x1234567890123456789012345678901234567890',
-			settlementCollateralAttoEth: 0n,
+			settlementRawCollateral: 0n,
 			ethBalanceAttoEth: TOKEN_PRECISION,
 			hasSelectedPool: true,
 			isOnActiveAppChain: true,
 			shareTokenSupplyAttoShares: 0n,
 			totalPoolHeldAttoRep: 0n,
-			mintingCapacityAttoEth: 5n * TOKEN_PRECISION,
+			mintingCapacityRawCollateral: 5n * TOKEN_PRECISION,
 		} as const
 		for (const mintAmountInput of ['', ' ', '0']) expect(getTradingMintGuardMessage({ ...mintGuardInput, mintAmountInput })).toBe('Enter a mint amount.')
 		const redeemGuardInput = {
 			accountAddress: '0x1234567890123456789012345678901234567890',
-			settlementCollateralAttoEth: 10n * TOKEN_PRECISION,
+			settlementRawCollateral: 10n * TOKEN_PRECISION,
 			hasSelectedPool: true,
 			isOnActiveAppChain: true,
 			loadingTradingDetails: false,
@@ -180,14 +180,14 @@ void describe('trading helpers', () => {
 			getTradingMintGuardMessage({
 				accountAddress: '0x1234567890123456789012345678901234567890',
 				escalationGameActive: true,
-				settlementCollateralAttoEth: 0n,
+				settlementRawCollateral: 0n,
 				ethBalanceAttoEth: TOKEN_PRECISION,
 				hasSelectedPool: true,
 				isOnActiveAppChain: true,
 				mintAmountInput: '0.1',
 				shareTokenSupplyAttoShares: 0n,
 				totalPoolHeldAttoRep: 20n * TOKEN_PRECISION,
-				mintingCapacityAttoEth: 0n,
+				mintingCapacityRawCollateral: 0n,
 			}),
 		).toBe(MINTING_PAUSED_DURING_DISPUTE_MESSAGE)
 	})
@@ -195,13 +195,13 @@ void describe('trading helpers', () => {
 	void test('estimates the exact fee checkpoint that runs before minting', () => {
 		expect(
 			estimateMintCheckpoint({
-				linearFee: { rateAttoEthPerSecond: TOKEN_PRECISION, endTime: 10n },
+				linearFee: { rateRawCollateralPerSecond: TOKEN_PRECISION, endTime: 10n },
 				currentTimestamp: 2n,
 				feeEndTimestamp: 10n,
 				lastFeeCheckpointNativeTime: 1n,
-				settlementCollateralAttoEth: 10n * TOKEN_PRECISION,
+				settlementRawCollateral: 10n * TOKEN_PRECISION,
 			}),
-		).toEqual({ estimatedRetentionFeeAttoEth: TOKEN_PRECISION, settlementCollateralAfterFeesAttoEth: 9n * TOKEN_PRECISION })
+		).toEqual({ estimatedRetentionFeeRawCollateral: TOKEN_PRECISION, settlementAfterFeesRawCollateral: 9n * TOKEN_PRECISION })
 	})
 
 	void test('treats the trading system as deployed only when every deterministic deployment step is deployed', () => {
@@ -224,188 +224,36 @@ void describe('trading helpers', () => {
 		expect(getDefaultShareMigrationTargetOutcomeIndexes({ selectedShareOutcome: 'yes', shareBalances, shareMigrationTargets: undefined, tradingForkUniverse: scalarForkUniverse })).toBe('')
 	})
 
-	void test('blocks minting until a pool is loaded and the wallet is connected on Sepolia', () => {
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
+	const mintGuardInput: Parameters<typeof getTradingMintGuardMessage>[0] = {
+		currentTimestamp: 100n,
+		accountAddress: '0x1234567890123456789012345678901234567890',
+		settlementRawCollateral: 0n,
+		ethBalanceAttoEth: 10n ** 18n,
+		hasSelectedPool: true,
+		isOnActiveAppChain: true,
+		mintAmountInput: '1',
+		shareTokenSupplyAttoShares: 0n,
+		totalPoolHeldAttoRep: 0n,
+		mintingCapacityRawCollateral: 10n,
+	}
 
-				accountAddress: undefined,
-				settlementCollateralAttoEth: 0n,
-				ethBalanceAttoEth: 10n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '1',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityAttoEth: 10n,
-			}),
-		).toBe('Connect a wallet before minting complete sets.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementCollateralAttoEth: 0n,
-				ethBalanceAttoEth: 10n,
-				hasSelectedPool: false,
-				isOnActiveAppChain: true,
-				mintAmountInput: '1',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityAttoEth: 10n,
-			}),
-		).toBe('Select a question before minting.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementCollateralAttoEth: 0n,
-				ethBalanceAttoEth: 10n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: false,
-				mintAmountInput: '1',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityAttoEth: 10n,
-			}),
-		).toBe('Switch to Sepolia.')
-	})
-
-	void test('surfaces the local mint block reasons before the transaction is sent', () => {
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementCollateralAttoEth: undefined,
-				ethBalanceAttoEth: 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '100',
-				shareTokenSupplyAttoShares: undefined,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityAttoEth: 10n,
-			}),
-		).toBe('Loading mint capacity…')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementCollateralAttoEth: 10n,
-				ethBalanceAttoEth: 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '100',
-				shareTokenSupplyAttoShares: 10n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityAttoEth: 10n,
-			}),
-		).toBe('No mint capacity remaining.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementCollateralAttoEth: 0n,
-				ethBalanceAttoEth: 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '100',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 20n * 10n ** 18n,
-				mintingCapacityAttoEth: 0n,
-			}),
-		).toBe('No mint capacity. No position has an active commitment.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementCollateralAttoEth: 0n,
-				ethBalanceAttoEth: 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: 'abc',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityAttoEth: 10n ** 18n,
-			}),
-		).toBe('Enter a valid mint amount.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementCollateralAttoEth: 8n * 10n ** 17n,
-				ethBalanceAttoEth: 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '0.3',
-				shareTokenSupplyAttoShares: 10n ** 18n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityAttoEth: 10n ** 18n,
-			}),
-		).toBe('Max mint capacity is 0.2\u00a0ETH.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementCollateralAttoEth: 0n,
-				ethBalanceAttoEth: 5n * 10n ** 17n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '1',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityAttoEth: 2n * 10n ** 18n,
-			}),
-		).toBe('Need 0.51\u00a0more\u00a0ETH in this wallet to mint the selected amount and keep 0.01\u00a0ETH for gas.')
-	})
-
-	void test('blocks minting when migrated complete-set shares have no collateral exchange rate', () => {
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementCollateralAttoEth: 0n,
-				ethBalanceAttoEth: 2n * 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '1',
-				shareTokenSupplyAttoShares: 10n * 10n ** 18n,
-				totalPoolHeldAttoRep: 20n * 10n ** 18n,
-				mintingCapacityAttoEth: 2n * 10n ** 18n,
-			}),
-		).toBe('Minting is unavailable because this question has complete-set shares but no collateral.')
+	void test.each<[string, Partial<typeof mintGuardInput>, string]>([
+		['no wallet', { accountAddress: undefined, ethBalanceAttoEth: 10n }, 'Connect a wallet before minting complete sets.'],
+		['no selected question', { ethBalanceAttoEth: 10n, hasSelectedPool: false }, 'Select a question before minting.'],
+		['wrong chain', { ethBalanceAttoEth: 10n, isOnActiveAppChain: false }, 'Switch to Sepolia.'],
+		['unloaded capacity', { settlementRawCollateral: undefined, mintAmountInput: '100', shareTokenSupplyAttoShares: undefined }, 'Loading mint capacity…'],
+		['no remaining capacity', { settlementRawCollateral: 10n, mintAmountInput: '100', shareTokenSupplyAttoShares: 10n }, 'No mint capacity remaining.'],
+		['no active commitment', { mintAmountInput: '100', totalPoolHeldAttoRep: 20n * 10n ** 18n, mintingCapacityRawCollateral: 0n }, 'No mint capacity. No position has an active commitment.'],
+		['unreadable amount', { mintAmountInput: 'abc', mintingCapacityRawCollateral: 10n ** 18n }, 'Enter a valid mint amount.'],
+		['amount above the remaining capacity', { settlementRawCollateral: 8n * 10n ** 17n, mintAmountInput: '0.3', shareTokenSupplyAttoShares: 10n ** 18n, mintingCapacityRawCollateral: 10n ** 18n }, 'Max mint capacity is 0.2\u00a0ETH.'],
+		['too little ETH for the amount and gas', { ethBalanceAttoEth: 5n * 10n ** 17n, mintingCapacityRawCollateral: 2n * 10n ** 18n }, 'Need 0.51\u00a0more\u00a0ETH in this wallet to mint the selected amount and keep 0.01\u00a0ETH for gas.'],
+		['shares without collateral', { ethBalanceAttoEth: 2n * 10n ** 18n, shareTokenSupplyAttoShares: 10n * 10n ** 18n, totalPoolHeldAttoRep: 20n * 10n ** 18n, mintingCapacityRawCollateral: 2n * 10n ** 18n }, 'Minting is unavailable because this question has complete-set shares but no collateral.'],
+	])('blocks minting for %s', (_case, input, message) => {
+		expect(getTradingMintGuardMessage({ ...mintGuardInput, ...input })).toBe(message)
 	})
 
 	void test('allows minting when the pool has capacity and the wallet has enough ETH', () => {
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementCollateralAttoEth: 4n * 10n ** 17n,
-				ethBalanceAttoEth: 2n * 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '0.5',
-				shareTokenSupplyAttoShares: 10n ** 18n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityAttoEth: 2n * 10n ** 18n,
-			}),
-		).toBeUndefined()
+		expect(getTradingMintGuardMessage({ ...mintGuardInput, settlementRawCollateral: 4n * 10n ** 17n, ethBalanceAttoEth: 2n * 10n ** 18n, mintAmountInput: '0.5', shareTokenSupplyAttoShares: 10n ** 18n, mintingCapacityRawCollateral: 2n * 10n ** 18n })).toBeUndefined()
 	})
 
 	void test('limits complete-set redemption to the wallet minimum across yes, no, and invalid', () => {
@@ -471,7 +319,7 @@ void describe('trading helpers', () => {
 
 	void test('converts first-mint share token amounts through the pool exchange rate', () => {
 		const firstMintShareAmount = TOKEN_PRECISION
-		expect(convertAttoSharesToSettlementCollateralAttoEth(firstMintShareAmount, TOKEN_PRECISION, firstMintShareAmount)).toBe(TOKEN_PRECISION)
+		expect(convertAttoSharesToSettlementRawCollateral(firstMintShareAmount, TOKEN_PRECISION, firstMintShareAmount)).toBe(TOKEN_PRECISION)
 		expect(
 			getTradingRedeemCompleteSetGuardMessage({
 				accountAddress: '0x1234567890123456789012345678901234567890',
@@ -611,7 +459,7 @@ void describe('trading helpers', () => {
 				selectedShareOutcome: 'yes',
 				shareBalances,
 				shareMigrationTargets: withCanonicalPools(scalarForkUniverse),
-				targetOutcomeIndexesInput: '5',
+				targetOutcomeIndexesInput: '12',
 				tradingForkUniverse: scalarForkUniverse,
 			}),
 		).toBe('Select valid target child universes.')
@@ -780,12 +628,12 @@ const linearFeeMintCheckpoint = {
 	currentTimestamp: 30n,
 	feeEndTimestamp: 100n,
 	lastFeeCheckpointNativeTime: 10n,
-	settlementCollateralAttoEth: 300n,
-	linearFee: { rateAttoEthPerSecond: 3n, endTime: 25n },
+	settlementRawCollateral: 300n,
+	linearFee: { rateRawCollateralPerSecond: 3n, endTime: 25n },
 }
 
 test('security-pool-native mint previews use the linear funded fee stream', () => {
-	expect(estimateMintCheckpoint(linearFeeMintCheckpoint)).toEqual({ estimatedRetentionFeeAttoEth: 45n, settlementCollateralAfterFeesAttoEth: 255n })
+	expect(estimateMintCheckpoint(linearFeeMintCheckpoint)).toEqual({ estimatedRetentionFeeRawCollateral: 45n, settlementAfterFeesRawCollateral: 255n })
 })
 
 test('shared pool mint guard defers backing availability to the purchase quote', () => {
@@ -794,9 +642,9 @@ test('shared pool mint guard defers backing availability to the purchase quote',
 		hasSelectedPool: true,
 		isOnActiveAppChain: true,
 		escalationGameActive: false,
-		settlementCollateralAttoEth: TOKEN_PRECISION,
+		settlementRawCollateral: TOKEN_PRECISION,
 		shareTokenSupplyAttoShares: TOKEN_PRECISION,
-		mintingCapacityAttoEth: TOKEN_PRECISION,
+		mintingCapacityRawCollateral: TOKEN_PRECISION,
 		totalPoolHeldAttoRep: TOKEN_PRECISION,
 		ethBalanceAttoEth: 10n * TOKEN_PRECISION,
 		mintAmountInput: '1',
@@ -813,7 +661,7 @@ test('central settlement previews do not charge wall-clock time across paused pr
 			centralSettlement: true,
 			centralCheckpointTimestamp: 30n,
 		}),
-	).toEqual({ estimatedRetentionFeeAttoEth: 0n, settlementCollateralAfterFeesAttoEth: 300n })
+	).toEqual({ estimatedRetentionFeeRawCollateral: 0n, settlementAfterFeesRawCollateral: 300n })
 })
 
 test('complete-set redemption accepts share amounts when the claim pays only REP', () => {
@@ -833,12 +681,12 @@ test('stablecoin mint-capacity errors use collateral units and precision', () =>
 	expect(
 		getTradingMintGuardMessage({
 			accountAddress: '0x1234567890123456789012345678901234567890',
-			settlementCollateralAttoEth: 0n,
+			settlementRawCollateral: 0n,
 			hasSelectedPool: true,
 			isOnActiveAppChain: true,
 			shareTokenSupplyAttoShares: 0n,
 			totalPoolHeldAttoRep: 0n,
-			mintingCapacityAttoEth: 1_000_000n,
+			mintingCapacityRawCollateral: 1_000_000n,
 			mintAmountInput: '2',
 			ethBalanceAttoEth: undefined,
 			collateral: { symbol: 'USDC', decimals: 6, balance: 3_000_000n },
@@ -850,12 +698,12 @@ test('a stablecoin mint above the wallet balance names the collateral token, as 
 	expect(
 		getTradingMintGuardMessage({
 			accountAddress: '0x1234567890123456789012345678901234567890',
-			settlementCollateralAttoEth: 0n,
+			settlementRawCollateral: 0n,
 			hasSelectedPool: true,
 			isOnActiveAppChain: true,
 			shareTokenSupplyAttoShares: 0n,
 			totalPoolHeldAttoRep: 0n,
-			mintingCapacityAttoEth: 10_000_000n,
+			mintingCapacityRawCollateral: 10_000_000n,
 			mintAmountInput: '4',
 			ethBalanceAttoEth: undefined,
 			collateral: { symbol: 'USDC', decimals: 6, balance: 3_000_000n },
@@ -864,9 +712,9 @@ test('a stablecoin mint above the wallet balance names the collateral token, as 
 })
 
 test('central mint previews divide fixed-point fee rates before applying cash limits', () => {
-	expect(estimateMintCheckpoint({ centralSettlement: true, centralCheckpointTimestamp: 10n, linearFee: { rateAttoEthPerSecond: 950_000_000n, rateScale: 1_000_000_000n, endTime: 100n }, currentTimestamp: 30n, feeEndTimestamp: 100n, lastFeeCheckpointNativeTime: 10n, settlementCollateralAttoEth: 100n })).toEqual({
-		estimatedRetentionFeeAttoEth: 19n,
-		settlementCollateralAfterFeesAttoEth: 81n,
+	expect(estimateMintCheckpoint({ centralSettlement: true, centralCheckpointTimestamp: 10n, linearFee: { rateRawCollateralPerSecond: 950_000_000n, rateScale: 1_000_000_000n, endTime: 100n }, currentTimestamp: 30n, feeEndTimestamp: 100n, lastFeeCheckpointNativeTime: 10n, settlementRawCollateral: 100n })).toEqual({
+		estimatedRetentionFeeRawCollateral: 19n,
+		settlementAfterFeesRawCollateral: 81n,
 	})
 })
 
@@ -875,10 +723,10 @@ test('minting closes at the exact question end date', () => {
 		accountAddress: '0x1234567890123456789012345678901234567890',
 		hasSelectedPool: true,
 		isOnActiveAppChain: true,
-		settlementCollateralAttoEth: 0n,
+		settlementRawCollateral: 0n,
 		shareTokenSupplyAttoShares: 0n,
 		totalPoolHeldAttoRep: 0n,
-		mintingCapacityAttoEth: 10n * TOKEN_PRECISION,
+		mintingCapacityRawCollateral: 10n * TOKEN_PRECISION,
 		ethBalanceAttoEth: 10n * TOKEN_PRECISION,
 		mintAmountInput: '1',
 		questionEndTime: 200n,

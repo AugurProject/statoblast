@@ -85,11 +85,10 @@ const BID_SUBMITTED = abiEventTopic(securityPoolRepairAuctionAbi, 'BidSubmitted'
 const BID_SETTLED = abiEventTopic(securityPoolRepairAuctionAbi, 'BidSettled')
 const REFUND_WITHDRAWN = abiEventTopic(securityPoolRepairAuctionAbi, 'RefundWithdrawn')
 const DEPOSIT_ON_OUTCOME = abiEventTopic(escalationGameAbi, 'DepositOnOutcome')
-const ORDINARY_SETTLEMENT_INITIALIZED = abiEventTopic(escalationGameAbi, 'OrdinarySettlementInitialized')
+const GAME_SETTLEMENT_INITIALIZED = abiEventTopic(escalationGameAbi, 'GameSettlementInitialized')
 const CLAIM_DEPOSIT = abiEventTopic(escalationGameAbi, 'ClaimDeposit')
-const LOSING_DEPOSIT_SETTLED = abiEventTopic(escalationGameAbi, 'LosingDepositSettled')
 const MIGRATION_REP_SPLIT = abiEventTopic(zoltarAbi, 'MigrationRepSplit')
-const UINT248_LIMIT = 1n << 248n
+const UINT256_LIMIT = 1n << 256n
 const MAXIMUM_ACTIVE_SIGNER_REPORTS = 64
 
 /** Every OpenOracle settlement plan uses this explicit transaction gas limit. */
@@ -206,9 +205,9 @@ function strictTopicUnsigned(topic: Hash | undefined, bits: number, label: strin
 }
 
 function deriveChildUniverseId(universeId: bigint, outcomeIndex: bigint) {
-	if (universeId < 0n || universeId >= UINT248_LIMIT) throw new Error('Parent universe ID exceeds uint248')
+	if (universeId < 0n || universeId >= UINT256_LIMIT) throw new Error('Parent universe ID exceeds uint256')
 	if (outcomeIndex < 0n || outcomeIndex >= 1n << 256n) throw new Error('Fork outcome exceeds uint256')
-	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [universeId, outcomeIndex]))) & (UINT248_LIMIT - 1n)
+	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [universeId, outcomeIndex])))
 }
 
 function decodePackedOracleReport(reportId: bigint, openOracle: Address, packed: `0x${string}`): OracleGameSnapshot {
@@ -304,9 +303,9 @@ function migrationProgressKey(universeId: string, outcomeIndex: string) {
 function indexedMigrationProgress(source: readonly MigrationRepSplitProgressSnapshot[]) {
 	const indexed = new Map<string, MigrationRepSplitProgressSnapshot>()
 	for (const progress of source) {
-		const universeId = unsignedProgressValue(progress.universeId, 'Migration progress universe ID', 248)
+		const universeId = unsignedProgressValue(progress.universeId, 'Migration progress universe ID', 256)
 		const outcomeIndex = unsignedProgressValue(progress.outcomeIndex, 'Migration progress outcome index')
-		const childUniverseId = unsignedProgressValue(progress.childUniverseId, 'Migration progress child universe ID', 248)
+		const childUniverseId = unsignedProgressValue(progress.childUniverseId, 'Migration progress child universe ID', 256)
 		unsignedProgressValue(progress.childMigrationRepAmountAttoRep, 'Migration progress cumulative REP')
 		if (childUniverseId !== deriveChildUniverseId(universeId, outcomeIndex)) throw new Error('Persisted migration progress child universe ID does not match its parent/outcome derivation')
 		const key = migrationProgressKey(progress.universeId, progress.outcomeIndex)
@@ -383,7 +382,7 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 			fetchProtocolLogs(context.client, { address: context.openOracle, fromBlock, toBlock, topics: [REPORT_SUBMITTED, REPORT_DISPUTED, REPORT_SETTLED] }),
 			fetchProtocolLogs(context.client, { address: context.zoltar, fromBlock, toBlock, topics: [MIGRATION_REP_SPLIT] }),
 			context.auctionAddresses.length === 0 ? [] : fetchProtocolLogs(context.client, { address: [...context.auctionAddresses], fromBlock, toBlock, topics: [BID_SUBMITTED, BID_SETTLED, REFUND_WITHDRAWN] }),
-			context.escalationGames.length === 0 ? [] : fetchProtocolLogs(context.client, { address: context.escalationGames.map(route => route.escalationGame), fromBlock, toBlock, topics: [DEPOSIT_ON_OUTCOME, CLAIM_DEPOSIT, LOSING_DEPOSIT_SETTLED, ORDINARY_SETTLEMENT_INITIALIZED] }),
+			context.escalationGames.length === 0 ? [] : fetchProtocolLogs(context.client, { address: context.escalationGames.map(route => route.escalationGame), fromBlock, toBlock, topics: [DEPOSIT_ON_OUTCOME, CLAIM_DEPOSIT, GAME_SETTLEMENT_INITIALIZED] }),
 		])
 		const oracleLogs = orderedCanonicalLogs(rawOracleLogs, fromBlock, toBlock, 'OpenOracle report index')
 		for (const log of oracleLogs) {
@@ -408,8 +407,8 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 				if (log.topics.length !== 4) throw new Error('MigrationRepSplit has an invalid indexed-field count')
 				const migrator = strictTopicAddress(log.topics[1], 'MigrationRepSplit migrator')
 				if (migrator.toLowerCase() !== context.wallet.toLowerCase()) continue
-				const universeId = strictTopicUnsigned(log.topics[2], 248, 'MigrationRepSplit universe id')
-				const childUniverseId = strictTopicUnsigned(log.topics[3], 248, 'MigrationRepSplit child universe id')
+				const universeId = strictTopicUnsigned(log.topics[2], 256, 'MigrationRepSplit universe id')
+				const childUniverseId = strictTopicUnsigned(log.topics[3], 256, 'MigrationRepSplit child universe id')
 				const data = hexToBytes(log.data)
 				if (data.length !== 96) throw new Error('MigrationRepSplit has an invalid data length')
 				const outcomeIndex = readUnsigned(data, 0, 32)
@@ -484,7 +483,7 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 		if (context.escalationGames.length > 0) {
 			const routeByGame = new Map(context.escalationGames.map(route => [route.escalationGame.toLowerCase(), route]))
 			const escalationLogs = orderedCanonicalLogs(rawEscalationLogs, fromBlock, toBlock, 'Escalation deposit index')
-			// Claims and losing settlements name a game's own deposit by its packed id.
+			// Claims name a game's own deposit by its packed id.
 			const consume = (game: Address, depositId: string) => {
 				const deposit = escalationDeposits.find(candidate => sameAddress(candidate.escalationGame, game) && candidate.depositId === depositId)
 				if (deposit !== undefined) deposit.claimed = true
@@ -504,17 +503,15 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 					const deposit: EscalationDepositSnapshot = { amountAttoRep, claimed: false, depositId: escalationDepositId(route.escalationGame, outcome, depositIndex).toString(), depositIndex: depositIndex.toString(), escalationGame: route.escalationGame, outcome, pool: route.pool, vault }
 					if (existing === undefined) escalationDeposits.push(deposit)
 					else Object.assign(existing, deposit)
-				} else if (topic0 === ORDINARY_SETTLEMENT_INITIALIZED) {
-					const winningOutcome = bigintToSafeNumber(topicUnsigned(log.topics[1], 'Ordinary settlement outcome'), 'Ordinary settlement outcome')
-					if (winningOutcome > 2) throw new Error('Ordinary settlement outcome is out of range')
+				} else if (topic0 === GAME_SETTLEMENT_INITIALIZED) {
+					const winningOutcome = bigintToSafeNumber(topicUnsigned(log.topics[1], 'Game settlement outcome'), 'Game settlement outcome')
+					if (winningOutcome > 2) throw new Error('Game settlement outcome is out of range')
 					// Retired losing rights are terminal without individual claim/consumption logs.
 					for (const deposit of escalationDeposits) {
 						if (sameAddress(deposit.escalationGame, route.escalationGame) && deposit.outcome !== winningOutcome) deposit.claimed = true
 					}
 				} else if (topic0 === CLAIM_DEPOSIT) {
 					consume(route.escalationGame, topicUnsigned(log.topics[3], 'Claimed deposit id').toString())
-				} else if (topic0 === LOSING_DEPOSIT_SETTLED) {
-					consume(route.escalationGame, topicUnsigned(log.topics[1], 'Settled deposit id').toString())
 				}
 			}
 		}

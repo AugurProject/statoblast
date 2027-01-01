@@ -29,7 +29,7 @@ for (const app of UI_APP_IDS) {
 
 test('Zoltar excludes Statoblast and OpenOracle while retaining neutral infrastructure', () => {
 	for (const source of ['contracts/statoblast/questions/QuestionLedger.sol', 'contracts/statoblast/openOracle/OpenOracle.sol', 'contracts/trading/Pair.sol', 'contracts/test/Mock.sol']) expect(isContractProjectSource(source, 'zoltar')).toBe(false)
-	for (const source of ['contracts/Zoltar.sol', 'contracts/ScalarOutcomes.sol', 'contracts/statoblast/WETH9.sol', 'contracts/statoblast/Multicall3.sol']) expect(isContractProjectSource(source, 'zoltar')).toBe(true)
+	for (const source of ['contracts/Zoltar.sol', 'contracts/ConstantSumOutcomes.sol', 'contracts/statoblast/WETH9.sol', 'contracts/statoblast/Multicall3.sol']) expect(isContractProjectSource(source, 'zoltar')).toBe(true)
 	expect(isContractProjectSource('contracts/trading/Pair.sol', 'statoblast')).toBe(false)
 })
 

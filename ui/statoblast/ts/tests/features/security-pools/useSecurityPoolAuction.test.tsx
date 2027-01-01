@@ -9,11 +9,11 @@ import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction
 import { unscopedTransaction } from '@zoltar/ui-core-shared/transactions/transactionScope.js'
 import { useSecurityPoolAuction, type SecurityPoolAuctionParameters } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPoolAuction.js'
 import type { SecurityPoolTransaction } from '@zoltar/ui-statoblast-shared/protocol/securityPool.js'
-import { renderHookWithProps } from '../../support/renderHook.js'
+import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/renderHook.js'
 import { capital, owner, token, unit } from './capitalFixture.js'
 import { auctionFixture, auctionAddress } from './auctionFixture.js'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
-const abi = parseAbi(['function open()', 'function submitBid(uint256 lots,uint256 minimumAttoRepPerLot,uint256 maximumCash,uint256 deadline) returns (uint256)', 'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[])', 'function refundBid(uint256 bidId,address recipient) returns (uint256)'])
+const abi = parseAbi(['function submitBid(uint256 lots,uint256 minimumAttoRepPerLot,uint256 maximumCash,uint256 deadline) returns (uint256)', 'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[])', 'function refundBid(uint256 bidId,address recipient) returns (uint256)'])
 async function setup(configure: (fixture: Awaited<ReturnType<typeof auctionFixture>>) => void = () => undefined) {
 	const fixture = await auctionFixture()
 	configure(fixture)
@@ -57,7 +57,7 @@ test('auction bidding sends only the reviewed collateral bid without REP approva
 	const state = await setup()
 	state.setAllowances(100n * unit, 0n)
 	await terms(state)
-	expect(state.hook.state().quote).toMatchObject({ bidAttoEth: 2n * unit, minimumPrincipalAttoRep: 10n * unit })
+	expect(state.hook.state().quote).toMatchObject({ bidRawCollateral: 2n * unit, minimumPrincipalAttoRep: 10n * unit })
 	expect(state.hook.state().quote).not.toHaveProperty('topUpAttoRep')
 	expect(state.hook.state()).toHaveProperty('approve')
 	expect(state.hook.state()).not.toHaveProperty('setReserve')
@@ -66,12 +66,12 @@ test('auction bidding sends only the reviewed collateral bid without REP approva
 	expect(state.requests).toHaveLength(1)
 	expect(last(state.requests)).toMatchObject({ account: owner, to: auctionAddress, value: 0n })
 	expect(decodeFunctionData({ abi, data: last(state.requests).data })).toEqual({ functionName: 'submitBid', args: [2n, 5n * unit, 2n * unit, 3_000n] })
-	expect(last(state.requests).reviewDescription).toContain('claim the bid to add them to your position')
+	expect(last(state.requests).reviewDescription).toContain('No REP price is checked. Claim the bid after closing to add the lots to your position.')
 	await last(state.requests).validateBeforeSubmit?.()
 	expect(last(state.requests).readReviewRows?.()).toContainEqual({ label: 'Number of lots', value: '0 → 2' })
-	state.values['lotAttoEth'] = 2n * unit
+	state.values['lotRawCollateral'] = 2n * unit
 	state.values['targetLots'] = 5n
-	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow()
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('Auction funding changed. Refresh and review the new amounts.')
 	expect(state.requests).toHaveLength(1)
 })
 
@@ -168,13 +168,13 @@ test('a timed-out bid check uses the review retry message and recalculates on re
 	}
 })
 
-test('collateral floor, integer lots and price grid are checked before sending, with no bid health target', async () => {
+test('integer lots and price grid are checked before sending, with no bid health target', async () => {
 	const state = await setup()
 	expect(state.hook.state()).not.toHaveProperty('setHealth')
 	expect(state.hook.state()).not.toHaveProperty('healthInput')
 	await terms(state)
 	await act(() => state.hook.state().setRep('3'))
-	expect(state.hook.state().bidReason).toContain('at least 4 REP to back each lot')
+	expect(state.hook.state().bidReason).toBeUndefined()
 	await act(() => {
 		state.hook.state().setRep('5')
 		state.hook.state().setLots('0')
@@ -185,6 +185,10 @@ test('collateral floor, integer lots and price grid are checked before sending, 
 		state.hook.state().setRep('0.000000000000000001')
 	})
 	expect(state.hook.state().bidReason).toContain('price-grid')
+	await act(() => state.hook.state().setRep('1'))
+	expect(state.hook.state().bidReason).toBeUndefined()
+	await act(() => state.hook.state().setRep('101'))
+	expect(state.hook.state().bidReason).toContain('Ask for at most 100 REP per lot.')
 	await act(() => {
 		state.hook.state().setRep('5')
 	})
@@ -219,7 +223,7 @@ test('winners expose live principal and fees until their bid is claimed', async 
 	})
 	const bid = firstBid(state, 'auction bid')
 	expect(bid).toMatchObject({ claimable: true, claimed: false })
-	expect(bid.position).toMatchObject({ principalAttoRep: 100n * unit, commitmentAttoEth: unit, earnedAttoEth: 7n * unit })
+	expect(bid.position).toMatchObject({ principalAttoRep: 100n * unit, commitmentRawCollateral: unit, earnedRawCollateral: 7n * unit })
 	expect(state.hook.state().bidClaimReason(bid)).toBeUndefined()
 	await act(() => state.hook.state().claimBid(bid))
 	expect(state.requests).toHaveLength(1)
@@ -236,20 +240,44 @@ test('winners expose live principal and fees until their bid is claimed', async 
 	expect(state.hook.state().bidClaimReason(firstBid(state, 'claimed bid'))).toBe('This bid is claimed.')
 })
 
-test('#1999 rechecks the reviewed claim batch when a stale price blocks a winning merge', async () => {
+test('a direct repeat claim reviews adoption and rejects a change of effect before submission', async () => {
+	const state = await setup(({ values }) => {
+		Object.assign(values, { finalized: true, ownerAccount: [0n, 0n, 12_000n, 0n], repairAuctionPositions: [[owner, unit, unit, 30n, false, 7n]], isolatedBidPosition: 5n })
+	})
+	await act(() => state.hook.state().claimBid(firstBid(state, 'first claim')))
+	state.values['bids'] = [owner, false, true, 2n, 60n * unit]
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('Auction, wallet or network changed. Refresh and review again.')
+	await act(() => state.hook.state().refresh())
+	await waitFor(() => expect(firstBid(state, 'isolated win').repeatClaim).toBe('primary'))
+	expect(state.hook.state().claimAllReason).toContain('Claim bid')
+	await act(() => state.hook.state().claimBid(firstBid(state, 'isolated win')))
+	expect(last(state.requests).reviewDescription).toContain('liquidation continues')
+	await last(state.requests).validateBeforeSubmit?.()
+	Object.assign(state.values, { ownerAccount: [0n, 0n, 12_000n, 1n], ownerCollateral: [10n * unit, unit, 0n], repairPrice: 2n * unit, isPriceValid: true, liquidationStarted: 0n })
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('Auction, wallet or network changed. Refresh and review again.')
+	await act(() => state.hook.state().refresh())
+	await waitFor(() => expect(firstBid(state, 'merge').repeatClaim).toBe('merge'))
+	await act(() => state.hook.state().claimBid(firstBid(state, 'merge')))
+	expect(last(state.requests).reviewDescription).toContain('surplus')
+	await last(state.requests).validateBeforeSubmit?.()
+	state.values['isPriceValid'] = false
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('fresh price')
+})
+
+test('#1999 rechecks the reviewed claim batch when liquidation blocks a winning merge', async () => {
 	const state = await setup(({ values }) => {
 		values['finalized'] = true
 		values['isPriceValid'] = true
 		values['ownerAccount'] = [0n, 0n, 12_000n, 9n]
-		values['liquidationStarted'] = 30n
+		values['liquidationStarted'] = 0n
 	})
 	await act(() => state.hook.state().claimAllBids())
-	state.values['isPriceValid'] = false
-	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('fresh price')
+	state.values['liquidationStarted'] = 30n
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('liquidation ends')
 	await act(() => state.hook.state().refresh())
 	await waitFor(() => expect(state.hook.state().claimableBidIds).toEqual([]))
-	await waitFor(() => expect(state.hook.state().claimAllReason).toContain('fresh price'))
-	expect(state.hook.state().bidClaimReason(firstBid(state, 'winning bid'))).toContain('fresh price')
+	await waitFor(() => expect(state.hook.state().claimAllReason).toContain('liquidation ends'))
+	expect(state.hook.state().bidClaimReason(firstBid(state, 'winning bid'))).toContain('liquidation ends')
 })
 
 test('claiming all bids sends every claimable bid in one transaction, losing bids included', async () => {
@@ -308,7 +336,7 @@ test('reviewed auction actions reject a context change during their fresh read',
 
 test('an early refund pays only the bid’s own collateral to its bidder and revalidates eligibility', async () => {
 	const state = await setup(fixture => {
-		fixture.values['earlyRefundAttoEth'] = 2n * unit
+		fixture.values['earlyRefundRawCollateral'] = 2n * unit
 	})
 	const bid = firstBid(state, 'auction bid')
 	expect(state.hook.state().refundReason(bid)).toBeUndefined()
@@ -319,7 +347,7 @@ test('an early refund pays only the bid’s own collateral to its bidder and rev
 	expect(decodeFunctionData({ abi, data: last(state.requests).data })).toEqual({ functionName: 'refundBid', args: [1n, owner] })
 	expect(last(state.requests).reviewDescription).toBe('Withdraw this bid’s 2 WETH of unused collateral to your wallet.')
 	await last(state.requests).validateBeforeSubmit?.()
-	state.values['earlyRefundAttoEth'] = 0n
+	state.values['earlyRefundRawCollateral'] = 0n
 	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('may still win')
 })
 
@@ -333,7 +361,7 @@ test('a refund stays unavailable while the bid may still win', async () => {
 
 test('a refunded bid cannot be refunded again', async () => {
 	const state = await setup(fixture => {
-		fixture.values['earlyRefundAttoEth'] = 2n * unit
+		fixture.values['earlyRefundRawCollateral'] = 2n * unit
 	})
 	const bid = firstBid(state, 'auction bid')
 	await act(() => state.hook.state().refund(bid))
@@ -351,7 +379,7 @@ test('an auction disappearing before approval submission invalidates the request
 	await act(() => state.hook.state().approve(2n * unit))
 	const request = last(state.requests)
 	state.values['repairAuctions'] = zeroAddress
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow()
+	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Auction, wallet or network changed. Refresh and review again.')
 })
 
 test('#1371 excluded limits block collateral approval before a transaction is built', async () => {

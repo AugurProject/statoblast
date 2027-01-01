@@ -79,19 +79,25 @@ namespace Statoblast.Forks.Examples
 /-- A synthetic application choice paired with a branch balance at activation.
     The same minority allocation falls short without auction demand. -/
 theorem minorityRecovery :
-    let source := ten 10
-    let sale := window 1 10 (2 * 10 ^ 18)
-    let commitment := 4
-    let backing := 8
     AResponse Network.application 0 .correct ∧ Serves Network.application true .correct ∧
-    2 * commitment < source.commitment ∧ 2 * backing < source.rep ∧
-    activationCash source sale commitment backing 6 (fun _ => 2) = source.target ∧
-    activationCash source sale commitment backing 0 (fun _ => 2) < source.target := by
-  refine ⟨Network.concreteService.2.2.2.1, ?_, by decide, by decide, by decide, by decide⟩
+    2 * minority.commitment < ten.commitment ∧ 2 * minority.rep < ten.rep ∧
+    activationCash ten (terms 1) minority 8 (fun _ => 2) = ten.target ∧
+    activationCash ten (terms 1) minority 0 (fun _ => 2) < ten.target := by
+  refine ⟨Network.concreteService.2.2.2.1, ?_, by decide, by decide, by decide +kernel,
+    by decide +kernel⟩
   simp [Serves, Truthful, Network.application]
 
 #print axioms minorityRecovery
+#print axioms moreSupportLessCash
+#print axioms demandSetsProceeds
+#print axioms abstentionLocksCash
+#print axioms oversizedLastLot
 end Statoblast.Forks.Examples
+
+#print axioms Statoblast.Forks.ownShare_le_carried
+#print axioms Statoblast.Forks.carriedBudget
+#print axioms Statoblast.Forks.filled_of_capped
+#print axioms Statoblast.Forks.activation_iff
 
 #check Statoblast.Register.«A-BUNDLES»
 #check Statoblast.Register.«A-CONTINUATIONS»
@@ -165,11 +171,13 @@ end Statoblast.Forks.Examples
 #check Statoblast.Invariants.Auction.«I-BRANCH-CASH»
 #print axioms Statoblast.Invariants.Auction.allocation_unique
 #check Statoblast.Invariants.Auction.«I-BRANCH-ROUNDING»
+#print axioms Statoblast.Invariants.Auction.carried_when_all_chose
 #print axioms Statoblast.Invariants.Auction.rounding_from_allocations
 #print axioms Statoblast.Invariants.Auction.unchosen_is_not_dust
-#check Statoblast.Invariants.Auction.«I-PARTIAL-RECOVERY»
-#check Statoblast.Invariants.Auction.«I-RECOVERY-RIGHTS»
-#print axioms Statoblast.Invariants.Auction.exact_spend
+#check Statoblast.Invariants.Auction.«I-LOCKED-FORK-CASH»
+#print axioms Statoblast.Invariants.Auction.locked_through_activation
+#check Statoblast.Invariants.Auction.«I-LEFTOVER-REP»
+#print axioms Statoblast.Invariants.Auction.leftover_residue
 #check Statoblast.Invariants.Auction.«I-BRANCH-CLOCK»
 #print axioms Statoblast.Invariants.Auction.running_inverse
 #check Statoblast.Invariants.Auction.«I-FIRST-FIXING»
@@ -178,15 +186,16 @@ end Statoblast.Forks.Examples
 #check Statoblast.Invariants.Auction.«I-FORK-SHORTFALL»
 #print axioms Statoblast.Invariants.Auction.fork_balance
 #check Statoblast.Invariants.Auction.«I-CLAIM-BEFORE-FORK»
-#check Statoblast.Invariants.Auction.«I-FUNDED-PREFIX»
-#print axioms Statoblast.Invariants.Auction.longest_prefix
-#print axioms Statoblast.Invariants.Auction.higher_floor
+#check Statoblast.Invariants.Auction.«I-WINNING-LOTS»
+#print axioms Statoblast.Invariants.Auction.winners_funded
+#print axioms Statoblast.Invariants.Auction.winning_lots_of_sale
 #check Statoblast.Invariants.Auction.«I-NET-PROCEEDS»
 #print axioms Statoblast.Invariants.Auction.reconciles
 #check Statoblast.Invariants.Auction.«I-AUCTION-ROUNDING»
 #print axioms Statoblast.Invariants.Auction.opening_rounding
 #print axioms Statoblast.Invariants.Auction.dust_boundary
-#check Statoblast.Invariants.Auction.«I-CLOSING-QUOTE»
+#check Statoblast.Invariants.Auction.«I-AUCTION-PRICE-INDEPENDENCE»
+#print axioms Statoblast.Invariants.Auction.backing_floor_reads_price
 #check Statoblast.Invariants.Auction.«I-WINNER-CURSOR»
 #check Statoblast.Invariants.Auction.«I-FEES-PER-LOT»
 #check Statoblast.Invariants.Auction.«I-BID-TREE»
@@ -194,16 +203,15 @@ end Statoblast.Forks.Examples
 #print axioms Statoblast.Invariants.Auction.excluded_stays_excluded
 #check Statoblast.Invariants.Auction.«I-CLAIM-ORDER»
 #print axioms Statoblast.Invariants.Auction.fixed_award
-#check Statoblast.Invariants.Auction.«I-MEDIAN-OUTCOME»
+#check Statoblast.Invariants.Auction.«I-BINDING-CAPITAL»
 #check Statoblast.Invariants.Auction.«I-CURVE-CLOSE»
 #print axioms Statoblast.Invariants.Auction.close_unique
 #check Statoblast.Invariants.Auction.«I-PAYOUT-SPLIT»
 #print axioms Statoblast.Invariants.Auction.payout_split
 #check Statoblast.Invariants.Auction.«I-PRICE-BOUNDS»
 #check Statoblast.Invariants.Auction.«I-PRICE-UPDATES»
-#print axioms Statoblast.Invariants.Auction.equal_stamp
+#print axioms Statoblast.Invariants.Auction.acceptance_advances
 #check Statoblast.Invariants.Auction.«I-REPORT-RECOVERY»
-#check Statoblast.Invariants.Auction.«I-GROWTH-FLOOR»
 #check Statoblast.Invariants.Auction.«I-SPONSOR-ORDER»
 #check Statoblast.Invariants.Auction.«I-REPORT-FUNDING»
 #print axioms Statoblast.Invariants.Auction.funding_minimal
@@ -243,10 +251,12 @@ end Statoblast.Forks.Examples
 #check Statoblast.Invariants.Capital.«I-HEALTHY-PRICE»
 #check Statoblast.Invariants.Capital.«I-REP-PER-LOT»
 #check Statoblast.Invariants.Capital.«I-KEPT-COMMITMENT»
+#print axioms Statoblast.Invariants.Capital.queue_reduces_room
 #check Statoblast.Invariants.Capital.«I-DISTRESS-AGE»
-#check Statoblast.Invariants.Capital.«I-RETIREMENT-MERGE»
+#check Statoblast.Invariants.Capital.«I-REDUCTION-MERGE»
 #print axioms Statoblast.Invariants.Capital.reduction_fixed
-#check Statoblast.Invariants.Capital.«I-SELF-RESCUE»
+#check Statoblast.Invariants.Capital.«I-LIQUIDATION-LOCK»
+#print axioms Statoblast.Invariants.Capital.small_deposit_keeps_clock
 #check Statoblast.Invariants.Capital.«I-FEE-UNIT-LIMIT»
 #check Statoblast.Invariants.Capital.«I-MIN-CASH»
 #check Statoblast.Invariants.Capital.«I-INCUMBENT-VALUE»
@@ -278,9 +288,6 @@ end Statoblast.Forks.Examples
 #check Statoblast.Invariants.Records.«I-DEPLOYMENT-MASK»
 #check Statoblast.Invariants.Records.«I-EVENT-REPLAY»
 #print axioms Statoblast.Invariants.Records.replay_suffix
-#check Statoblast.Invariants.Records.«I-NONCE-SCOPE»
-#print axioms Statoblast.Invariants.Records.single_use
-#check Statoblast.Invariants.Records.«I-AUTH-WINDOW»
 #check Statoblast.Invariants.Records.«I-ATOMICITY»
 
 #check Statoblast.Invariants.Trading.«I-PAIR-CUSTODY»
@@ -297,7 +304,7 @@ end Statoblast.Forks.Examples
 #check Statoblast.Invariants.Trading.«I-TRADING-WINDOW»
 #check Statoblast.Invariants.Trading.«I-EXIT-WINDOW»
 #print axioms Statoblast.Invariants.Trading.closure_independent
-#print axioms Statoblast.Invariants.Trading.activity_would_block_exit
+#print axioms Statoblast.Invariants.Trading.fork_check_would_block_exit
 #check Statoblast.Invariants.Trading.«I-MIN-INPUT»
 #print axioms Statoblast.Invariants.Trading.least_input
 #print axioms Statoblast.Invariants.Trading.product_of_quote
@@ -333,7 +340,7 @@ end Statoblast.Forks.Examples
 #print axioms Statoblast.Invariants.Zoltar.capture
 #print axioms Statoblast.Invariants.Zoltar.live_from_ledger
 #check Statoblast.Invariants.Zoltar.«I-CHILD-ID»
-#print axioms Statoblast.Invariants.Zoltar.truncation_can_alias
+#print axioms Statoblast.Invariants.Zoltar.determinism_allows_collisions
 #check Statoblast.Invariants.Zoltar.«I-CHILD-OUTCOME»
 #check Statoblast.Invariants.Zoltar.«I-CHILD-READY»
 #print axioms Statoblast.Invariants.Zoltar.child_service

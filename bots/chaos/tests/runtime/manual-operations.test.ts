@@ -1,3 +1,5 @@
+import { address } from '../operations/fixture.ts'
+import { capitalFixture } from '../support/security-pool-fixtures.ts'
 import { createDurableWorkflow, durableWorkflowPlan, retainWorkflow, markWorkflowForRediscovery } from '../../src/runtime/workflows.ts'
 import { acquireBotProcessLocks, createBotShutdownController } from '@zoltar/bot-shared/execution/bot-process-locks'
 import { CHAOS_PROCESS_LOCK_OPTIONS } from '../../src/core/process-lock-options.ts'
@@ -92,15 +94,15 @@ test('fresh execution rejects changed funding without submitting transactions', 
 
 test('rejects invalid inputs, policy bypasses, and concurrent signer work', async () => {
 	const { controller, gate } = fixture()
-	for (const inputs of [
-		{ seed: { source: 'custom', value: '1.5' } },
-		{ seed: { source: 'custom', value: '4294967296' } },
-		{ maxEthSpendAttoEth: { source: 'custom', value: '999999999999999999999' } },
-		{ minimumEthReserveAttoEth: { source: 'custom', value: '0' } },
-		{ calldata: { source: 'custom', value: '123' } },
-		{ workflowValidForBlocks: { source: 'custom', value: '1' } },
-	]) {
-		await expect(controller.handle({ ...wrap, action: 'preview', inputs })).rejects.toThrow()
+	for (const [inputs, message] of [
+		[{ seed: { source: 'custom', value: '1.5' } }, 'Enter a whole, non-negative number'],
+		[{ seed: { source: 'custom', value: '4294967296' } }, 'Selection seed must be between 0 and 4294967295'],
+		[{ maxEthSpendAttoEth: { source: 'custom', value: '999999999999999999999' } }, 'Maximum ETH spend exceeds operator policy'],
+		[{ minimumEthReserveAttoEth: { source: 'custom', value: '0' } }, 'ETH reserve is below operator policy'],
+		[{ calldata: { source: 'custom', value: '123' } }, 'Unknown operation input: calldata'],
+		[{ workflowValidForBlocks: { source: 'custom', value: '1' } }, 'Unknown operation input: workflowValidForBlocks'],
+	] as const) {
+		await expect(controller.handle({ ...wrap, action: 'preview', inputs })).rejects.toThrow(message)
 	}
 	gate.acquire('configuration')
 	await expect(controller.handle({ ...wrap, action: 'preview' })).rejects.toThrow('another operation')
@@ -453,8 +455,8 @@ for (const definitionId of deadlineOperations) {
 			if (boundary === 'quote') {
 				pair.yesReserve = '1'
 				pair.yesReserve = '1'
-				pool.projectedSettlementCollateralAttoEth = '1'
-				pool.settlementCollateralAttoEth = '1'
+				pool.projectedSettlementRawCollateral = '1'
+				pool.settlementRawCollateral = '1'
 			}
 			await controller.handle({ action: 'execute', previewId: preview['previewId'] })
 			const result = await finished(controller, preview['previewId'])
@@ -543,7 +545,7 @@ test('manual security pool mint refreshes the exact cash quote for both preview 
 		},
 		scan: async (cash?: bigint) => {
 			requests.push(cash)
-			pool.purchaseQuote = cash === undefined ? undefined : { spender: pool.coordinator, mintAttoEth: cash.toString(), feeAttoEth: 100n.toString(), minimumShares: cash.toString() }
+			pool.purchaseQuote = cash === undefined ? undefined : { spender: pool.coordinator, mintRawCollateral: cash.toString(), feeRawCollateral: 100n.toString(), minimumShares: cash.toString() }
 			return base.scan
 		},
 	})
@@ -553,4 +555,40 @@ test('manual security pool mint refreshes the exact cash quote for both preview 
 	expect((await finished(controller, preview['previewId']))['status']).toBe('completed')
 	expect(requests).toEqual([10000n, 10000n])
 	expect(executed).toHaveLength(1)
+})
+
+test('a commitment already at its minimum can still be increased in token units', async () => {
+	const definitionId = 'statoblast.capital.set-commitment'
+	const { controller, scan } = fixture(definitionId)
+	const pool = scan.snapshot.pools[0]
+	if (!pool) throw new Error('Missing pool')
+	pool.oracleRequestFunding.collateralToken = address(222)
+	pool.oracleRequestFunding.collateralDecimals = 6
+	pool.oracleRequestFunding.collateralSymbol = 'USDC'
+	const capital = capitalFixture(scan.snapshot)
+	capital.minimumCommitmentRawCollateral = '1000000'
+	capital.commitmentRawCollateral = capital.minimumCommitmentRawCollateral
+	scan.snapshot.securityPoolCapital = [capital]
+	const inspected = object(await controller.handle({ action: 'inspect', definitionId }))
+	expect(inspected['fields']).toContainEqual(expect.objectContaining({ key: 'commitmentRawCollateral', kind: 'amount', decimals: 6 }))
+	const inputs = { commitmentRawCollateral: { source: 'custom', value: '1500000', decimals: 6 } }
+	const preview = object(await controller.handle({ action: 'preview', definitionId, inputs }))
+	expect(preview['blockers']).toEqual([])
+	expect(preview['previewId']).toBeString()
+})
+
+test('a WETH commitment can increase before the first question is added', async () => {
+	const definitionId = 'statoblast.capital.set-commitment'
+	const { controller, scan } = fixture(definitionId)
+	const capital = { ...capitalFixture(scan.snapshot), collateralToken: scan.snapshot.deployments.weth }
+	capital.commitmentRawCollateral = capital.minimumCommitmentRawCollateral
+	scan.snapshot.securityPoolCapital = [capital]
+	scan.snapshot.pools = []
+	scan.snapshot.questions = []
+	const inspected = object(await controller.handle({ action: 'inspect', definitionId }))
+	expect(inspected['fields']).toContainEqual(expect.objectContaining({ key: 'commitmentRawCollateral', kind: 'amount', decimals: 18, label: 'Commitment (WETH)' }))
+	const inputs = { commitmentRawCollateral: { source: 'custom', value: '100000000000000000', decimals: 18 } }
+	const preview = object(await controller.handle({ action: 'preview', definitionId, inputs }))
+	expect(preview['blockers']).toEqual([])
+	expect(preview['previewId']).toBeString()
 })

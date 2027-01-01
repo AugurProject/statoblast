@@ -2,13 +2,13 @@ import { acknowledgeMigration } from '../../copy/settlement.js'
 import { estimateMintCheckpoint } from '@zoltar/ui-statoblast-shared/features/markets/lib/trading.js'
 import { liveMarketFixture } from '../support/liveMarketFixture.js'
 import { expect, test } from 'bun:test'
-import { attoSharesToCollateralAttoEth, formatCompleteSetQuantity, formatLpQuantity, formatOutcomeQuantity, formatOutcomeWithValue, formatCompleteSetWithValue, formatLpWithValue } from '../../lib/shareValue.js'
+import { attoSharesToRawCollateral, averagePriceBps, formatCompleteSetQuantity, formatCompleteSetWithValue, formatLpQuantity, formatLpWithValue, formatOutcomeQuantity, formatOutcomeWithValue, formatShareCollateralValue, rawCollateralToAttoShares } from '../../lib/shareValue.js'
 
 test('holding fees change backing without changing displayed token quantities', () => {
 	const amount = 10n ** 18n
-	for (const settlementCollateralAttoEth of [10n ** 18n, 984_200_000_000_000_000n, 0n]) {
-		const rate = { shareTokenSupplyAttoShares: amount, settlementCollateralAttoEth }
-		expect(attoSharesToCollateralAttoEth(amount, rate)).toBe(settlementCollateralAttoEth)
+	for (const settlementRawCollateral of [10n ** 18n, 984_200_000_000_000_000n, 0n]) {
+		const rate = { shareTokenSupplyAttoShares: amount, settlementRawCollateral }
+		expect(attoSharesToRawCollateral(amount, rate)).toBe(settlementRawCollateral)
 		expect(formatOutcomeQuantity(amount, 'YES')).toBe('1.00 Yes')
 		expect(formatCompleteSetQuantity(amount)).toBe('1.00 complete set')
 		expect(formatLpQuantity(amount)).toBe('1.00 LP')
@@ -16,9 +16,9 @@ test('holding fees change backing without changing displayed token quantities', 
 })
 
 test('fee valuation stops at the epoch end', () => {
-	const accounting = { linearFee: { rateAttoEthPerSecond: 10n ** 17n, endTime: 100n }, feeEndTimestamp: 2n, lastFeeCheckpointNativeTime: 1n, settlementCollateralAttoEth: 10n ** 18n }
-	expect(estimateMintCheckpoint({ ...accounting, currentTimestamp: 100n })?.settlementCollateralAfterFeesAttoEth).toBe(900_000_000_000_000_000n)
-	expect(estimateMintCheckpoint({ ...accounting, currentTimestamp: 1n })?.estimatedRetentionFeeAttoEth).toBe(0n)
+	const accounting = { linearFee: { rateRawCollateralPerSecond: 10n ** 17n, endTime: 100n }, feeEndTimestamp: 2n, lastFeeCheckpointNativeTime: 1n, settlementRawCollateral: 10n ** 18n }
+	expect(estimateMintCheckpoint({ ...accounting, currentTimestamp: 100n })?.settlementAfterFeesRawCollateral).toBe(900_000_000_000_000_000n)
+	expect(estimateMintCheckpoint({ ...accounting, currentTimestamp: 1n })?.estimatedRetentionFeeRawCollateral).toBe(0n)
 })
 
 test('LP display matches ERC-20 decimals independently of collateral (#1716)', () => {
@@ -32,7 +32,7 @@ test('does not label a nonzero token balance as zero at display precision', () =
 })
 
 test('shows current ETH backing beside share quantities without changing the quantity', () => {
-	const market = { shareTokenSupplyAttoShares: 10n ** 18n, settlementCollateralAttoEth: 9n * 10n ** 17n }
+	const market = { shareTokenSupplyAttoShares: 10n ** 18n, settlementRawCollateral: 9n * 10n ** 17n }
 	expect(formatOutcomeWithValue(10n ** 18n, 'YES', market)).toBe('1.00 Yes (0.90 ETH if the question resolves Yes)')
 	expect(formatOutcomeWithValue(10n ** 12n, 'YES', market)).toBe('0.0000010 Yes (0.00000090 ETH if the question resolves Yes)')
 	expect(formatOutcomeWithValue(0n, 'YES', market)).toBe('0.00 Yes (0.00 ETH)')
@@ -55,4 +55,30 @@ test('values LP tokens from their reserve claims, including resolved and unavail
 test('#1758 migration acknowledgment explains per-child top-ups', () => {
 	expect(acknowledgeMigration('10 YES', 'YES')).toContain('already migrated')
 	expect(acknowledgeMigration('10 YES', 'YES')).not.toContain('mints 10 YES in each')
+})
+
+test('separates fixed share quantities from settlement-collateral values', () => {
+	// Quantities use 18 decimal places; only ETH values use the current backing.
+	const genesis = { settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 0n }
+	expect(attoSharesToRawCollateral(5n * 10n ** 15n, genesis)).toBe(5n * 10n ** 15n)
+	expect(rawCollateralToAttoShares(5n * 10n ** 15n, genesis)).toBe(5n * 10n ** 15n)
+	const rate = { settlementRawCollateral: 9n * 10n ** 18n, shareTokenSupplyAttoShares: 10n * 10n ** 18n }
+	expect(attoSharesToRawCollateral(10n ** 18n, rate)).toBe(9n * 10n ** 17n)
+	expect(rawCollateralToAttoShares(9n * 10n ** 17n, rate)).toBe(10n ** 18n)
+	expect(rawCollateralToAttoShares(1n, rate)).toBe(1n)
+	expect(rawCollateralToAttoShares(1n, { settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 1n })).toBeUndefined()
+	expect(() => attoSharesToRawCollateral(-1n, rate)).toThrow('cannot be negative')
+	expect(formatOutcomeQuantity(10n ** 18n, 'YES')).toBe('1.00 Yes')
+	expect(formatCompleteSetQuantity(10n ** 18n)).toBe('1.00 complete set')
+	// Exactly 0.005 ETH of shares under a rate that no longer divides evenly still reads as 0.005, while limits round down.
+	const drifted = { settlementRawCollateral: 9_999_999_999_999_999n, shareTokenSupplyAttoShares: 10n * 10n ** 18n }
+	const shares = rawCollateralToAttoShares(5n * 10n ** 15n, drifted)
+	if (shares === undefined) throw new Error('Drifted rate must convert')
+	expect(formatOutcomeQuantity(shares, 'YES')).toBe('≈ 5.00 Yes')
+	expect(formatOutcomeQuantity(shares, 'YES', 4, 'down')).toBe('5 Yes')
+	expect(formatShareCollateralValue(shares, drifted, 'down')).toBe('0.0049 ETH')
+	expect(formatShareCollateralValue(shares, drifted)).toBe('≈ 0.0050 ETH')
+	expect(formatLpQuantity(10n ** 18n)).toBe('1.00 LP')
+	expect(averagePriceBps(6n * 10n ** 17n, 10n ** 18n, rate)).toBe(6_666n)
+	expect(averagePriceBps(1n, 0n, rate)).toBeUndefined()
 })

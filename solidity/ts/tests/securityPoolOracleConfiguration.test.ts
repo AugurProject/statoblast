@@ -76,6 +76,13 @@ describe('Security pool oracle configuration guards', () => {
 			},
 			{
 				change: args => {
+					// 30 settlement times must span the two hours in which a liquidation reward grows.
+					args[3] = 239
+				},
+				message: /Settlement time too short for price history/,
+			},
+			{
+				change: args => {
 					args[4] = args[3] + 1
 				},
 				message: /Settlement time must exceed dispute delay/,
@@ -130,7 +137,7 @@ describe('Security pool oracle configuration guards', () => {
 				await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${baseFee.toString(16)}`] })
 				await fixture.base.mockWindow.request({ method: 'evm_mine', params: [] })
 				assert.strictEqual((await client.getBlock()).baseFeePerGas, baseFee)
-				const minimum = await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportAttoEth' })
+				const minimum = await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportRawCollateral' })
 				assert.strictEqual(minimum, await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumReportCollateral' }))
 				assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'timeType' }), true)
 				assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'trackDisputes' }), true)

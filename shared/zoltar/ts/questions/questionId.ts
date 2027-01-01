@@ -19,7 +19,7 @@ const QUESTION_DATA_PARAMETER = {
 		{ name: 'description', type: 'string' },
 		{ name: 'startTime', type: 'uint48' },
 		{ name: 'endTime', type: 'uint48' },
-		{ name: 'numTicks', type: 'uint120' },
+		{ name: 'numTicks', type: 'uint256' },
 		{ name: 'displayValueMin', type: 'int256' },
 		{ name: 'displayValueMax', type: 'int256' },
 		{ name: 'answerUnit', type: 'string' },

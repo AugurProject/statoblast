@@ -15,13 +15,7 @@ const configuration = deploymentConfigurationFixture()
 const market = etherScaleMarketFixture({ pool, title: 'Balance notice market', description: 'Balance notice fixture' })
 
 describe('market page balance failure', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
+	const { trackRendered } = installDomTestLifecycle({
 		url: `http://localhost/?demo=0#/market/${pool}`,
 	})
 
@@ -35,8 +29,7 @@ describe('market page balance failure', () => {
 	for (const route of [`market/${pool}`, `liquidity/${pool}`] as const)
 		test(`shows one balance failure notice with its retry on ${route.split('/')[0]}`, async () => {
 			installSilentInjectedWallet()
-			const rendered = await renderIntoDocument(<LiveTrading route={route} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-			cleanupRendered = rendered.cleanup
+			trackRendered(await renderIntoDocument(<LiveTrading route={route} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 			await waitForDom(() => document.querySelector('[role="tabpanel"]') !== null, 'market workspace')
 			await act(async () => buttonByLabel('Connect wallet').click())
 			await waitForDom(() => document.querySelector('.balance-recovery') !== null, 'balance failure notice')

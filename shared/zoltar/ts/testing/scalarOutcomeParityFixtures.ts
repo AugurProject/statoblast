@@ -29,19 +29,14 @@ type ScalarParityEncodingFixture = {
 	name: string
 	expectedDescriptor: ScalarParityOutcomeIndexDescriptor
 	expectedLabel: string
-	firstPart: bigint
-	invalid: boolean
+	answer: bigint
 	questionName: string
-	secondPart: bigint
 }
 
 const SCALAR_PARITY_DECIMAL_PLACES = 18
 const SCALAR_PARITY_DECIMALS = BigInt(SCALAR_PARITY_DECIMAL_PLACES)
 const SCALAR_PARITY_DECIMAL_BASE = 10n ** SCALAR_PARITY_DECIMALS
-const SCALAR_PARITY_PART_BIT_LENGTH = 120n
-const SCALAR_PARITY_TOTAL_BITS = 256n
-export const SCALAR_PARITY_PART_MASK = (1n << SCALAR_PARITY_PART_BIT_LENGTH) - 1n
-const SCALAR_PARITY_RESERVED_BITS_MASK = ((1n << 15n) - 1n) << 240n
+const MAX_SCALAR_TICKS = (1n << 256n) - 2n
 const SCALAR_PARITY_INT256_MIN = -(1n << 255n)
 const SCALAR_PARITY_INT256_MAX = (1n << 255n) - 1n
 
@@ -70,11 +65,11 @@ export const SCALAR_PARITY_QUESTIONS: ScalarParityQuestion[] = [
 		numTicks: 7n,
 	},
 	{
-		name: 'uint120-boundary',
+		name: 'uint256-boundary',
 		answerUnit: '',
 		displayValueMax: 1n,
 		displayValueMin: 0n,
-		numTicks: SCALAR_PARITY_PART_MASK,
+		numTicks: MAX_SCALAR_TICKS,
 	},
 	{
 		name: 'sub-unit-thirds',
@@ -106,9 +101,9 @@ export const SCALAR_PARITY_LABEL_FIXTURES: ScalarParityLabelFixture[] = [
 	{ name: 'repeating negative truncation', questionName: 'repeating-sevenths', tickIndex: 1n, expectedLabel: '-0.571428571428571429' },
 	{ name: 'repeating positive truncation', questionName: 'repeating-sevenths', tickIndex: 6n, expectedLabel: '1.571428571428571428' },
 	{ name: 'repeating upper endpoint', questionName: 'repeating-sevenths', tickIndex: 7n, expectedLabel: '2' },
-	{ name: 'uint120 lower endpoint', questionName: 'uint120-boundary', tickIndex: 0n, expectedLabel: '0' },
-	{ name: 'uint120 upper endpoint', questionName: 'uint120-boundary', tickIndex: SCALAR_PARITY_PART_MASK, expectedLabel: '0.000000000000000001' },
-	{ name: 'uint120 interior tick', questionName: 'uint120-boundary', tickIndex: 1n, expectedLabel: `0 (tick 1 of ${SCALAR_PARITY_PART_MASK.toString()})` },
+	{ name: 'uint256 lower endpoint', questionName: 'uint256-boundary', tickIndex: 0n, expectedLabel: '0' },
+	{ name: 'uint256 upper endpoint', questionName: 'uint256-boundary', tickIndex: MAX_SCALAR_TICKS, expectedLabel: '0.000000000000000001' },
+	{ name: 'uint256 interior tick', questionName: 'uint256-boundary', tickIndex: 1n, expectedLabel: `0 (tick 1 of ${MAX_SCALAR_TICKS.toString()})` },
 	{ name: 'sub-unit lower endpoint', questionName: 'sub-unit-thirds', tickIndex: 0n, expectedLabel: '0 km' },
 	{ name: 'sub-unit tick flooring onto the lower endpoint', questionName: 'sub-unit-thirds', tickIndex: 1n, expectedLabel: '0 km (tick 1 of 3)' },
 	{ name: 'sub-unit tick flooring onto a lower value', questionName: 'sub-unit-thirds', tickIndex: 2n, expectedLabel: '0.000000000000000001 km (tick 2 of 3)' },
@@ -137,63 +132,49 @@ export const SCALAR_PARITY_ENCODING_FIXTURES: ScalarParityEncodingFixture[] = [
 	{
 		name: 'canonical invalid answer',
 		questionName: 'tenths-positive',
-		invalid: true,
-		firstPart: 0n,
-		secondPart: 0n,
+		answer: 0n,
 		expectedDescriptor: { kind: 'invalid' },
 		expectedLabel: 'Invalid',
 	},
 	{
-		name: 'invalid flag with payload is malformed',
+		name: 'rank above maximum is malformed',
 		questionName: 'tenths-positive',
-		invalid: true,
-		firstPart: 1n,
-		secondPart: 0n,
+		answer: 92n,
 		expectedDescriptor: { kind: 'malformed' },
 		expectedLabel: 'Malformed',
 	},
 	{
-		name: 'high-bit payload with wrong sum is malformed',
+		name: 'rank is malformed',
 		questionName: 'tenths-positive',
-		invalid: false,
-		firstPart: 89n,
-		secondPart: 0n,
+		answer: 1n << 255n,
 		expectedDescriptor: { kind: 'malformed' },
 		expectedLabel: 'Malformed',
 	},
 	{
-		name: 'high-bit lower endpoint',
+		name: 'lower endpoint',
 		questionName: 'signed-eighths',
-		invalid: false,
-		firstPart: 8n,
-		secondPart: 0n,
+		answer: 1n,
 		expectedDescriptor: { kind: 'tick', tickIndex: 0n },
 		expectedLabel: '-5 units',
 	},
 	{
-		name: 'high-bit fractional tick',
+		name: 'fractional tick',
 		questionName: 'signed-eighths',
-		invalid: false,
-		firstPart: 7n,
-		secondPart: 1n,
+		answer: 2n,
 		expectedDescriptor: { kind: 'tick', tickIndex: 1n },
 		expectedLabel: '-3.75 units',
 	},
 	{
-		name: 'high-bit uint120 upper endpoint',
-		questionName: 'uint120-boundary',
-		invalid: false,
-		firstPart: 0n,
-		secondPart: SCALAR_PARITY_PART_MASK,
-		expectedDescriptor: { kind: 'tick', tickIndex: SCALAR_PARITY_PART_MASK },
+		name: 'uint256 upper endpoint',
+		questionName: 'uint256-boundary',
+		answer: MAX_SCALAR_TICKS + 1n,
+		expectedDescriptor: { kind: 'tick', tickIndex: MAX_SCALAR_TICKS },
 		expectedLabel: '0.000000000000000001',
 	},
 	{
-		name: 'masked overflow payload remains malformed',
+		name: 'oversized rank remains malformed',
 		questionName: 'tenths-positive',
-		invalid: false,
-		firstPart: SCALAR_PARITY_PART_MASK + 10n,
-		secondPart: 80n,
+		answer: 1n << 240n,
 		expectedDescriptor: { kind: 'malformed' },
 		expectedLabel: 'Malformed',
 	},
@@ -205,16 +186,9 @@ export function getScalarParityQuestion(questionName: string) {
 	return question
 }
 
-export function combineScalarParityOutcomeIndex(invalid: boolean, firstPart: bigint, secondPart: bigint) {
-	const normalizedFirstPart = firstPart & SCALAR_PARITY_PART_MASK
-	const normalizedSecondPart = secondPart & SCALAR_PARITY_PART_MASK
-	const highestBit = invalid ? 0n : 1n
-	return (highestBit << (SCALAR_PARITY_TOTAL_BITS - 1n)) | (normalizedFirstPart << SCALAR_PARITY_PART_BIT_LENGTH) | normalizedSecondPart
-}
-
 export function getScalarParityOutcomeIndex(question: ScalarParityQuestion, tickIndex: bigint) {
 	validateScalarParityTickIndex(question, tickIndex)
-	return combineScalarParityOutcomeIndex(false, question.numTicks - tickIndex, tickIndex)
+	return tickIndex + 1n
 }
 
 export function formatScalarParityLabel(question: ScalarParityQuestion, tickIndex: bigint) {
@@ -228,12 +202,10 @@ export function formatScalarParityLabel(question: ScalarParityQuestion, tickInde
 }
 
 export function describeScalarParityOutcomeIndex(question: ScalarParityQuestion, outcomeIndex: bigint): ScalarParityOutcomeIndexDescriptor {
-	if (question.numTicks <= 0n) return { kind: 'malformed' }
-	if ((outcomeIndex & SCALAR_PARITY_RESERVED_BITS_MASK) !== 0n) return { kind: 'malformed' }
-	const { invalid, firstPart, secondPart } = splitScalarParityOutcomeIndex(outcomeIndex)
-	if (invalid) return firstPart === 0n && secondPart === 0n ? { kind: 'invalid' } : { kind: 'malformed' }
-	if (firstPart + secondPart !== question.numTicks) return { kind: 'malformed' }
-	return { kind: 'tick', tickIndex: secondPart }
+	if (outcomeIndex === 0n) return { kind: 'invalid' }
+	const tickIndex = outcomeIndex - 1n
+	if (tickIndex < 0n || tickIndex > question.numTicks) return { kind: 'malformed' }
+	return { kind: 'tick', tickIndex }
 }
 
 export function isScalarParityMalformedOutcomeIndex(question: ScalarParityQuestion, outcomeIndex: bigint) {
@@ -250,13 +222,6 @@ export function formatScalarParityOutcomeName(question: ScalarParityQuestion, ou
 function validateScalarParityTickIndex(question: ScalarParityQuestion, tickIndex: bigint) {
 	if (question.numTicks <= 0n) throw new Error('Scalar question numTicks must be positive')
 	if (tickIndex < 0n || tickIndex > question.numTicks) throw new Error('Tick index is out of range')
-}
-
-function splitScalarParityOutcomeIndex(outcomeIndex: bigint) {
-	const invalid = outcomeIndex >> (SCALAR_PARITY_TOTAL_BITS - 1n) === 0n
-	const firstPart = (outcomeIndex >> SCALAR_PARITY_PART_BIT_LENGTH) & SCALAR_PARITY_PART_MASK
-	const secondPart = outcomeIndex & SCALAR_PARITY_PART_MASK
-	return { invalid, firstPart, secondPart }
 }
 
 function formatSignedDecimal(value: bigint) {

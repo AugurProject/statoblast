@@ -40,12 +40,12 @@ const questionCreatedLog = log('QuestionCreated', {
 
 describe('state projections', () => {
 	test('projects each question accounting checkpoint as pool state and as an accounting snapshot', () => {
-		const projections = projectionsFrom(log('QuestionAccountingCheckpoint', { reason: 2, settlementCollateralAttoEth: 100n.toString(), shareTokenSupplyAttoShares: 200n.toString(), lastSettlementSecurityPoolTime: '300' }))
-		expect(projections).toContainEqual({ type: 'poolState', poolAddress: pool.toLowerCase(), eventName: 'QuestionAccountingCheckpoint', state: { settlementCollateralAttoEth: 100n.toString(), shareTokenSupplyAttoShares: 200n.toString(), lastSettlementSecurityPoolTime: '300' } })
-		const snapshot: Projection = { type: 'poolSnapshot', poolAddress: pool.toLowerCase(), reason: 2, settlementCollateralAttoEth: atomic(100n), shareTokenSupplyAttoShares: atomic(200n), lastSettlementSecurityPoolTime: atomic(300n) }
+		const projections = projectionsFrom(log('QuestionAccountingCheckpoint', { reason: 2, settlementRawCollateral: 100n.toString(), shareTokenSupplyAttoShares: 200n.toString(), lastSettlementSecurityPoolTime: '300' }))
+		expect(projections).toContainEqual({ type: 'poolState', poolAddress: pool.toLowerCase(), eventName: 'QuestionAccountingCheckpoint', state: { settlementRawCollateral: 100n.toString(), shareTokenSupplyAttoShares: 200n.toString(), lastSettlementSecurityPoolTime: '300' } })
+		const snapshot: Projection = { type: 'poolSnapshot', poolAddress: pool.toLowerCase(), reason: 2, settlementRawCollateral: atomic(100n), shareTokenSupplyAttoShares: atomic(200n), lastSettlementSecurityPoolTime: atomic(300n) }
 		expect(projections).toContainEqual(snapshot)
 		// A uint8 enum decodes to a number; a replayed JSON record may carry it as a string.
-		expect(projectionsFrom(log('QuestionAccountingCheckpoint', { reason: '2', settlementCollateralAttoEth: atomic(100n), shareTokenSupplyAttoShares: atomic(200n), lastSettlementSecurityPoolTime: '300' }))).toContainEqual(snapshot)
+		expect(projectionsFrom(log('QuestionAccountingCheckpoint', { reason: '2', settlementRawCollateral: atomic(100n), shareTokenSupplyAttoShares: atomic(200n), lastSettlementSecurityPoolTime: '300' }))).toContainEqual(snapshot)
 	})
 
 	test('ignores accounting and approval events that no current contract emits', () => {
@@ -75,7 +75,7 @@ describe('state projections', () => {
 			}),
 		)
 		expect(deployment).toMatchObject({ type: 'pool', poolAddress: pool.toLowerCase(), questionId: '42', universeId: '0' })
-		for (const field of ['collateralRepairAuctionAddress', 'initialRetentionRate', 'initialSettlementCollateralAttoEth']) expect(deployment).not.toHaveProperty(field)
+		for (const field of ['collateralRepairAuctionAddress', 'initialRetentionRate', 'initialSettlementRawCollateral']) expect(deployment).not.toHaveProperty(field)
 	})
 
 	test('records universe lineage and changing theoretical supply', () => {
@@ -98,13 +98,13 @@ describe('state projections', () => {
 		const [createdSupply] = projectionsFrom(
 			log('CompleteSetCreated', {
 				resultingShareTokenSupplyAttoShares: atomic(100n),
-				resultingSettlementCollateralAttoEth: atomic(200n),
+				resultingSettlementRawCollateral: atomic(200n),
 			}),
 		)
 		const [redeemedSupply] = projectionsFrom(
 			log('CompleteSetRedeemed', {
 				resultingShareTokenSupplyAttoShares: atomic(60n),
-				resultingSettlementCollateralAttoEth: atomic(120n),
+				resultingSettlementRawCollateral: atomic(120n),
 			}),
 		)
 
@@ -257,13 +257,13 @@ describe('state projections', () => {
 	test('projects accepted REP per ETH coordinator prices', () => {
 		const [reported] = projectionsFrom(log('PriceReported', { reportId: '42', price: '19500000000000000000', lastSettlementTimestamp: '2000' }, vault))
 		expect(reported).toMatchObject({
-			type: 'repEthPrice',
+			type: 'repCollateralPrice',
 			coordinatorAddress: vault.toLowerCase(),
 			eventName: 'PriceReported',
 			reportId: '42',
-			repPerEth1e18: '19500000000000000000',
+			repPerCollateralScaled: '19500000000000000000',
 		})
-		if (reported?.type !== 'repEthPrice') throw new Error('REP/ETH price projection missing')
+		if (reported?.type !== 'repCollateralPrice') throw new Error('REP/collateral price projection missing')
 		expect(reported.settlementTimestamp.toISOString()).toBe('1970-01-01T00:33:20.000Z')
 	})
 
@@ -334,7 +334,7 @@ describe('state projections', () => {
 		expect(auction).toMatchObject({ type: 'domainEvent', domain: 'auction', semanticEventKind: 'BidSubmitted' })
 		// Refund accounting reads these auction events, so each must reach the auction projection.
 		for (const [name, data] of [
-			['RefundWithdrawn', { bidder: vault, recipient: vault, amountAttoEth: atomic(1n) }],
+			['RefundWithdrawn', { bidder: vault, recipient: vault, amountRawCollateral: atomic(1n) }],
 			['BidClaimed', { bidId: '1', bidder: vault, filledLots: '1' }],
 		] as const)
 			expect(projectionsFrom(log(name, data)).at(-1)).toMatchObject({ type: 'domainEvent', domain: 'auction', entityType: 'auction', semanticEventKind: name })
@@ -344,17 +344,21 @@ describe('state projections', () => {
 		const cases = [
 			['ReportOperationAttempted', { reportId: '7', sponsor: vault, operationIndex: '0', success: true }, 'oracle', 'price-feed', pool.toLowerCase()],
 			['SecurityPoolDeployed', { securityPool: vault, creator: pool }, 'risk', 'security-pool', vault.toLowerCase()],
-			['RepairAuctionOpened', { closesAt: '9', lotAttoEth: atomic(1n), targetLots: '2', inventoryAttoRep: atomic(4n), conservativePrice: '1', minimumCollateralAttoRepPerLot: atomic(2n), maximumBidAttoRepPerLot: atomic(3n) }, 'auction', 'auction', pool.toLowerCase()],
-			['SecurityPoolRecoveryRightsTransferred', { universeId: '1', from: vault, to: vault, amountsAttoShares: ['1', '2', '3'] }, 'system', 'share-token', pool.toLowerCase()],
-			['SecurityPoolRecoveryRightsConsumed', { universeId: '1', holder: vault, amountAttoShares: atomic(1n), cumulativeAttoShares: atomic(1n) }, 'system', 'share-token', pool.toLowerCase()],
+			['RepairAuctionOpened', { closesAt: '9', lotRawCollateral: atomic(1n), targetLots: '2', inventoryAttoRep: atomic(4n), maximumBidAttoRepPerLot: atomic(3n) }, 'auction', 'auction', pool.toLowerCase()],
 		] as const
 		for (const [name, data, domain, entityType, entityIdentity] of cases) expect(projectionsFrom(log(name, data)).at(-1)).toMatchObject({ type: 'domainEvent', domain, entityType, entityIdentity, semanticEventKind: name })
 	})
 
 	test('a materialized auction bid belongs to the bidder whose account received its lots', () => {
 		expect(projectionsFrom(log('RepairAuctionBidClaimed', { bidId: '4', bidder: vault, positionId: '3', principal: '70', commitment: '10' })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
-		// The cohort is the auction adapter's aggregate position, identified by its position id.
-		expect(projectionsFrom(log('RepairAuctionCohortInstalled', { adapter: vault, positionId: '3', lots: '1', repPerLot: '2', commitmentPerLot: '3' })).at(-1)).toMatchObject({ entityType: 'capital-position', entityIdentity: `${pool.toLowerCase()}:3` })
+		expect(projectionsFrom(log('ReporterFeePaid', { sourceId: '3', reporter: vault, amountAttoRep: 1n.toString() })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
+		expect(projectionsFrom(log('RepairAuctionBidIsolated', { bidId: '4', bidder: vault, positionId: '3' })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
+		// The auction position is the auction adapter's aggregate position, identified by its position id.
+		expect(projectionsFrom(log('UnclaimedAuctionPositionInstalled', { adapter: vault, positionId: '3', lots: '1', repPerLot: '2', commitmentPerLot: '3' })).at(-1)).toMatchObject({ entityType: 'capital-position', entityIdentity: `${pool.toLowerCase()}:3` })
+	})
+
+	test('leftover REP is shared by the ledger', () => {
+		expect(projectionsFrom(log('LeftoverRepShared', { amountAttoRep: atomic(6n), chosenCommitment: atomic(60n) })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool', entityIdentity: pool.toLowerCase() })
 	})
 
 	test('classifies the events of contracts registered through security pool discovery', () => {
@@ -378,15 +382,6 @@ describe('state projections', () => {
 			['ReporterChildCreated', { sourceUniverseId: '3', childUniverseId: '4', escrowAttoRep: atomic(4n) }, 'fork', 'security-pool-branch', `${emitter}:3`],
 		] as const
 		for (const [name, data, domain, entityType, entityIdentity] of cases) expect(projectionsFrom(log(name, data)).at(-1)).toMatchObject({ type: 'domainEvent', domain, entityType, entityIdentity, semanticEventKind: name })
-	})
-
-	test('repair funding evidence keeps custody universes separate from collateral state IDs', () => {
-		const emitter = pool.toLowerCase()
-		const rawCash = atomic(5n)
-		const stateRepair = { ...log('CollateralStateRepaired', { collateralStateId: '7', rawCash }), contractKind: 'securityPoolCollateralLedger' as const }
-		const custodyRepair = { ...log('SettlementRepaired', { universeId: '3', sponsor: vault, rawCash }), contractKind: 'securityPoolSettlement' as const }
-		expect(projectionsFrom(stateRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'collateral-state', entityIdentity: `${emitter}:7`, data: { collateralStateId: '7', rawCash } })
-		expect(projectionsFrom(custodyRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool-settlement', entityIdentity: `${emitter}:3`, data: { universeId: '3', sponsor: vault, rawCash } })
 	})
 
 	test('records standalone health changes in owner activity (#1418)', () => {
@@ -414,12 +409,17 @@ describe('state projections', () => {
 			entityType: 'vault',
 			entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}`,
 		})
+		expect(projectionsFrom(log('FreePrincipalPledged', { owner: vault, positionId: '1' })).at(-1)).toMatchObject({
+			domain: 'risk',
+			entityType: 'vault',
+			entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}`,
+		})
 		expect(projectionsFrom(log('PrincipalDeposited', { owner: vault })).at(-1)).toMatchObject({
 			domain: 'risk',
 			entityType: 'vault',
 			entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}`,
 		})
-		expect(projectionsFrom(log('ForkContinuationResidualRepBurned', { amountAttoRep: atomic(1n) })).at(-1)).toMatchObject({
+		expect(projectionsFrom(log('ResidualRepBurned', { amountAttoRep: atomic(1n) })).at(-1)).toMatchObject({
 			domain: 'escalation',
 			entityIdentity: pool.toLowerCase(),
 		})
@@ -460,7 +460,7 @@ for (const seconds of ['0', '8640000000000', '8640000000001', '281474976710655']
 
 describe('previously raw-only lifecycle evidence', () => {
 	for (const [name, data, kind, entityType, identity] of [
-		['OrdinarySettlementInitialized', { outcome: '1', winningPrincipalAttoRep: 100n.toString(), reservedAttoRep: 130n.toString() }, 'escalationGame', 'escalation', pool],
+		['GameSettlementInitialized', { outcome: '1', winningPrincipalAttoRep: 100n.toString(), reservedAttoRep: 130n.toString() }, 'escalationGame', 'escalation', pool],
 		['ReputationTokenInitialized', { universeId: '7', repNumber: '2' }, 'reputationToken', 'reputation-token', pool],
 		['PositionExitedByTransfer', { owner: vault, pair: vault, completeSetShares: '12' }, 'ammRouter', 'amm', vault],
 		['CompleteSetRedeemedByTransfer', { questionLedger: vault, completeSetShares: '12' }, 'ammRouter', 'pool', vault],
@@ -472,16 +472,16 @@ describe('previously raw-only lifecycle evidence', () => {
 })
 
 test('question accounting rejects values outside the current three-reason enum', () => {
-	for (const reason of [-1, 3, 5, 255]) expect(() => projectionsFrom(log('QuestionAccountingCheckpoint', { reason, settlementCollateralAttoEth: 100n.toString(), shareTokenSupplyAttoShares: 200n.toString(), lastSettlementSecurityPoolTime: '300' }))).toThrow('accounting reason')
+	for (const reason of [-1, 3, 5, 255]) expect(() => projectionsFrom(log('QuestionAccountingCheckpoint', { reason, settlementRawCollateral: 100n.toString(), shareTokenSupplyAttoShares: 200n.toString(), lastSettlementSecurityPoolTime: '300' }))).toThrow('accounting reason')
 })
 
 test('question accounting preserves the security pool clock as an exact integer beyond wall-clock range', () => {
 	const clock = (1n << 48n) - 1n
-	expect(projectionsFrom(log('QuestionAccountingCheckpoint', { reason: 2, settlementCollateralAttoEth: 100n.toString(), shareTokenSupplyAttoShares: 200n.toString(), lastSettlementSecurityPoolTime: clock.toString() }))).toContainEqual({
+	expect(projectionsFrom(log('QuestionAccountingCheckpoint', { reason: 2, settlementRawCollateral: 100n.toString(), shareTokenSupplyAttoShares: 200n.toString(), lastSettlementSecurityPoolTime: clock.toString() }))).toContainEqual({
 		type: 'poolSnapshot',
 		poolAddress: pool.toLowerCase(),
 		reason: 2,
-		settlementCollateralAttoEth: atomic(100n),
+		settlementRawCollateral: atomic(100n),
 		shareTokenSupplyAttoShares: atomic(200n),
 		lastSettlementSecurityPoolTime: atomic(clock),
 	})

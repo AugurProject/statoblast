@@ -13,8 +13,8 @@ const readyLiquidity: LiquidityAvailabilityInputs = {
 	operation: 'add',
 	marketClosed: false,
 	requestedAmount: eth,
-	walletEthAttoEth: 5n * eth,
-	walletEthStatus: 'ready',
+	fundingBalanceRawCollateral: 5n * eth,
+	fundingBalanceStatus: 'ready',
 	lpBalance: 2n * shares,
 	initializePriceValid: true,
 	workflowLocked: false,
@@ -57,14 +57,14 @@ describe('liquidity action availability', () => {
 		expect(resolveLiquidityAvailability({ ...readyLiquidity, requestedAmount: 5n * eth - 10n ** 15n }).reason).toBe(gasReserve)
 		expect(resolveLiquidityAvailability({ ...readyLiquidity, operation: 'initialize', requestedAmount: 5n * eth }).reason).toBe(gasReserve)
 		expect(resolveLiquidityAvailability({ ...readyLiquidity, requestedAmount: 5n * eth - 10n ** 16n }).disabled).toBeFalse()
-		expect(resolveLiquidityAvailability({ ...readyLiquidity, operation: 'remove', requestedAmount: 2n * shares, walletEthAttoEth: 0n }).disabled).toBeFalse()
+		expect(resolveLiquidityAvailability({ ...readyLiquidity, operation: 'remove', requestedAmount: 2n * shares, fundingBalanceRawCollateral: 0n }).disabled).toBeFalse()
 	})
 
 	test('waits for an unknown ETH balance before an addition instead of skipping the funds check', () => {
-		expect(resolveLiquidityAvailability({ ...readyLiquidity, walletEthAttoEth: undefined, walletEthStatus: 'loading' })).toEqual({ disabled: true, loading: true, reason: copy.balancesLoadingReason })
-		expect(resolveLiquidityAvailability({ ...readyLiquidity, operation: 'initialize', walletEthAttoEth: undefined, walletEthStatus: 'error' })).toEqual({ disabled: true, reason: copy.balancesUnavailableReason })
+		expect(resolveLiquidityAvailability({ ...readyLiquidity, fundingBalanceRawCollateral: undefined, fundingBalanceStatus: 'loading' })).toEqual({ disabled: true, loading: true, reason: copy.balancesLoadingReason })
+		expect(resolveLiquidityAvailability({ ...readyLiquidity, operation: 'initialize', fundingBalanceRawCollateral: undefined, fundingBalanceStatus: 'error' })).toEqual({ disabled: true, reason: copy.balancesUnavailableReason })
 		// Removing liquidity spends LP tokens, not ETH, so an unknown ETH balance does not block it.
-		expect(resolveLiquidityAvailability({ ...readyLiquidity, operation: 'remove', requestedAmount: shares, walletEthAttoEth: undefined, walletEthStatus: 'error' }).disabled).toBeFalse()
+		expect(resolveLiquidityAvailability({ ...readyLiquidity, operation: 'remove', requestedAmount: shares, fundingBalanceRawCollateral: undefined, fundingBalanceStatus: 'error' }).disabled).toBeFalse()
 	})
 
 	test('states why a typed amount cannot be read instead of asking for an amount', () => {

@@ -11,8 +11,8 @@ import { parseManifestValue } from '../../src/manifest.ts'
 import networkDefinitions from '../../config/networks.json'
 import { getUniswapNetworkDeployment } from '@zoltar/core-shared/deployment/uniswapDeployments'
 import { encodeDeployData, getAddress, mainnet, sepolia, toHex } from '@zoltar/core-shared/evm/ethereum'
-import { CANONICAL_TRADING_FEE_BPS, createDeploymentStatusOracleAddressHelper, tradingDeploymentData, zoltarDeploymentStatusStepAddresses } from '@zoltar/core-shared/deployment/deploymentAddresses'
-import { DeploymentStatusOracle_DeploymentStatusOracle as statusOracleContract, trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory as factoryContract, trading_TwoWayConstantProductRouter_TwoWayConstantProductRouter as routerContract } from '../../../solidity/ts/types/contractArtifact.ts'
+import { CANONICAL_TRADING_FEE_BPS, createDeploymentStatusReaderAddressHelper, tradingDeploymentData, zoltarDeploymentStatusStepAddresses } from '@zoltar/core-shared/deployment/deploymentAddresses'
+import { DeploymentStatusReader_DeploymentStatusReader as statusOracleContract, trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory as factoryContract, trading_TwoWayConstantProductRouter_TwoWayConstantProductRouter as routerContract } from '../../../solidity/ts/types/contractArtifact.ts'
 
 const projectRoot = path.resolve(import.meta.dir, '..', '..')
 
@@ -152,7 +152,7 @@ describe('network configuration', () => {
 		]) {
 			const deployedById = new Map(deployment.deploymentSteps.map(({ id: deploymentId, address }) => [deploymentId, address]))
 			const indexedByKind = new Map(parseManifestValue(manifest, `${id}.json`).map(([address, _label, kind]) => [kind, address]))
-			expect(parseManifestValue(manifest, `${id}.json`).some(([address, , kind]) => address === deployedById.get('deploymentStatusOracle') && kind === 'deploymentStatusOracle')).toBe(true)
+			expect(parseManifestValue(manifest, `${id}.json`).some(([address, , kind]) => address === deployedById.get('deploymentStatusReader') && kind === 'deploymentStatusReader')).toBe(true)
 			expect(deployedById.get('securityPoolFactory')).toBe(indexedByKind.get('securityPoolFactory'))
 			expect(deployedById.get('escalationGameFactory')).toBe(indexedByKind.get('escalationGameFactory'))
 			expect(indexedByKind.get('usdc')).toBeDefined()
@@ -187,17 +187,17 @@ describe('network configuration', () => {
 			expect(manifestEntries).toContainEqual([trading.factoryAddress, 'Augur AMM Factory', 'ammFactory'])
 			expect(manifestEntries).toContainEqual([trading.routerAddress, 'Augur AMM Router', 'ammRouter'])
 			const zoltarSteps = zoltarDeploymentStatusStepAddresses(id, getAddress(deployment.network.genesisRepTokenAddress), { proxyDeployer: requiredAddress('proxyDeployer'), multicall3: requiredAddress('multicall3'), zoltarQuestionData: requiredAddress('zoltarQuestionData'), zoltar: requiredAddress('zoltar') })
-			const oracle = createDeploymentStatusOracleAddressHelper({
-				deploymentStatusOracleBytecode: () => encodeDeployData({ abi: statusOracleContract.abi, bytecode: `0x${statusOracleContract.evm.bytecode.object}`, args: [zoltarSteps] }),
+			const oracle = createDeploymentStatusReaderAddressHelper({
+				deploymentStatusReaderBytecode: () => encodeDeployData({ abi: statusOracleContract.abi, bytecode: `0x${statusOracleContract.evm.bytecode.object}`, args: [zoltarSteps] }),
 				proxyDeployerAddress: requiredAddress('proxyDeployer'),
 				zeroSalt: toHex(0, { size: 32 }),
-			}).getDeploymentStatusOracleAddress()
+			}).getDeploymentStatusReaderAddress()
 			expectedAddresses.add(oracle.toLowerCase())
-			expect(manifestEntries).toContainEqual([oracle, 'Zoltar Deployment Status Oracle', 'deploymentStatusOracle'])
+			expect(manifestEntries).toContainEqual([oracle, 'Zoltar Deployment Status Reader', 'deploymentStatusReader'])
 			expect(new Set(manifestEntries.map(([address]) => address.toLowerCase()))).toEqual(expectedAddresses)
 			expect(manifestEntries).toHaveLength(expectedAddresses.size)
-			expect(manifestEntries.filter(([, , kind]) => kind === 'deploymentStatusOracle')).toHaveLength(2)
-			const otherKinds = manifestEntries.filter(([, , kind]) => kind !== 'deploymentStatusOracle').map(([, , kind]) => kind)
+			expect(manifestEntries.filter(([, , kind]) => kind === 'deploymentStatusReader')).toHaveLength(2)
+			const otherKinds = manifestEntries.filter(([, , kind]) => kind !== 'deploymentStatusReader').map(([, , kind]) => kind)
 			expect(new Set(otherKinds).size).toBe(otherKinds.length)
 		}
 	})
@@ -283,7 +283,7 @@ describe('network configuration', () => {
 		process.env['SEPOLIA_UNISWAP_V4_POOL_MANAGER_ADDRESS'] = '0x1000000000000000000000000000000000000004'
 		expect((await loadNetworks())[0]?.contracts).toContainEqual(['0x1000000000000000000000000000000000000004', 'Uniswap V4 PoolManager', 'uniswapV4PoolManager'])
 		process.env['SEPOLIA_UNISWAP_V4_POOL_MANAGER_ADDRESS'] = '0x1234'
-		expect(loadNetworks()).rejects.toThrow('SEPOLIA_UNISWAP_V4_POOL_MANAGER_ADDRESS must be a complete 20-byte EVM address')
+		await expect(loadNetworks()).rejects.toThrow('SEPOLIA_UNISWAP_V4_POOL_MANAGER_ADDRESS must be a complete 20-byte EVM address')
 	})
 
 	test('selects networks and preserves an exact bigint start block', async () => {
@@ -309,7 +309,7 @@ describe('network configuration', () => {
 	test('rejects a negative history boundary', async () => {
 		process.env['NETWORKS'] = 'sepolia'
 		process.env['SEPOLIA_START_BLOCK'] = '-1'
-		expect(loadNetworks()).rejects.toThrow('must not be negative')
+		await expect(loadNetworks()).rejects.toThrow('must not be negative')
 	})
 
 	test('accepts an ordered comma-separated provider pool', async () => {
@@ -342,17 +342,17 @@ describe('network configuration', () => {
 	test('rejects a malformed Augur AMM factory address', async () => {
 		process.env['NETWORKS'] = 'sepolia'
 		process.env['SEPOLIA_AMM_FACTORY_ADDRESS'] = '0x1234'
-		expect(loadNetworks()).rejects.toThrow('SEPOLIA_AMM_FACTORY_ADDRESS must be a complete 20-byte EVM address')
+		await expect(loadNetworks()).rejects.toThrow('SEPOLIA_AMM_FACTORY_ADDRESS must be a complete 20-byte EVM address')
 	})
 
 	test('rejects non-HTTP RPC transports', async () => {
 		process.env['NETWORKS'] = 'sepolia'
 		process.env['SEPOLIA_RPC_URL'] = 'wss://provider.example'
-		expect(loadNetworks()).rejects.toThrow('must contain HTTP(S) URLs')
+		await expect(loadNetworks()).rejects.toThrow('must contain HTTP(S) URLs')
 	})
 
 	test('rejects unknown network selections instead of silently ignoring them', async () => {
 		process.env['NETWORKS'] = 'sepolia,sepollia'
-		expect(loadNetworks()).rejects.toThrow('NETWORKS contains unknown network: sepollia')
+		await expect(loadNetworks()).rejects.toThrow('NETWORKS contains unknown network: sepollia')
 	})
 })

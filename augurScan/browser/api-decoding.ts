@@ -11,7 +11,7 @@ import {
 	isNullableString,
 	isPoolStateEntityValue,
 	isQuestionStateEntityValue,
-	isRepEthPriceValue,
+	isRepCollateralPriceValue,
 	isRichListRecordValue,
 	isString,
 	isUniswapPriceValue,
@@ -20,7 +20,7 @@ import {
 
 import type { AccountTransaction, ActivityRecord, AddressIdentity, ChartRow, ContractRecord, EntityHistory, ItemsPage, LogDetail, NetworkRecord, NetworkResponse, PoolRecord, PoolStateRecord, QuestionRecord, RichListRecord, StateCatalog, UniverseRecord } from './browser-types.ts'
 
-import type { AmmPriceHistoryRecord, RepEthPriceHistoryRecord } from './browser-types.ts'
+import type { AmmPriceHistoryRecord, RepCollateralPriceHistoryRecord } from './browser-types.ts'
 import type { UniswapPriceObservation } from './chart-values.ts'
 import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
 
@@ -172,7 +172,7 @@ const isChartRow = (value: unknown): value is ChartRow => isChartRowValue(value)
 
 const isAmmPrice = (value: unknown): value is AmmPriceHistoryRecord => isAmmPriceValue(value)
 
-const isRepEthPrice = (value: unknown): value is RepEthPriceHistoryRecord => isRepEthPriceValue(value)
+const isRepCollateralPrice = (value: unknown): value is RepCollateralPriceHistoryRecord => isRepCollateralPriceValue(value)
 
 const isUniswapPrice = (value: unknown): value is UniswapPriceObservation => isUniswapPriceValue(value)
 
@@ -181,16 +181,16 @@ export const decodeEntityHistory = (value: unknown): EntityHistory => {
 	const snapshots = value['snapshots'] ?? []
 	const events = value['events'] ?? []
 	const ammPrices = value['ammPrices'] ?? []
-	const repEthPrices = value['repEthPrices'] ?? []
-	const uniswapRepEthPrices = value['uniswapRepEthPrices'] ?? []
+	const repCollateralPrices = value['repCollateralPrices'] ?? []
+	const uniswapRepPrices = value['uniswapRepPrices'] ?? []
 	const openOracleHistory = value['openOracleHistory'] ?? []
 	const pools = value['pools'] ?? []
 	const forks = value['forks'] ?? []
 	if (!Array.isArray(snapshots) || !snapshots.every(isChartRow)) throw new Error('State history snapshots are malformed')
 	if (!Array.isArray(events) || !events.every(isChartRow)) throw new Error('State history events are malformed')
 	if (!Array.isArray(ammPrices) || !ammPrices.every(isAmmPrice)) throw new Error('AMM price history is malformed')
-	if (!Array.isArray(repEthPrices) || !repEthPrices.every(isRepEthPrice)) throw new Error('REP/ETH price history is malformed')
-	if (!Array.isArray(uniswapRepEthPrices) || !uniswapRepEthPrices.every(isUniswapPrice)) throw new Error('Uniswap price history is malformed')
+	if (!Array.isArray(repCollateralPrices) || !repCollateralPrices.every(isRepCollateralPrice)) throw new Error('REP/collateral price history is malformed')
+	if (!Array.isArray(uniswapRepPrices) || !uniswapRepPrices.every(isUniswapPrice)) throw new Error('Uniswap price history is malformed')
 	if (!Array.isArray(openOracleHistory) || !openOracleHistory.every(isChartRow)) throw new Error('OpenOracle history is malformed')
 	if (!Array.isArray(pools) || !pools.every(isJsonValue)) throw new Error('Question pool history is malformed')
 	if (!Array.isArray(forks) || !forks.every(isJsonValue)) throw new Error('Question fork history is malformed')
@@ -209,8 +209,8 @@ export const decodeEntityHistory = (value: unknown): EntityHistory => {
 		snapshots,
 		events,
 		ammPrices,
-		repEthPrices,
-		uniswapRepEthPrices,
+		repCollateralPrices,
+		uniswapRepPrices,
 		openOracleHistory,
 		pools,
 		forks,

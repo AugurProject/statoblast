@@ -7,7 +7,9 @@ import { resolveHeadlessUiSource, resolveRequestedChainId, runHeadlessTestnetDep
 const privateKey = `0x${'11'.repeat(32)}`
 
 async function waitForFile(filePath: string) {
-	for (let attempt = 0; attempt < 100; attempt += 1) {
+	// Only bounds how long a real failure takes to report; a loaded machine can need seconds to start the child process.
+	const deadline = Date.now() + 30_000
+	while (Date.now() < deadline) {
 		try {
 			await access(filePath)
 			return
@@ -148,7 +150,7 @@ test('headless deployment forwards termination and removes its temporary bundle'
 			const temporaryRoot = ${JSON.stringify(testRoot)}
 			process.exitCode = await runHeadlessTestnetDeployment([], {
 				temporaryRoot,
-				spawnChild: () => Bun.spawn([process.execPath, '-e', \`await Bun.write(\${JSON.stringify(marker)}, String(process.pid)); await new Promise(() => {})\`]),
+				spawnChild: () => Bun.spawn([process.execPath, '-e', \`await Bun.write(\${JSON.stringify(marker)}, String(process.pid)); setInterval(() => {}, 60_000)\`]),
 				spawnVerification: () => ({ exited: Promise.resolve(0), kill() {} }),
 			})
 		`
@@ -161,7 +163,7 @@ test('headless deployment forwards termination and removes its temporary bundle'
 			wrapper.kill('SIGTERM')
 			expect(await wrapper.exited).toBe(143)
 			expect(await readdir(testRoot)).toEqual(['child-pid'])
-			expect(() => process.kill(parsedDeploymentChildPid, 0)).toThrow()
+			expect(() => process.kill(parsedDeploymentChildPid, 0)).toThrow('ESRCH')
 		} finally {
 			if (deploymentChildPid !== undefined) killIfRunning(deploymentChildPid)
 		}

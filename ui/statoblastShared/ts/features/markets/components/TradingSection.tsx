@@ -37,13 +37,13 @@ import {
 	getTradingMintGuardMessage,
 	getTradingRedeemCompleteSetGuardMessage,
 	getTradingRedeemSharesGuardMessage,
-	convertAttoSharesToSettlementCollateralAttoEth,
+	convertAttoSharesToSettlementRawCollateral,
 	hasUndefinedCompleteSetExchangeRate,
 	hasRepBackedPoolWithNoActiveCapacityOwnership,
 	NEED_MATCHING_COMPLETE_SET_SHARES_MESSAGE,
 	NO_MINT_CAPACITY_NO_ACTIVE_CAPACITY_OWNERSHIP_MESSAGE,
 	UNDEFINED_COMPLETE_SET_EXCHANGE_RATE_MESSAGE,
-	getPoolMintingCapacityAttoEth,
+	getPoolMintingCapacityRawCollateral,
 	getMintingQuestionEndReason,
 	hasShares,
 	MINTING_PAUSED_DURING_DISPUTE_MESSAGE,
@@ -102,8 +102,8 @@ export function TradingSection({
 	const shareBalances = tradingDetails?.shareBalances
 	const loadingShareValues = loadingTradingDetails && tradingDetails === undefined
 	const maxRedeemableCompleteSetsAttoShares = tradingDetails?.maxRedeemableCompleteSetsAttoShares
-	const displayMaxRedeemableCompleteSets = convertAttoSharesToSettlementCollateralAttoEth(maxRedeemableCompleteSetsAttoShares, selectedPool?.settlementCollateralAttoEth, selectedPool?.shareTokenSupplyAttoShares)
-	const displayShareBalances = getShareSettlementBalances(shareBalances, selectedPool?.settlementCollateralAttoEth, selectedPool?.shareTokenSupplyAttoShares)
+	const displayMaxRedeemableCompleteSets = convertAttoSharesToSettlementRawCollateral(maxRedeemableCompleteSetsAttoShares, selectedPool?.settlementRawCollateral, selectedPool?.shareTokenSupplyAttoShares)
+	const displayShareBalances = getShareSettlementBalances(shareBalances, selectedPool?.settlementRawCollateral, selectedPool?.shareTokenSupplyAttoShares)
 	// Once balances load and every one is zero, a single line replaces the empty sets figure and three empty bars.
 	const holdsNoShares = shareBalances !== undefined && !hasShares(shareBalances)
 	const outcomeBacking = (outcome: 'yes' | 'no' | 'invalid') => {
@@ -112,7 +112,7 @@ export function TradingSection({
 	}
 	const selectedTargetOutcomeIndexes = tryParseBigIntListInput(tradingForm.targetOutcomeIndexes) ?? []
 	const selectedTargetOutcomeIndexSet = new Set(selectedTargetOutcomeIndexes.map(value => value.toString()))
-	const mintingCapacityAttoEth = selectedPool === undefined ? 0n : getPoolMintingCapacityAttoEth(selectedPool)
+	const mintingCapacityRawCollateral = selectedPool === undefined ? 0n : getPoolMintingCapacityRawCollateral(selectedPool)
 	const mintingPausedByEscalation = selectedPool !== undefined && isMintingPausedByEscalation(selectedPool, resolvedPoolState.lifecycleState)
 	const mintCheckpoint = estimateMintCheckpoint({
 		centralSettlement: selectedPool?.feeAccrualState?.centralSettlement,
@@ -121,11 +121,11 @@ export function TradingSection({
 		currentTimestamp,
 		feeEndTimestamp: selectedPool?.feeAccrualState?.feeEndTimestamp,
 		lastFeeCheckpointNativeTime: selectedPool?.feeAccrualState?.lastFeeCheckpointNativeTime,
-		settlementCollateralAttoEth: selectedPool?.settlementCollateralAttoEth,
+		settlementRawCollateral: selectedPool?.settlementRawCollateral,
 	})
-	const estimatedSettlementCollateralAttoEth = mintCheckpoint?.settlementCollateralAfterFeesAttoEth ?? selectedPool?.settlementCollateralAttoEth
+	const estimatedSettlementRawCollateral = mintCheckpoint?.settlementAfterFeesRawCollateral ?? selectedPool?.settlementRawCollateral
 	const usesSharedBacking = selectedPool?.feeAccrualState?.linearFee !== undefined
-	const remainingMintCapacity = getRemainingMintCapacity(mintingCapacityAttoEth, estimatedSettlementCollateralAttoEth, selectedPool?.shareTokenSupplyAttoShares)
+	const remainingMintCapacity = getRemainingMintCapacity(mintingCapacityRawCollateral, estimatedSettlementRawCollateral, selectedPool?.shareTokenSupplyAttoShares)
 	const maximumMintAmount = usesSharedBacking ? undefined : getMaximumMintAmount(accountState.ethBalanceAttoEth, remainingMintCapacity)
 	const mintGuardMessage = getTradingMintGuardMessage({
 		currentTimestamp,
@@ -134,9 +134,9 @@ export function TradingSection({
 		usesSharedBacking,
 		collateral: collateralFunding?.collateral,
 		escalationGameActive: mintingPausedByEscalation,
-		settlementCollateralAttoEth: estimatedSettlementCollateralAttoEth,
+		settlementRawCollateral: estimatedSettlementRawCollateral,
 		ethBalanceAttoEth: accountState.ethBalanceAttoEth,
-		mintingCapacityAttoEth,
+		mintingCapacityRawCollateral,
 		hasSelectedPool,
 		isOnActiveAppChain,
 		mintAmountInput: tradingForm.completeSetAmount,
@@ -181,9 +181,9 @@ export function TradingSection({
 		if (!mintEnabled) return tradingCopy.actionUnavailableReason
 		if (usesSharedBacking) return undefined
 		if (remainingMintCapacity === undefined) return tradingCopy.mintCapacityUnavailable
-		if (hasUndefinedCompleteSetExchangeRate(selectedPool?.settlementCollateralAttoEth, selectedPool?.shareTokenSupplyAttoShares) === true) return UNDEFINED_COMPLETE_SET_EXCHANGE_RATE_MESSAGE
+		if (hasUndefinedCompleteSetExchangeRate(selectedPool?.settlementRawCollateral, selectedPool?.shareTokenSupplyAttoShares) === true) return UNDEFINED_COMPLETE_SET_EXCHANGE_RATE_MESSAGE
 		if (remainingMintCapacity === 0n) {
-			if (hasRepBackedPoolWithNoActiveCapacityOwnership(selectedPool?.totalPoolHeldAttoRep, selectedPool?.healthyUnderwritingLimitAttoEth)) return NO_MINT_CAPACITY_NO_ACTIVE_CAPACITY_OWNERSHIP_MESSAGE
+			if (hasRepBackedPoolWithNoActiveCapacityOwnership(selectedPool?.totalPoolHeldAttoRep, selectedPool?.healthyUnderwritingLimitRawCollateral)) return NO_MINT_CAPACITY_NO_ACTIVE_CAPACITY_OWNERSHIP_MESSAGE
 			return tradingCopy.mintCapacityEmpty
 		}
 		return undefined
@@ -229,7 +229,7 @@ export function TradingSection({
 	const winningOutcome: ReportingOutcomeKey | undefined = selectedPool === undefined || selectedPool.questionOutcome === 'none' ? undefined : selectedPool.questionOutcome
 	const winningOutcomeLabel = winningOutcome === undefined ? undefined : getReportingOutcomeLabel(winningOutcome)
 	const winningAttoShares = winningOutcome === undefined ? undefined : getSelectedOutcomeShareBalance(shareBalances, winningOutcome)
-	const expectedRedemptionPayoutAttoEth = convertAttoSharesToSettlementCollateralAttoEth(winningAttoShares, selectedPool?.settlementCollateralAttoEth, selectedPool?.shareTokenSupplyAttoShares)
+	const expectedRedemptionPayoutRawCollateral = convertAttoSharesToSettlementRawCollateral(winningAttoShares, selectedPool?.settlementRawCollateral, selectedPool?.shareTokenSupplyAttoShares)
 	const redeemSharesTabBlocker = getTradingRedeemSharesGuardMessage({ accountAddress: accountState.address, hasSelectedPool, isOnActiveAppChain, questionOutcome: selectedPool?.questionOutcome, shareBalances: loadingTradingDetails ? undefined : shareBalances })
 
 	const effectiveRedeemCompleteSetsTabBlocker = redeemCompleteSetsTabBlocker ?? (redeemCompleteSetsEnabled ? undefined : tradingCopy.actionUnavailableReason)
@@ -397,7 +397,7 @@ export function TradingSection({
 				{renderPayoutMetrics({
 					attoShares: winningAttoShares,
 					collateralLabel: tradingCopy.expectedCollateralPayout,
-					collateralPayout: expectedRedemptionPayoutAttoEth,
+					collateralPayout: expectedRedemptionPayoutRawCollateral,
 					sharesLabel: tradingCopy.formatWinningOutcomeShares(winningOutcomeLabel ?? ''),
 					sharesUnit: tradingCopy.sharesUnit,
 				})}

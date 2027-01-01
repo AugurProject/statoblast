@@ -11,7 +11,7 @@ import { securityPoolObservation, securityPoolSettings, unit } from '../support/
 
 test('unused funding is bounded by tracked, free and withdrawable REP, and consumption removes its journal', () => {
 	const observation = securityPoolObservation()
-	const key = `${observation.snapshot.capitalLedger.toLowerCase()}:${observation.snapshot.owner.toLowerCase()}`
+	const key = `${observation.snapshot.underwriterLedger.toLowerCase()}:${observation.snapshot.owner.toLowerCase()}`
 	const state = { securityPoolFunding: { [key]: { amount: 10n, target: 8n } } }
 	observation.snapshot.ownerAccount.freeAttoRep = 7n
 	observation.snapshot.withdrawableAttoRep = 5n
@@ -39,7 +39,7 @@ test('unwind rechecks the original target even outside the current discovery pag
 	observation.snapshot.ownerPrincipalAttoRep = 70n * unit
 	observation.snapshot.withdrawableAttoRep = 70n * unit
 	const state = initialRuntimeState(false, account.address, 1)
-	const key = `${observation.snapshot.capitalLedger.toLowerCase()}:${account.address.toLowerCase()}`
+	const key = `${observation.snapshot.underwriterLedger.toLowerCase()}:${account.address.toLowerCase()}`
 	state.securityPoolFunding = { [key]: { amount: 60n * unit, target: 1n } }
 	const pool = createRpcEndpointPool(['https://unused.example'])
 	const targets: unknown[] = []

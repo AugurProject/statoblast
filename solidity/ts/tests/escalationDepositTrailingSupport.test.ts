@@ -3,15 +3,15 @@ import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact } fr
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
-import { createE2E, NO, YES } from './auditE2EHarness'
+import { createE2E, NO, YES } from './forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
-/** A reply that a front-run leaves trailing still lands: it raises the median, so the game runs longer. */
+/** A reply that a front-run leaves trailing still lands: it raises binding capital, so the game runs longer. */
 describe('escalation deposit trailing support', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const e2e = createE2E(fixture)
 	for (const frontRun of [true, false]) {
-		test(`#1328 reply ${frontRun ? 'left trailing by a front-run still raises the median and the curve deadline' : 'that flips the leader raises the median and the curve deadline'}`, async () => {
+		test(`#1328 reply ${frontRun ? 'left trailing by a front-run still raises binding capital and the curve deadline' : 'that flips the leader raises binding capital and the curve deadline'}`, async () => {
 			const honest = e2e.account(2)
 			const attacker = e2e.account(3)
 			const pool = fixture.poolFor(fixture.base.questionId).questionLedger
@@ -23,7 +23,7 @@ describe('escalation deposit trailing support', () => {
 			const game = e2e.game(gameAddress)
 			const read = <const Name extends 'getEscalationGameEndDate' | 'getOutcomeBalancesAttoRep'>(functionName: Name) => fixture.owner().readContract({ ...game, functionName })
 			await fixture.base.mockWindow.setTime((await read('getEscalationGameEndDate')) - 2n)
-			// The flip raises the median to Yes's stake, which moves the curve deadline later.
+			// The flip raises binding capital to Yes's stake, which moves the curve deadline later.
 			await e2e.deposit(attacker, pool, NO, 200n * unit)
 			const end = await read('getEscalationGameEndDate')
 			await approveToken(honest, getRepTokenAddress(fixture.base.genesisUniverse), pool)
@@ -35,9 +35,9 @@ describe('escalation deposit trailing support', () => {
 			await writeContractAndWait(honest, () => honest.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [YES, amount] }))
 			const after = await read('getOutcomeBalancesAttoRep')
 			expect(after[YES]).toBe(target)
-			// A front-run keeps No ahead, but Yes's stake is still the new median.
+			// A front-run keeps No ahead, but Yes's stake is still the new binding capital.
 			expect(after[NO] > after[YES]).toBe(frontRun)
-			// The deadline is the later curve crossing of the raised median, not a fresh period.
+			// The deadline is the later curve crossing of the raised binding capital, not a fresh period.
 			expect(await read('getEscalationGameEndDate')).toBeGreaterThan(end)
 		})
 	}

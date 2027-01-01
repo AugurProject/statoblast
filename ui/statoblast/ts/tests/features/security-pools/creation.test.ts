@@ -4,28 +4,28 @@ import { initialDeploymentDraft, parseDeploymentDraft, parseSecurityPoolCreation
 test('creation configures pool fees and minimums while health remains a personal setting', () => {
 	expect(parseSecurityPoolCreationEconomics(initialDeploymentDraft('0').economicsDraft)).toEqual({
 		annualFeeBps: 1000n,
-		minimumPurchaseFeeAttoEth: 10n ** 15n,
-		minimumCommitmentAttoEth: 10n ** 18n,
+		minimumPurchaseFeeRawCollateral: 10n ** 15n,
+		minimumCommitmentRawCollateral: 10n ** 18n,
 		minimumOutcomeRate: 10n ** 16n,
 		purchaseFeePeriod: 7n * 86_400n,
 		resolutionFeePeriod: 7n * 86_400n,
 	})
-	expect(parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, purchaseFeePeriodDays: '1', minimumPurchaseFee: '0', resolutionFeePeriodDays: '30' })).toMatchObject({ purchaseFeePeriod: 86_400n, minimumPurchaseFeeAttoEth: 0n, resolutionFeePeriod: 30n * 86_400n })
+	expect(parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, purchaseFeePeriodDays: '1', minimumPurchaseFee: '0', resolutionFeePeriodDays: '30' })).toMatchObject({ purchaseFeePeriod: 86_400n, minimumPurchaseFeeRawCollateral: 0n, resolutionFeePeriod: 30n * 86_400n })
 	expect(parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, annualFeePercent: '51.23' })).toMatchObject({ annualFeeBps: 5_123n })
-	for (const patch of [
-		{ annualFeePercent: '100.01' },
-		{ annualFeePercent: '0.001' },
-		{ purchaseFeePeriodDays: '0' },
-		{ purchaseFeePeriodDays: '31' },
-		{ purchaseFeePeriodDays: '1.5' },
-		{ resolutionFeePeriodDays: '2' },
-		{ resolutionFeePeriodDays: '31' },
-		{ resolutionFeePeriodDays: '' },
-		{ minimumCommitment: '0' },
-		{ minimumOutcomeRate: '1.01' },
-	])
-		expect(() => parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, ...patch })).toThrow()
-	expect(() => parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, purchaseFeePeriodDays: '1.5' })).toThrow('Purchase fee period must be a whole number of days.')
+	for (const [patch, message] of [
+		[{ annualFeePercent: '100.01' }, 'Annual fee cannot exceed 100%.'],
+		[{ annualFeePercent: '0.001' }, 'Annual holding fee must be a nonnegative percentage with at most two decimal places.'],
+		[{ purchaseFeePeriodDays: '0' }, 'Purchase fee period must be between 1 and 30 days.'],
+		[{ purchaseFeePeriodDays: '31' }, 'Purchase fee period must be between 1 and 30 days.'],
+		[{ purchaseFeePeriodDays: '1.5' }, 'Purchase fee period must be a whole number of days.'],
+		[{ resolutionFeePeriodDays: '2' }, 'Resolution fee period must be between 3 and 30 days.'],
+		[{ resolutionFeePeriodDays: '31' }, 'Resolution fee period must be between 3 and 30 days.'],
+		[{ resolutionFeePeriodDays: '' }, 'Resolution fee period must be a whole number of days.'],
+		[{ minimumCommitment: '0' }, 'Minimum commitment must be positive.'],
+		[{ minimumOutcomeRate: '1.01' }, 'Minimum outcome exchange rate must be between 0.001 and 1.'],
+		[{ minimumOutcomeRate: '1' }, 'Lower the minimum collateral reserved per share'],
+	] as const)
+		expect(() => parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, ...patch })).toThrow(message)
 })
 test('fixed policy questions normalize duplicate IDs and preserve full uint256 precision', () => {
 	const draft = { ...initialDeploymentDraft('0'), admissionMode: 'fixed' as const }
@@ -35,8 +35,8 @@ test('fixed policy questions normalize duplicate IDs and preserve full uint256 p
 
 test('six-decimal collateral parses minimums in token units and rejects excess precision', () => {
 	const config = parseSecurityPoolCreationEconomics(initialDeploymentDraft('0').economicsDraft, 6)
-	expect(config.minimumPurchaseFeeAttoEth).toBe(1_000n)
-	expect(config.minimumCommitmentAttoEth).toBe(1_000_000n)
+	expect(config.minimumPurchaseFeeRawCollateral).toBe(1_000n)
+	expect(config.minimumCommitmentRawCollateral).toBe(1_000_000n)
 	expect(config.minimumOutcomeRate).toBe(10n ** 16n)
 	expect(() => parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, minimumPurchaseFee: '0.0000001' }, 6)).toThrow('6 decimal places')
 })

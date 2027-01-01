@@ -10,7 +10,7 @@ import { createWriteClient, writeContractAndWait } from '../../testSupport/simul
 import { MAX_UINT256, DAY, GENESIS_REPUTATION_TOKEN, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getScalarOutcomeIndex } from '@zoltar/zoltar-shared/questions/scalarOutcome'
-import { getSystemState } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { getSystemState, getShareTokenSupplyAttoShares } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { balanceOfShares, migrateShares, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
@@ -50,7 +50,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 		const target = await controller()
 		const child = getChildUniverseId(genesisUniverse, outcome)
 		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'startBranch', args: [genesisUniverse, outcome] }))
-		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'activateBranch', args: [child] }))
 		if (materialize) await writeContractAndWait(client, () => client.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [source, child, true] }))
 		return child
 	}
@@ -67,10 +67,10 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 			displayValueMax: 10n,
 			answerUnit: 'km',
 		}
-		const scalarQuestionId = getQuestionId(scalarForkQuestion, [])
+		const scalarQuestionId = getQuestionId(scalarForkQuestion, ['Lower', 'Upper'])
 		assert.notEqual(scalarQuestionId, questionId, 'the universe fork question must be unrelated to the QuestionLedger binary question')
 
-		await createQuestion(client, scalarForkQuestion, [])
+		await createQuestion(client, scalarForkQuestion, ['Lower', 'Upper'])
 		await fixture.prepare()
 		await wrapWeth(openInterestHolder, 6n * unit)
 		await fixture.mint(openInterestAmount, questionId, { sender: openInterestHolder })
@@ -143,14 +143,21 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 			}),
 			/ShareToken migrated source balance is locked/,
 		)
+		const share = { address: questionLedgerAddresses.shareToken, abi: statoblast_tokens_ShareToken_ShareToken.abi }
+		const operator = client.account.address
+		const childYes = await client.readContract({ ...share, functionName: 'getTokenId', args: [middleScalarUniverse, QuestionOutcome.Yes] })
+		await writeContractAndWait(openInterestHolder, () => openInterestHolder.writeContract({ ...share, functionName: 'setApprovalForAll', args: [operator, true] }))
+		for (const sender of [openInterestHolder, client]) {
+			for (const ids of [[parentYesTokenId], [childYes, parentYesTokenId]]) {
+				await assert.rejects(sender.simulateContract({ ...share, functionName: 'safeBatchTransferFrom', args: [holderAddress, addressString(TEST_ADDRESSES[3]), ids, ids.map(() => 1n), '0x'] }), /ShareToken migrated source balance is locked/)
+			}
+		}
+		assert.deepStrictEqual(await balanceOfShares(client, share.address, genesisUniverse, holderAddress), parentBalancesBeforeMigration)
 		// #1561: both production burn entrypoints reject the forked source pool.
 		await assert.rejects(openInterestHolder.writeContract({ abi: poolArtifact.abi, address: questionLedgerAddresses.questionLedger, functionName: 'redeemShares', args: [0n, MAX_UINT256] }), /Pool inactive/)
 		await assert.rejects(openInterestHolder.writeContract({ abi: poolArtifact.abi, address: questionLedgerAddresses.questionLedger, functionName: 'redeemCompleteSet', args: [1n, 0n, MAX_UINT256] }), /Forked/)
 		await assert.rejects(openInterestHolder.writeContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: questionLedgerAddresses.shareToken, functionName: 'burnCompleteSets', args: [genesisUniverse, holderAddress, 1n] }), /not authorized/)
-		await assert.rejects(openInterestHolder.writeContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: questionLedgerAddresses.shareToken, functionName: 'burnTokenId', args: [parentYesTokenId, holderAddress] }), /not authorized/)
-		// Recovery consumes independent rights, not locked branch entitlements.
-		const recoveryController = await controller()
-		await writeContractAndWait(openInterestHolder, () => openInterestHolder.writeContract({ ...recoveryController, functionName: 'recoverUnchosenCash', args: [genesisUniverse, questionId, 1n, 0n, MAX_UINT256] }))
+		await assert.rejects(openInterestHolder.writeContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: questionLedgerAddresses.shareToken, functionName: 'burnTokenId', args: [genesisUniverse, 1, holderAddress] }), /not authorized/)
 		assert.deepStrictEqual(await balanceOfShares(client, questionLedgerAddresses.shareToken, genesisUniverse, holderAddress), parentBalancesBeforeMigration)
 	})
 
@@ -167,9 +174,9 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 			displayValueMax: 10n,
 			answerUnit: 'km',
 		}
-		const scalarQuestionId = getQuestionId(scalarForkQuestion, [])
+		const scalarQuestionId = getQuestionId(scalarForkQuestion, ['Lower', 'Upper'])
 
-		await createQuestion(client, scalarForkQuestion, [])
+		await createQuestion(client, scalarForkQuestion, ['Lower', 'Upper'])
 		await fixture.prepare()
 		await wrapWeth(openInterestHolder, 6n * unit)
 		await fixture.mint(openInterestAmount, questionId, { sender: openInterestHolder })
@@ -184,7 +191,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 		const parentBalancesBeforeFailedMigrations = await balanceOfShares(client, questionLedgerAddresses.shareToken, genesisUniverse, holderAddress)
 		const parentYesBalance = ensureDefined(parentBalancesBeforeFailedMigrations[1], 'parent yes balance is undefined')
 
-		await assert.rejects(migrateShares(openInterestHolder, questionLedgerAddresses.shareToken, genesisUniverse, QuestionOutcome.Yes, [5n]), /ShareToken target outcome is malformed for the fork question/)
+		await assert.rejects(migrateShares(openInterestHolder, questionLedgerAddresses.shareToken, genesisUniverse, QuestionOutcome.Yes, [12n]), /ShareToken target outcome is malformed for the fork question/)
 		await assert.rejects(migrateShares(openInterestHolder, questionLedgerAddresses.shareToken, genesisUniverse, QuestionOutcome.Yes, [validScalarOutcome, validScalarOutcome]), /ShareToken target outcomes must be provided in strictly increasing order/)
 		await assert.rejects(migrateShares(openInterestHolder, questionLedgerAddresses.shareToken, genesisUniverse, QuestionOutcome.Yes, [...sortedScalarOutcomes].reverse()), /ShareToken target outcomes must be provided in strictly increasing order/)
 		await assert.rejects(migrateShares(openInterestHolder, questionLedgerAddresses.shareToken, genesisUniverse, QuestionOutcome.Yes, sortedScalarOutcomes), /ShareToken bulk migration requires canonical child pools/)
@@ -220,7 +227,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 			await writeContractAndWait(sender, () => writeForkChoice(sender, target.address, genesisUniverse, outcome))
 		}
 		await finishChoiceWindow()
-		const settlement = await client.readContract({ ...securityPool(), functionName: 'settlement' })
+		const settlement = await client.readContract({ ...securityPool(), functionName: 'collateralCustody' })
 		const cashBefore = await collateralBalance(client, fixture.securityPool, settlement)
 		let paid = 0n
 		for (const outcome of [1n, 2n]) {
@@ -235,16 +242,19 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 				const cash = await client.readContract({ ...(await settlementOf(client, securityPool().address)), functionName: 'previewRedemptionNow', args: [childPool, amount] })
 				expect(cash).toBeGreaterThanOrEqual(amount / 2n - 1n)
 				expect(cash).toBeLessThanOrEqual((amount + 1n) / 2n)
-				// Claims are collateral only: the unchosen backing was auctioned or burned, never paid to holders.
+				// Claims are collateral only: the unchosen backing went to the owners who chose the branch, never to holders.
 				const balanceBefore = await getERC20Balance(client, getRepTokenAddress(child), fixture.other().account.address)
 				await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemCompleteSet', args: [amount, 0n, MAX_UINT256] }))
 				expect(await getERC20Balance(client, getRepTokenAddress(child), fixture.other().account.address)).toBe(balanceBefore)
 				paid += cash
 				expect(await collateralBalance(client, fixture.securityPool, settlement)).toBe(cashBefore - paid)
-				expect(await client.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'shareTokenSupplyAttoShares' })).toBe(0n)
+				expect(await getShareTokenSupplyAttoShares(client, childPool)).toBe(0n)
 			}
 		}
-		expect(cashBefore - paid).toBeLessThanOrEqual(4n)
+		// The two purchase fees stay in custody for the parent's underwriters; only rounding dust remains of the claims.
+		const purchaseFees = BigInt(questions.length) * (await client.readContract({ ...securityPool(), functionName: 'minimumPurchaseFeeRawCollateral' }))
+		expect(cashBefore - paid).toBeGreaterThanOrEqual(purchaseFees)
+		expect(cashBefore - paid).toBeLessThanOrEqual(purchaseFees + 4n)
 	})
 
 	test('an empty security pool activates a zero-collateral child without an auction', async () => {
@@ -259,6 +269,6 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 		const childPool = await client.readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [questionId, child] })
 		expect(await getSystemState(client, childPool)).toBe(SystemState.Operational)
 		expect(await client.readContract({ ...(await settlementOf(client, securityPool().address)), functionName: 'previewRedemptionNow', args: [childPool, 0n] })).toBe(0n)
-		expect(await client.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'shareTokenSupplyAttoShares' })).toBe(0n)
+		expect(await getShareTokenSupplyAttoShares(client, childPool)).toBe(0n)
 	})
 })

@@ -1,18 +1,20 @@
 import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
 import type { ComponentChildren } from 'preact'
 import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
-import { getKnownReportingClaimAmount, getReportingMinimumOutcomeChangeContribution, previewReportingDeadline } from '@zoltar/ui-statoblast-shared/features/reporting/lib/reportingDomain.js'
-import { getReportingOutcomeLabel } from '@zoltar/ui-statoblast-shared/features/reporting/lib/reporting.js'
+import { firstReportMinimum, getKnownReportingClaimAmount, getReportingMinimumOutcomeChangeContribution, previewReportingDeadline } from '@zoltar/ui-statoblast-shared/features/reporting/lib/reportingDomain.js'
+import { getLeaderShortReply, getReportingOutcomeLabel } from '@zoltar/ui-statoblast-shared/features/reporting/lib/reporting.js'
 import { EscalationExplainer } from '@zoltar/ui-statoblast-shared/features/reporting/components/EscalationExplainer.js'
+import { ShortReplyWarning } from '@zoltar/ui-statoblast-shared/features/reporting/components/ShortReplyWarning.js'
 import { buildStatoblastCalendarEvent, downloadStatoblastCalendarEvent, LAST_CALENDAR_START } from '@zoltar/ui-statoblast-shared/features/reporting/lib/escalationReminder.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { TimestampValue } from '@zoltar/ui-core-shared/components/TimestampValue.js'
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
+import { formatDuration } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { getVisualRatio } from '@zoltar/ui-core-shared/lib/visualMetrics.js'
 import { decodeStoredValue, isStoredRecord } from '@zoltar/ui-core-shared/lib/storedValueReader.js'
 import type { ListedQuestionLedger, ReportingDetails } from '@zoltar/ui-statoblast-shared/types/contracts.js'
 import * as copy from '@zoltar/ui-statoblast-shared/copy/questionPage.js'
-import { forkMigrationRequiredDetail, parentUniverseForked } from '@zoltar/ui-statoblast-shared/copy/reporting.js'
+import { forkMigrationRequiredDetail, parentUniverseForked, replyLabel } from '@zoltar/ui-statoblast-shared/copy/reporting.js'
 
 type ReportingOverview = {
 	active: boolean
@@ -27,6 +29,9 @@ type ReportingOverview = {
 	ends: bigint | undefined
 	latestEnd?: bigint | undefined
 	estimatedEndIfLeading?: bigint | undefined
+	/** Set only while the leading side has less than 24 hours to reply to a change of lead at the deadline. */
+	leaderReplySeconds?: bigint | undefined
+	leaderReplyTopUp?: bigint | undefined
 	checkedAt: number
 	sides: { name: string; total: bigint; yours: bigint; moreToLead?: bigint | undefined; saved?: boolean | undefined }[]
 }
@@ -45,6 +50,7 @@ export function reportingOverview(details: ReportingDetails, checkedAt: number):
 					return [{ name: side.label, total: side.balance, yours, moreToLead, saved: side.userDeposits.length > 0, projectedEnd: moreToLead === undefined ? undefined : preview?.deadline }]
 				})
 			: []
+	const leaderShortReply = getLeaderShortReply(details)
 	return {
 		active: details.status === 'active',
 		fork: details.status === 'active' && details.hasReachedNonDecision,
@@ -52,12 +58,15 @@ export function reportingOverview(details: ReportingDetails, checkedAt: number):
 		resolved: details.settlementState === 'resolved',
 		resolvedAs: details.questionOutcome === 'none' ? undefined : getReportingOutcomeLabel(details.questionOutcome),
 		claimAttoRep: getKnownReportingClaimAmount(details),
-		firstReportMinimum: details.startBondAttoRep,
+		firstReportMinimum: firstReportMinimum(details),
 		nonDecisionThreshold: details.nonDecisionThresholdAttoRep,
 		opens: details.marketDetails.endTime,
-		ends: details.status === 'active' ? details.escalationEndTime : undefined,
+		// An undecided dispute has no end date; a branch that inherited its outcome does.
+		ends: details.status === 'active' && (!details.hasReachedNonDecision || details.settlementState === 'resolved') ? details.escalationEndTime : undefined,
 		latestEnd: details.status === 'active' ? details.latestEscalationEndTime : undefined,
 		estimatedEndIfLeading: sides.find(side => side.projectedEnd !== undefined)?.projectedEnd,
+		leaderReplySeconds: leaderShortReply?.seconds,
+		leaderReplyTopUp: leaderShortReply?.topUpAttoRep,
 		checkedAt,
 		sides: sides.map(({ projectedEnd: _, ...side }) => side),
 	}
@@ -84,6 +93,8 @@ export function decodeReportingOverview(value: unknown) {
 			ends: read.optional('ends', read.bigint),
 			latestEnd: read.optional('latestEnd', read.bigint),
 			estimatedEndIfLeading: read.optional('estimatedEndIfLeading', read.bigint),
+			leaderReplySeconds: read.optional('leaderReplySeconds', read.bigint),
+			leaderReplyTopUp: read.optional('leaderReplyTopUp', read.bigint),
 			checkedAt: read.number('checkedAt'),
 			sides,
 		}),
@@ -132,6 +143,7 @@ export function StatoblastReportingOverview({
 	now,
 	autoRefresh,
 	checkingDeadline = false,
+	formWarnsAboutReply = false,
 	question,
 	winningShares,
 	onTakeLead,
@@ -140,6 +152,8 @@ export function StatoblastReportingOverview({
 	now: bigint | undefined
 	autoRefresh: boolean
 	checkingDeadline?: boolean
+	/** The report form below already shows this warning for the report being drafted. */
+	formWarnsAboutReply?: boolean
 	question?: ListedQuestionLedger
 	winningShares?: WinningShares | undefined
 	onTakeLead?: (outcome: string, amount: bigint) => void
@@ -193,6 +207,7 @@ export function StatoblastReportingOverview({
 	}
 	const canRemind = question !== undefined && !question.universeHasForked && !view.resolved && !forkClosesReporting && futureDeadline !== undefined && now !== undefined
 	const showDeadline = futureDeadline !== undefined && !view.resolved && !forkClosesReporting && !checkingDeadline && instruction === undefined
+	const leaderShortReply = canChangeLeader && !tied && !formWarnsAboutReply && view.leaderReplySeconds !== undefined ? { seconds: view.leaderReplySeconds, topUpAttoRep: view.leaderReplyTopUp } : undefined
 	const showTakeLead = behind?.moreToLead !== undefined && onTakeLead !== undefined && futureDeadline !== undefined
 	return (
 		<>
@@ -250,7 +265,7 @@ export function StatoblastReportingOverview({
 										<strong>{side.name}</strong>
 										{canChangeLeader && leaders.length === 1 && side.total === greatest && <Badge tone='ok'>{copy.leadingOutcome}</Badge>}
 										{canChangeLeader && yours > 0n && side.total < greatest && (
-											<Badge tone='muted'>
+											<Badge className='badge-wrap' tone='muted'>
 												<span>
 													{copy.behindOutcome}
 													{side.moreToLead === undefined ? undefined : (
@@ -274,6 +289,14 @@ export function StatoblastReportingOverview({
 												</span>
 											)}
 										</small>
+										{leaderShortReply !== undefined && side.total === greatest && (
+											<div className='statoblast-report-short-reply'>
+												<small>
+													{replyLabel} <strong>{formatDuration(leaderShortReply.seconds)}</strong>
+												</small>
+												<ShortReplyWarning shortReply={leaderShortReply} />
+											</div>
+										)}
 									</li>
 								)
 							})}

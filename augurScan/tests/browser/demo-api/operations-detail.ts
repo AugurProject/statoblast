@@ -40,13 +40,13 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 		return { chainId, asOf: operations.asOf, data: detail }
 	}
 	if (domain === 'reports') {
-		const acceptedCandidate = context.pageUrl.searchParams.get('acceptedCandidate') === '1'
+		const acceptedReport = context.pageUrl.searchParams.get('acceptedReport') === '1'
 		const report = operations.data.reports.find(item => item.open_oracle_address.toLowerCase() === identity[0]?.toLowerCase() && item.report_id === identity[1])
 		const current = {
 			...evidence('ReportDisputed', report?.report_data ?? {}),
 			round_number: '2',
 			report_data: report?.report_data ?? {},
-			lifecycle: acceptedCandidate ? { state: 'Settled', clock: 'timestamp' } : (report?.lifecycle ?? { state: 'Awaiting indexed evidence', clock: 'timestamp' }),
+			lifecycle: acceptedReport ? { state: 'Settled', clock: 'timestamp' } : (report?.lifecycle ?? { state: 'Awaiting indexed evidence', clock: 'timestamp' }),
 			comparison: {
 				state: 'compared',
 				previousRoundNumber: '1',
@@ -78,10 +78,7 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 					...(context.pageUrl.searchParams.get('decisionMore') === '1' ? { nextCursor: 'demo-decision-older' } : {}),
 				}
 		const acceptedDecisions = {
-			items: [
-				{ ...coordinatorDecision, event_name: 'PriceCandidateAccepted', arguments: { reportId: identity[1], candidatePrice: '300', canonicalPrice: '200', observationTimestamp: '1767225660', canonicalUpdated: false } },
-				{ ...coordinatorDecision, event_name: 'PriceReported', arguments: { reportId: identity[1], price: '200', lastSettlementTimestamp: '1767225660' } },
-			],
+			items: [{ ...coordinatorDecision, event_name: 'PriceReported', arguments: { reportId: identity[1], price: '200', lastSettlementTimestamp: '1767225660' } }],
 			limit: 100,
 			hasMore: false,
 		}
@@ -92,7 +89,7 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 				identity: { openOracleAddress: identity[0], reportId: identity[1] },
 				current,
 				rounds: evidencePage(current),
-				coordinatorDecisions: acceptedCandidate ? acceptedDecisions : coordinatorDecisions,
+				coordinatorDecisions: acceptedReport ? acceptedDecisions : coordinatorDecisions,
 			},
 		}
 	}
@@ -146,21 +143,20 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 								block_number: operations.asOf.blockNumber,
 								read_status: 'success',
 								source_method: 'augurscan.auction-state.v1',
-								// The auction's collateral is 6-decimal USDC, so attoEth amounts are USDC base units.
+								// The auction's collateral is 6-decimal USDC, so raw amounts are USDC base units.
 								read_result: {
 									collateral: auctionCollateral,
-									opened: true,
 									finalized: true,
-									lotAttoEth: (10n ** 6n).toString(),
+									lotRawCollateral: (10n ** 6n).toString(),
 									targetLots: '3',
 									bidCount: '1',
-									clearing: { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedAttoEth: (3n * 10n ** 6n).toString(), soldAttoRep: (12n * 10n ** 18n).toString() },
+									clearing: { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedRawCollateral: (3n * 10n ** 6n).toString(), soldAttoRep: (12n * 10n ** 18n).toString() },
 								},
 							},
 				collateral: auctionCollateral,
-				finalization: evidence('RepairAuctionFinalized', { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedAttoEth: (3n * 10n ** 6n).toString(), soldAttoRep: (12n * 10n ** 18n).toString() }),
+				finalization: evidence('RepairAuctionFinalized', { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedRawCollateral: (3n * 10n ** 6n).toString(), soldAttoRep: (12n * 10n ** 18n).toString() }),
 				demandCurveTruncated: context.pageUrl.searchParams.get('demandTruncated') === '1',
-				demandCurve: [{ minimumAttoRepPerLot: (4n * 10n ** 18n).toString(), lots: '3', cumulativeLots: '3', amountAttoEth: (3n * 10n ** 6n).toString(), cumulativeDemandAttoEth: (3n * 10n ** 6n).toString() }],
+				demandCurve: [{ minimumAttoRepPerLot: (4n * 10n ** 18n).toString(), lots: '3', cumulativeLots: '3', amountRawCollateral: (3n * 10n ** 6n).toString(), cumulativeDemandRawCollateral: (3n * 10n ** 6n).toString() }],
 				events: evidencePage(bid),
 			},
 		}
@@ -224,11 +220,11 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 					no_fee_numerator_24h: '0',
 					yes_fee_numerator_7d: '2730000000000000000000',
 					no_fee_numerator_7d: '0',
-					eth_volume_atto_eth: '48250000000000000000',
-					eth_volume_24h_atto_eth: '6400000000000000000',
-					eth_volume_7d_atto_eth: '21700000000000000000',
-					eth_trade_count: 41,
-					eth_trade_count_24h: 5,
+					volume_raw_collateral: '48250000000000000000',
+					volume_24h_raw_collateral: '6400000000000000000',
+					volume_7d_raw_collateral: '21700000000000000000',
+					collateral_trade_count: 41,
+					collateral_trade_count_24h: 5,
 					collateral: { symbol: 'WETH', decimals: 18 },
 				},
 				activity: {

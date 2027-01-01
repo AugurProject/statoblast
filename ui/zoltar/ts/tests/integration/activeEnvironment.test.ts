@@ -2,7 +2,7 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { getAddress } from '@zoltar/core-shared/evm/ethereum'
-import { loadDeploymentStatusOracleSnapshot, loadErc20Balance } from '@zoltar/ui-zoltar-shared/protocol/deployment.js'
+import { loadDeploymentStatusReaderSnapshot, loadErc20Balance } from '@zoltar/ui-zoltar-shared/protocol/deployment.js'
 import { loadZoltarUniverseSummary } from '@zoltar/ui-zoltar-shared/protocol/zoltar.js'
 import { getChainDisplayLabel, getWalletScopedAccountAddress, getWrongNetworkReason, isActiveAppChain, isSupportedAppChain } from '@zoltar/ui-core-shared/wallet/network.js'
 import { getActiveBackend, getActiveSimulationController, initializeActiveEnvironment, installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
@@ -79,7 +79,7 @@ void describe('active environment', () => {
 			expect(backend.profile.genesisOutcome).toBe('no')
 			expect(await loadErc20Balance(backend.createReadClient(), backend.profile.genesisRepTokenAddress, account)).toBeGreaterThan(0n)
 			expect(await loadZoltarUniverseSummary(backend.createReadClient(), 0n)).toMatchObject({ universeId: 0n, reputationToken: backend.profile.genesisRepTokenAddress, hasForked: false })
-			const deployment = await loadDeploymentStatusOracleSnapshot(backend.createReadClient())
+			const deployment = await loadDeploymentStatusReaderSnapshot(backend.createReadClient())
 			expect(deployment.applicationDeploymentComplete).toBe(true)
 			const record = persistSavedSimulationState(await simulation.exportState('No genesis'))
 			const mismatch = await initializeActiveEnvironment({ hostname: 'localhost', search: `?simulate=1&genesis=yes&simState=${record.id}` })
@@ -597,7 +597,7 @@ void describe('simulation backend', () => {
 		})
 		const repBalanceAttoRep = await loadErc20Balance(readClient, backend.profile.genesisRepTokenAddress, primaryAccount)
 		const wethBalanceAttoEth = await loadErc20Balance(readClient, backend.profile.wethAddress, primaryAccount)
-		const deploymentSnapshot = await loadDeploymentStatusOracleSnapshot(readClient)
+		const deploymentSnapshot = await loadDeploymentStatusReaderSnapshot(readClient)
 
 		expect(repCode).not.toBe('0x')
 		expect(wethCode).not.toBe('0x')

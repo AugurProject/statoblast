@@ -12,6 +12,8 @@ import type { RiskLimits } from '#core/safety-controls'
 import { candidateRiskMismatch, evaluate, executionReadQuorum, type EvaluationConfiguration } from '#monitoring/opportunity-evaluation'
 import { executableVenueQuotes, quoteVenue } from '#monitoring/venue-quotes'
 import { inspectReport, type ReportInspectionConfiguration } from '#monitoring/report-inspection'
+import { publicOpportunity } from '#state/opportunity-snapshot'
+import { recordOperation, type OperationEntry } from '#state/operator-state'
 import type { Pool } from '#core/operator-types'
 import type { Configuration } from '#config/configuration'
 import { attoWethValue, valuationFromSqrtPrice, WETH_VALUATION } from '#core/collateral-valuation'
@@ -297,6 +299,33 @@ describe('report inspection over batched pool evaluations', () => {
 		}
 	})
 
+	test('bounds the endpoint error behind a skipped report and publishes it without blocking', async () => {
+		const flood = 'rate limited '.concat('http://a '.repeat(40_000))
+		const client = createPublicClient({
+			chain: network.chain,
+			transport: custom({
+				request: async () => {
+					throw new Error(flood)
+				},
+			}),
+		})
+		const recorded: OperationEntry[] = []
+		const state = { operationLog: recorded }
+		const evaluated = await inspectReport(client, undefined, inspectionConfig, report, [pool], 100n, marketBlock.hash, blockTimestamp, 10n ** 9n, undefined, metadata, true, true, false, [policy], (message, reason, details) =>
+			recordOperation(state, { category: 'decision', details, level: 'info', message, reason, reportId: '7' }),
+		)
+		const opportunity = evaluated?.opportunity
+		if (opportunity?.decision !== 'skipped') throw new Error('Expected a skipped report')
+		expect(opportunity.reasonDetails).toContain('rate limited')
+		expect(opportunity.reasonDetails?.length).toBeLessThanOrEqual(4_000)
+		expect(state.operationLog[0]?.details?.length).toBeLessThanOrEqual(4_000)
+		const startedAt = performance.now()
+		// The raw text took seconds to check and was then published in full.
+		expect(publicOpportunity({ ...opportunity, reasonDetails: flood })).toMatchObject({ reason: opportunity.reason, reasonDetails: undefined })
+		expect(publicOpportunity(opportunity)).toMatchObject({ reasonDetails: undefined })
+		expect(performance.now() - startedAt).toBeLessThan(250)
+	})
+
 	test('names the spot/TWAP limit when it removes every pool before quoting', async () => {
 		const logged = spyOn(console, 'log').mockImplementation(() => {})
 		try {
@@ -446,10 +475,10 @@ for (const venue of ['uniswap-v2', 'uniswap-v4'] as const) {
 		expect(snapshot.sellHedgeQuote).toBe(venue === 'uniswap-v2' ? constantProductExactInput(report.game.currentAmount2, reserveToken, reserveWeth) : 13n * 10n ** 17n)
 		if (venue === 'uniswap-v2') expect(snapshot.buyHedgeQuote).toBe(constantProductExactOutput(report.game.currentAmount2 + calculateFee(report.game.currentAmount2, report.game.feePercentage) + calculateFee(report.game.currentAmount2, report.game.protocolFee), reserveWeth, reserveToken))
 		expect(reader.calls.every(call => call.blockTag === '0x64' && call.to.toLowerCase() !== network.quoter.toLowerCase())).toBeTrue()
-		await expect(executionReadQuorum([reader.client, independentClient(venue, { empty: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
+		await expect(executionReadQuorum([reader.client, independentClient(venue, { empty: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow(venue === 'uniswap-v2' ? 'requires positive amounts and reserves' : 'uninitialized V4 pool')
 		if (venue === 'uniswap-v4') {
-			await expect(executionReadQuorum([reader.client, independentClient(venue, { replacement: replacement + 1n }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
-			await expect(executionReadQuorum([independentClient(venue, { failReplacement: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
+			await expect(executionReadQuorum([reader.client, independentClient(venue, { replacement: replacement + 1n }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow('RPC disagreement for execution snapshot at block 100')
+			await expect(executionReadQuorum([independentClient(venue, { failReplacement: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow('replacement unavailable')
 		}
 		const disabled = await evaluate(reader.client, { ...enabled, v2Router: undefined, v4PoolManager: undefined, v4Quoter: undefined }, report, selected, 1n, marketBlock, WETH_VALUATION)
 		expect(disabled.candidate).toBeUndefined()
@@ -463,7 +492,7 @@ test('V3 retains its own liquidity and TWAP reads in the final quorum', async ()
 	const snapshot = await executionReadQuorum([reader.client, independentClient('uniswap-v3').client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')
 	expect(snapshot.v3State).toMatchObject({ liquidity: 10n ** 24n, spotTick: 5n, twapTick: 5n })
 	expect(snapshot.replacementAmount2).toBe(marginalReplacement(replacement))
-	await expect(executionReadQuorum([independentClient('uniswap-v3', { empty: true }).client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')).rejects.toThrow()
+	await expect(executionReadQuorum([independentClient('uniswap-v3', { empty: true }).client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')).rejects.toThrow('missing a canonical block or active pool')
 })
 
 test('selects a profitable direction consistent with the same venue replacement ratio', async () => {

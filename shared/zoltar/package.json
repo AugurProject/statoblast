@@ -24,6 +24,11 @@
 			"bun": "./ts/deployment/sepoliaRepAllocations.ts",
 			"default": "./js/deployment/sepoliaRepAllocations.js"
 		},
+		"./questions/constantSum": {
+			"types": "./ts/questions/constantSum.ts",
+			"bun": "./ts/questions/constantSum.ts",
+			"default": "./js/questions/constantSum.js"
+		},
 		"./questions/scalarOutcome": {
 			"types": "./ts/questions/scalarOutcome.ts",
 			"bun": "./ts/questions/scalarOutcome.ts",

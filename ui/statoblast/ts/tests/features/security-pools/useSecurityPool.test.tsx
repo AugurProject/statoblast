@@ -5,7 +5,7 @@ import { installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } 
 import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.js'
 import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { useSecurityPool } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPool.js'
-import { renderHookWithProps } from '../../support/renderHook.js'
+import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/renderHook.js'
 import { capitalSnapshot, owner, securityPool } from './capitalFixture.js'
 import { capitalClient } from './capitalClient.js'
 const lifecycle = installDomTestLifecycle({ url: `https://example.test/#/security-pools?securityPool=${securityPool}&owner=${owner}`, afterTest: resetActiveEnvironmentForTesting })
@@ -156,7 +156,7 @@ test('disabling clears pending views and re-enabling authenticates a fresh accou
 	expect(hook.state().snapshot?.owner).toBe(owner)
 })
 test('a newly created security pool can load before any question exists', async () => {
-	const source = capitalClient(capitalSnapshot({ questionCount: 0n, questions: [], positions: [], ownerPrincipalAttoRep: 0n, ownerCommitmentAttoEth: 0n, withdrawableAttoRep: 0n, ownerAccount: { ...capitalSnapshot().ownerAccount, positionId: 0n } }))
+	const source = capitalClient(capitalSnapshot({ questionCount: 0n, questions: [], positions: [], ownerPrincipalAttoRep: 0n, ownerCommitmentRawCollateral: 0n, withdrawableAttoRep: 0n, ownerAccount: { ...capitalSnapshot().ownerAccount, positionId: 0n } }))
 	source.install()
 	const hook = await mount()
 	await waitFor(() => expect(hook.state().snapshot).toBeDefined())
@@ -284,7 +284,7 @@ test('same-context authentication preserves presentation only and replaces it wi
 	expect(hook.state().snapshot).toBeUndefined()
 	expect(hook.state().presentationSnapshot).toBe(previous)
 	expect(hook.state().loading).toBe(true)
-	source.setSnapshot(capitalSnapshot({ positions: [], ownerCommitmentAttoEth: 0n, ownerAccount: { ...capitalSnapshot().ownerAccount, positionId: 0n } }))
+	source.setSnapshot(capitalSnapshot({ positions: [], ownerCommitmentRawCollateral: 0n, ownerAccount: { ...capitalSnapshot().ownerAccount, positionId: 0n } }))
 	await act(() => gate.resolve(1))
 	await waitFor(() => expect(hook.state().snapshot).toBeDefined())
 	expect(hook.state().presentationSnapshot).toBe(hook.state().snapshot)
@@ -378,4 +378,19 @@ test('authentication refresh preserves a manually selected universe independentl
 	await waitFor(() => expect(hook.state().snapshot).toBeDefined())
 	expect(hook.state().universeInput).toBe('2')
 	expect(hook.state().snapshot?.universeId).toBe(2n)
+})
+
+test('only repeated owner preview failures alert and the credited account remains usable', async () => {
+	const alerts: unknown[] = []
+	window.addEventListener('zoltar:flow-alert', event => {
+		if (event instanceof CustomEvent) alerts.push(event.detail)
+	})
+	capitalClient().install()
+	const hook = await mount()
+	await waitFor(() => expect(hook.state().snapshot).toBeDefined())
+	expect(hook.state().snapshot?.claimableEarnings).toBeUndefined()
+	for (let i = 2; i <= 6; i++) {
+		await act(() => hook.state().refresh())
+		expect(alerts).toEqual(i < 5 ? [] : ['earnings_preview_degraded'])
+	}
 })

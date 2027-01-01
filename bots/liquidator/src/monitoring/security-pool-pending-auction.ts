@@ -1,5 +1,5 @@
 import { loadSecurityPoolAuctionSnapshot, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
-import { securityPoolRepairAuctionAbi as auctionAbi, securityPoolCapitalLedgerAbi as capitalAbi, securityPoolForkCoordinatorAbi as forkAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolRepairAuctionAbi as auctionAbi, securityPoolUnderwriterLedgerAbi as capitalAbi, securityPoolForkCoordinatorAbi as forkAbi } from '@zoltar/bot-shared/contracts/abi'
 import { zeroAddress } from '@zoltar/bot-shared/ethereum'
 import type { ReadClient } from './read-client.ts'
 
@@ -15,7 +15,7 @@ export async function loadPendingSecurityPoolAuctionExposure(client: ReadClient,
 	let reservedPrincipal = 0n
 	let pendingCommitment = 0n
 	let unclaimedPrincipal = 0n
-	const controller = await client.readContract({ address: snapshot.capitalLedger, abi: capitalAbi, functionName: 'forkAuthority', blockNumber })
+	const controller = await client.readContract({ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'forkAuthority', blockNumber })
 	const auctionAddress = await client.readContract({ address: controller, abi: forkAbi, functionName: 'repairAuctions', args: [snapshot.universeId], blockNumber })
 	const count = auctionAddress === zeroAddress ? 0n : await client.readContract({ address: auctionAddress, abi: auctionAbi, functionName: 'bidderBidCount', args: [snapshot.owner], blockNumber })
 	if (count > 0n) {
@@ -27,13 +27,13 @@ export async function loadPendingSecurityPoolAuctionExposure(client: ReadClient,
 				if (!bid.claimed && bid.position !== undefined) {
 					// Unclaimed winning lots back claims but are outside the account view.
 					unclaimedPrincipal += bid.position.principalAttoRep
-					pendingCommitment += bid.position.commitmentAttoEth
+					pendingCommitment += bid.position.commitmentRawCollateral
 				}
 				if (auction.finalized || bid.refundSettled) continue
 				// Uniform clearing can award the entire inventory. Reserve that
 				// ceiling once for the auction, not just a bid's minimum REP.
 				reservedPrincipal = auction.inventoryAttoRep
-				pendingCommitment += bid.lots * auction.lotAttoEth
+				pendingCommitment += bid.lots * auction.lotRawCollateral
 			}
 			if (start + 64n >= auction.totalBidCount) break
 		}

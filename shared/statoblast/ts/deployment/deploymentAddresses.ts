@@ -3,12 +3,12 @@ import { getProxyDeployerCreate2Address } from '@zoltar/core-shared/deployment/d
 
 /** Shared security pool module implementations, in the security pool constructor's `Modules` order. */
 export const SECURITY_POOL_MODULE_IDS = [
-	'securityPoolCapitalLedgerImplementation',
-	'securityPoolCapitalLifecycleDelegate',
+	'securityPoolUnderwriterLedgerImplementation',
+	'securityPoolUnderwriterOperationsDelegate',
 	'securityPoolCommitmentIndexImplementation',
 	'securityPoolCapitalFeeStreamsImplementation',
-	'securityPoolCollateralLedgerImplementation',
-	'securityPoolSettlementImplementation',
+	'securityPoolClaimLedgerImplementation',
+	'securityPoolCollateralCustodyImplementation',
 	'securityPoolReporterLedgerImplementation',
 	'securityPoolForkCoordinatorImplementation',
 	'securityPoolRepairAuctionImplementation',
@@ -19,12 +19,12 @@ type SecurityPoolModuleAddresses = Record<SecurityPoolModuleId, Address>
 /** The values of `record` in the security pool constructor's `Modules` order. */
 export function securityPoolModuleList<T>(record: Readonly<Record<SecurityPoolModuleId, T>>) {
 	return [
-		record.securityPoolCapitalLedgerImplementation,
-		record.securityPoolCapitalLifecycleDelegate,
+		record.securityPoolUnderwriterLedgerImplementation,
+		record.securityPoolUnderwriterOperationsDelegate,
 		record.securityPoolCommitmentIndexImplementation,
 		record.securityPoolCapitalFeeStreamsImplementation,
-		record.securityPoolCollateralLedgerImplementation,
-		record.securityPoolSettlementImplementation,
+		record.securityPoolClaimLedgerImplementation,
+		record.securityPoolCollateralCustodyImplementation,
 		record.securityPoolReporterLedgerImplementation,
 		record.securityPoolForkCoordinatorImplementation,
 		record.securityPoolRepairAuctionImplementation,
@@ -34,12 +34,12 @@ export function securityPoolModuleList<T>(record: Readonly<Record<SecurityPoolMo
 /** Builds a record with one value per security pool module. */
 export function mapSecurityPoolModules<T>(value: (id: SecurityPoolModuleId) => T): Record<SecurityPoolModuleId, T> {
 	return {
-		securityPoolCapitalLedgerImplementation: value('securityPoolCapitalLedgerImplementation'),
-		securityPoolCapitalLifecycleDelegate: value('securityPoolCapitalLifecycleDelegate'),
+		securityPoolUnderwriterLedgerImplementation: value('securityPoolUnderwriterLedgerImplementation'),
+		securityPoolUnderwriterOperationsDelegate: value('securityPoolUnderwriterOperationsDelegate'),
 		securityPoolCommitmentIndexImplementation: value('securityPoolCommitmentIndexImplementation'),
 		securityPoolCapitalFeeStreamsImplementation: value('securityPoolCapitalFeeStreamsImplementation'),
-		securityPoolCollateralLedgerImplementation: value('securityPoolCollateralLedgerImplementation'),
-		securityPoolSettlementImplementation: value('securityPoolSettlementImplementation'),
+		securityPoolClaimLedgerImplementation: value('securityPoolClaimLedgerImplementation'),
+		securityPoolCollateralCustodyImplementation: value('securityPoolCollateralCustodyImplementation'),
 		securityPoolReporterLedgerImplementation: value('securityPoolReporterLedgerImplementation'),
 		securityPoolForkCoordinatorImplementation: value('securityPoolForkCoordinatorImplementation'),
 		securityPoolRepairAuctionImplementation: value('securityPoolRepairAuctionImplementation'),

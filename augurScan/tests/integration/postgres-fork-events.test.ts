@@ -31,7 +31,7 @@ test.skipIf(url === undefined)('fork summaries attribute security pool fork even
 		].entries())
 			await connection`INSERT INTO universe_events (chain_id, block_hash, tx_hash, log_index, block_number, universe_id, event_name, parent_universe_id, canonical) VALUES (${chainId}, ${hash}, ${hash}, ${index}, 1, ${universe}, 'UniverseInitialized', ${parent}, true)`
 		const branch = (universe: string) => `${coordinator}:${universe}`
-		// ForkFrozen, BranchChosen and NeutralCashRecovered name the forked universe; BranchStarted and BranchActivated name a child.
+		// ForkFrozen and BranchChosen name the forked universe; BranchStarted and BranchActivated name a child.
 		const events: ReadonlyArray<readonly [string, string, Record<string, unknown>]> = [
 			['1', 'UniverseForked', { universeId: '1', forker: ownerA }],
 			[branch('1'), 'ForkFrozen', { universeId: '1' }],
@@ -87,7 +87,7 @@ test.skipIf(url === undefined)('fork summaries attribute security pool fork even
 		await connection`INSERT INTO blocks (chain_id, number, hash, canonical, timestamp) VALUES (${chainId}, 2, ${laterHash}, true, now())`
 		await insertBurn('2', '11', coordinator, 2, laterHash, laterHash, 1)
 		await connection`INSERT INTO fork_migration_events (chain_id, block_hash, tx_hash, log_index, block_number, universe_identity, event_name, event_data, canonical) VALUES
-			(${chainId}, ${laterHash}, ${laterHash}, 2, 2, ${branch('2')}, 'BranchStarted', '{"universeId":"2"}', true),
+			(${chainId}, ${laterHash}, ${laterHash}, 2, 2, ${branch('2')}, 'BranchActivated', '{"universeId":"2"}', true),
 			(${chainId}, ${otherTx}, ${otherTx}, 1, 3, '3', 'UniverseForked', ${JSON.stringify({ universeId: '3', forker: ownerC, migrationRepBalanceAttoRep: String(80n) })}::text::jsonb, true)`
 		const initiator = { chainId, address: ownerC, limit: 1, lpOffset: 0, forkOffset: 0, reportOffset: 0 }
 		expect((await addressSecurityPoolRows(connection, { ...initiator, snapshotBlock: '3' })).forkRows).toEqual([expect.objectContaining({ universe_identity: '3', event_name: 'UniverseForked', event_data: expect.objectContaining({ migrationRepBalanceAttoRep: String(80n) }) })])

@@ -12,9 +12,9 @@ type TradingLegFilter = {
 // One row per trading action in an Augur AMM market. CompleteSetsFunded adds purchase fees and identifies the funded
 // recipient when the pool minted shares through Security Pool Settlement. The pair's
 // Swap or liquidity event in the same transaction, sent by the same minter or redeemer, identifies a router enter,
-// exit, or ETH-funded liquidity action. A minter or redeemer whose share balance is unchanged by the transaction is a
+// exit, or collateral-funded liquidity action. A minter or redeemer whose share balance is unchanged by the transaction is a
 // pass-through such as the router, so the action belongs to the single account it forwarded shares to or received
-// shares from. Pair events not linked to a complete-set event are share-for-share actions without an ETH amount.
+// shares from. Pair events not linked to a complete-set event are share-for-share actions without a collateral amount.
 const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 	const { chainId, asOfBlock } = filter
 	const markets = filter.markets === undefined ? null : JSON.stringify(filter.markets)
@@ -60,7 +60,7 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 						WHERE deposit.chain_id = log.chain_id AND deposit.block_hash = log.block_hash AND deposit.tx_hash = log.tx_hash
 							AND deposit.canonical AND deposit.event_name = 'Deposit' AND deposit.log_index < log.log_index
 							AND recipient.address = lower(funding.arguments->>'recipient')
-							AND (deposit.arguments->>'wad')::numeric = (funding.arguments->>'cashAttoEth')::numeric + (funding.arguments->>'purchaseFeeAttoEth')::numeric
+							AND (deposit.arguments->>'wad')::numeric = (funding.arguments->>'cashRawCollateral')::numeric + (funding.arguments->>'purchaseFeeRawCollateral')::numeric
 							AND NOT EXISTS (
 								SELECT 1 FROM logs prior WHERE prior.chain_id = log.chain_id AND prior.block_hash = log.block_hash AND prior.tx_hash = log.tx_hash
 									AND prior.canonical AND prior.event_name = 'CompleteSetsFunded' AND lower(prior.arguments->>'recipient') = recipient.address
@@ -73,13 +73,13 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 						WHERE withdrawal.chain_id = log.chain_id AND withdrawal.block_hash = log.block_hash AND withdrawal.tx_hash = log.tx_hash
 							AND withdrawal.canonical AND withdrawal.event_name = 'Withdrawal' AND withdrawal.log_index > log.log_index AND withdrawal.log_index < payout.log_index
 							AND lower(withdrawal.arguments->>'src') = lower(log.arguments->>'redeemer')
-							AND withdrawal.arguments->>'wad' = log.arguments->>'settlementCollateralRedeemedAttoEth'
+							AND withdrawal.arguments->>'wad' = log.arguments->>'settlementRedeemedRawCollateral'
 					) AS native_collateral,
 				CASE WHEN (tx.to_address = funding.emitter_address AND action.function_name = 'createCompleteSet')
 					OR (router.address = lower(funding.arguments->>'recipient') AND action.function_name IN ('enterPosition', 'provideLiquidity')) THEN tx.from_address END AS payer,
 				lower(COALESCE(funding.arguments->>'recipient', log.arguments->>'creator', log.arguments->>'redeemer')) AS actor,
-				(CASE log.event_name WHEN 'CompleteSetCreated' THEN log.arguments->>'settlementCollateralProvidedAttoEth' ELSE log.arguments->>'settlementCollateralRedeemedAttoEth' END)::numeric
-					+ COALESCE((funding.arguments->>'purchaseFeeAttoEth')::numeric, 0) AS eth,
+				(CASE log.event_name WHEN 'CompleteSetCreated' THEN log.arguments->>'settlementProvidedRawCollateral' ELSE log.arguments->>'settlementRedeemedRawCollateral' END)::numeric
+					+ COALESCE((funding.arguments->>'purchaseFeeRawCollateral')::numeric, 0) AS raw_collateral,
 				(CASE log.event_name WHEN 'CompleteSetCreated' THEN log.arguments->>'completeSetsMintedAttoShares' WHEN 'CompleteSetRedeemed' THEN log.arguments->>'completeSetsBurnedAttoShares' ELSE log.arguments->>'winningSharesBurnedAttoShares' END)::numeric AS sets
 			FROM ledgers market
 			JOIN logs log ON log.chain_id = ${chainId} AND log.emitter_address = market.pool_address AND log.canonical AND log.block_number <= ${asOfBlock}
@@ -97,13 +97,13 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 					AND delivery.log_index > log.log_index AND delivery.log_index < funded.log_index
 					AND lower(delivery.arguments->>'operator') = log.emitter_address AND lower(delivery.arguments->>'from') = '0x0000000000000000000000000000000000000000'
 					AND lower(delivery.arguments->>'to') = lower(funded.arguments->>'recipient')
-					AND delivery.arguments->'ids' = jsonb_build_array((market.universe_id * 256)::text, (market.universe_id * 256 + 1)::text, (market.universe_id * 256 + 2)::text)
+					AND delivery.arguments->'ids' = (SELECT jsonb_agg(token_id::text ORDER BY outcome) FROM share_token_ids WHERE universe_id = market.universe_id)
 					AND delivery.arguments->'values' = jsonb_build_array(funded.arguments->>'shares', funded.arguments->>'shares', funded.arguments->>'shares')
 				WHERE funded.chain_id = log.chain_id AND funded.block_hash = log.block_hash AND funded.tx_hash = log.tx_hash
 					AND funded.canonical AND funded.event_name = 'CompleteSetsFunded' AND funded.log_index > log.log_index
 					AND funded.arguments->>'questionId' = pool.question_id::text AND funded.arguments->>'universeId' = market.universe_id::text
 					AND funded.arguments->>'shares' = log.arguments->>'completeSetsMintedAttoShares'
-					AND funded.arguments->>'cashAttoEth' = log.arguments->>'settlementCollateralProvidedAttoEth'
+					AND funded.arguments->>'cashRawCollateral' = log.arguments->>'settlementProvidedRawCollateral'
 					AND NOT EXISTS (
 						SELECT 1 FROM logs other WHERE other.chain_id = log.chain_id AND other.block_hash = log.block_hash AND other.tx_hash = log.tx_hash
 							AND other.canonical AND other.emitter_address = log.emitter_address AND other.event_name = 'CompleteSetCreated'
@@ -191,7 +191,7 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 						AND CASE WHEN pool_event.event_name = 'CompleteSetCreated' THEN transfer.log_index > pool_event.log_index
 							ELSE pool_event.payout_log_index IS NULL OR transfer.log_index <= pool_event.payout_log_index END
 				), market_moves AS (
-					SELECT * FROM moves WHERE trunc(id / 256) = pool_event.universe_id AND sender <> receiver
+					SELECT * FROM moves WHERE id IN (SELECT token_id FROM share_token_ids WHERE universe_id = pool_event.universe_id) AND sender <> receiver
 				)
 				SELECT
 					EXISTS (
@@ -230,8 +230,8 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 				WHEN companion_name = 'Swap' THEN sets + (companion_data->>'amountIn')::numeric
 				ELSE sets
 			END AS shares,
-			CASE WHEN event_name = 'CompleteSetCreated' THEN eth ELSE 0 END AS eth_in,
-			CASE WHEN event_name = 'CompleteSetCreated' THEN 0 ELSE eth END AS eth_out,
+			CASE WHEN event_name = 'CompleteSetCreated' THEN raw_collateral ELSE 0 END AS paid_raw_collateral,
+			CASE WHEN event_name = 'CompleteSetCreated' THEN 0 ELSE raw_collateral END AS received_raw_collateral,
 			companion_log_index, native_collateral
 		FROM pool_legs
 		WHERE ${markets}::text IS NULL OR pair_address IN (SELECT pair_address FROM requested_pairs)
@@ -239,37 +239,10 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 		SELECT pair_event.pair_address, pair_event.pool_address, pair_event.block_hash, pair_event.tx_hash, pair_event.block_number, pair_event.log_index, pair_event.timestamp_seconds,
 			CASE pair_event.event_name WHEN 'Swap' THEN 'swap' WHEN 'LiquidityRemoved' THEN 'remove-liquidity' ELSE 'add-liquidity' END AS kind,
 			CASE WHEN pair_event.event_name <> 'Swap' THEN NULL WHEN pair_event.event_data->>'yesForNo' = 'true' THEN 'NO' ELSE 'YES' END AS side,
-			pair_event.recipient AS account, NULL::text AS payout_recipient, COALESCE(lp_funder.owner, pair_event.caller) AS input_owner, NULL::integer AS mint_log_index, NULL::text AS pool_actor,
+			pair_event.recipient AS account, NULL::text AS payout_recipient, pair_event.caller AS input_owner, NULL::integer AS mint_log_index, NULL::text AS pool_actor,
 			(CASE WHEN pair_event.event_name = 'Swap' THEN pair_event.event_data->>'amountOut' ELSE pair_event.event_data->>'liquidity' END)::numeric AS shares,
-			NULL::numeric AS eth_in, NULL::numeric AS eth_out, NULL::integer AS companion_log_index, false AS native_collateral
+			NULL::numeric AS paid_raw_collateral, NULL::numeric AS received_raw_collateral, NULL::integer AS companion_log_index, false AS native_collateral
 		FROM pair_events pair_event
-		LEFT JOIN LATERAL (
-			-- The permit router pulls LP and then burns it without another pair Transfer between those two logs.
-			SELECT lower(pull.event_data->>'from') AS owner
-			FROM contracts router
-			CROSS JOIN LATERAL (
-				SELECT event.log_index, event.event_data FROM amm_trade_events event
-				WHERE event.chain_id = ${chainId} AND event.market_address = pair_event.pair_address
-					AND event.block_hash = pair_event.block_hash AND event.tx_hash = pair_event.tx_hash
-					AND event.canonical AND event.event_name = 'Transfer' AND event.log_index < pair_event.log_index
-				ORDER BY event.log_index DESC LIMIT 1
-			) burn
-			CROSS JOIN LATERAL (
-				SELECT event.event_data FROM amm_trade_events event
-				WHERE event.chain_id = ${chainId} AND event.market_address = pair_event.pair_address
-					AND event.block_hash = pair_event.block_hash AND event.tx_hash = pair_event.tx_hash
-					AND event.canonical AND event.event_name = 'Transfer' AND event.log_index < burn.log_index
-				ORDER BY event.log_index DESC LIMIT 1
-			) pull
-			WHERE pair_event.event_name = 'LiquidityRemoved' AND router.chain_id = ${chainId} AND router.canonical
-				AND router.address = pair_event.caller AND router.kind = 'ammRouter'
-				AND lower(burn.event_data->>'from') = router.address
-				AND lower(burn.event_data->>'to') = '0x0000000000000000000000000000000000000000'
-				AND lower(pull.event_data->>'to') = router.address
-				AND lower(pull.event_data->>'from') NOT IN (router.address, '0x0000000000000000000000000000000000000000')
-				AND burn.event_data->>'value' = pair_event.event_data->>'liquidity'
-				AND pull.event_data->>'value' = pair_event.event_data->>'liquidity'
-		) lp_funder ON true
 		WHERE (${markets}::text IS NULL OR pair_event.pair_address IN (SELECT pair_address FROM requested_pairs))
 			AND NOT EXISTS (
 			SELECT 1 FROM pool_legs WHERE pool_legs.pair_address = pair_event.pair_address AND pool_legs.block_hash = pair_event.block_hash
@@ -291,8 +264,8 @@ export type TradingActivityQuery = {
 export const tradingActivityRows = async (sql: SQL, query: TradingActivityQuery) => {
 	const { cursorBlock, cursorLog, cursorTx, queryLimit } = query
 	return await sql`
-		SELECT leg.block_hash, leg.tx_hash, leg.block_number::text, leg.log_index, leg.timestamp_seconds::text, leg.kind, leg.side, leg.account, leg.payout_recipient, CASE WHEN leg.eth_in > 0 THEN leg.input_owner END AS payer_address,
-			leg.shares::text, leg.eth_in::text AS eth_in_atto_eth, leg.eth_out::text AS eth_out_atto_eth, leg.native_collateral, network.explorer_base_url,
+		SELECT leg.block_hash, leg.tx_hash, leg.block_number::text, leg.log_index, leg.timestamp_seconds::text, leg.kind, leg.side, leg.account, leg.payout_recipient, CASE WHEN leg.paid_raw_collateral > 0 THEN leg.input_owner END AS payer_address,
+			leg.shares::text, leg.paid_raw_collateral::text AS paid_raw_collateral, leg.received_raw_collateral::text AS received_raw_collateral, leg.native_collateral, network.explorer_base_url,
 			(SELECT state.read_result->'collateral' FROM entity_state_snapshots state
 			 JOIN amm_markets market ON market.chain_id = state.chain_id AND market.pool_address = state.entity_identity AND market.canonical
 			 WHERE state.chain_id = ${query.chainId} AND market.pair_address = leg.pair_address AND state.entity_type = 'pool' AND state.canonical AND state.read_status = 'success' AND state.block_number <= ${query.asOfBlock}
@@ -304,7 +277,7 @@ export const tradingActivityRows = async (sql: SQL, query: TradingActivityQuery)
 	`
 }
 
-// Traded volume counts router enters and exits: the ETH that bought a position and the ETH its sale returned.
+// Traded volume counts router enters and exits: the collateral paid to enter a position and received on exit.
 export const tradingVolumeRows = async (sql: SQL, query: TradingLegFilter & { readonly asOfTimestamp: string }) =>
 	await sql`
 		SELECT leg.pair_address,
@@ -312,11 +285,11 @@ export const tradingVolumeRows = async (sql: SQL, query: TradingLegFilter & { re
 			 JOIN amm_markets market ON market.chain_id = state.chain_id AND market.pool_address = state.entity_identity AND market.canonical
 			 WHERE state.chain_id = ${query.chainId} AND market.pair_address = leg.pair_address AND state.entity_type = 'pool' AND state.canonical AND state.read_status = 'success' AND state.block_number <= ${query.asOfBlock}
 			 ORDER BY state.block_number DESC, state.observed_at DESC LIMIT 1) AS collateral,
-			COALESCE(sum(COALESCE(leg.eth_in, 0) + COALESCE(leg.eth_out, 0)) FILTER (WHERE leg.kind IN ('enter', 'exit')), 0)::text AS eth_volume_atto_eth,
-			COALESCE(sum(COALESCE(leg.eth_in, 0) + COALESCE(leg.eth_out, 0)) FILTER (WHERE leg.kind IN ('enter', 'exit') AND leg.timestamp_seconds >= ${query.asOfTimestamp}::bigint - 86400), 0)::text AS eth_volume_24h_atto_eth,
-			COALESCE(sum(COALESCE(leg.eth_in, 0) + COALESCE(leg.eth_out, 0)) FILTER (WHERE leg.kind IN ('enter', 'exit') AND leg.timestamp_seconds >= ${query.asOfTimestamp}::bigint - 604800), 0)::text AS eth_volume_7d_atto_eth,
-			count(*) FILTER (WHERE leg.kind IN ('enter', 'exit'))::integer AS eth_trade_count,
-			count(*) FILTER (WHERE leg.kind IN ('enter', 'exit') AND leg.timestamp_seconds >= ${query.asOfTimestamp}::bigint - 86400)::integer AS eth_trade_count_24h
+			COALESCE(sum(COALESCE(leg.paid_raw_collateral, 0) + COALESCE(leg.received_raw_collateral, 0)) FILTER (WHERE leg.kind IN ('enter', 'exit')), 0)::text AS volume_raw_collateral,
+			COALESCE(sum(COALESCE(leg.paid_raw_collateral, 0) + COALESCE(leg.received_raw_collateral, 0)) FILTER (WHERE leg.kind IN ('enter', 'exit') AND leg.timestamp_seconds >= ${query.asOfTimestamp}::bigint - 86400), 0)::text AS volume_24h_raw_collateral,
+			COALESCE(sum(COALESCE(leg.paid_raw_collateral, 0) + COALESCE(leg.received_raw_collateral, 0)) FILTER (WHERE leg.kind IN ('enter', 'exit') AND leg.timestamp_seconds >= ${query.asOfTimestamp}::bigint - 604800), 0)::text AS volume_7d_raw_collateral,
+			count(*) FILTER (WHERE leg.kind IN ('enter', 'exit'))::integer AS collateral_trade_count,
+			count(*) FILTER (WHERE leg.kind IN ('enter', 'exit') AND leg.timestamp_seconds >= ${query.asOfTimestamp}::bigint - 86400)::integer AS collateral_trade_count_24h
 		FROM (${tradingLegs(sql, query)}) leg
 		GROUP BY leg.pair_address
 	`
@@ -338,17 +311,17 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 		WITH account_legs AS (
 			${tradingLegs(sql, { chainId, asOfBlock, account })}
 		), flows AS (
-			SELECT leg.pool_address, sum(CASE WHEN leg.input_owner = ${account} THEN COALESCE(leg.eth_in, 0) ELSE 0 END) AS eth_in, sum(CASE WHEN COALESCE(leg.payout_recipient, leg.account) = ${account} THEN COALESCE(leg.eth_out, 0) ELSE 0 END) AS eth_out, count(*)::integer AS action_count,
+			SELECT leg.pool_address, sum(CASE WHEN leg.input_owner = ${account} THEN COALESCE(leg.paid_raw_collateral, 0) ELSE 0 END) AS paid_raw_collateral, sum(CASE WHEN COALESCE(leg.payout_recipient, leg.account) = ${account} THEN COALESCE(leg.received_raw_collateral, 0) ELSE 0 END) AS received_raw_collateral, count(*)::integer AS action_count,
 				max(leg.block_number) AS last_block
 			FROM account_legs leg
-			WHERE leg.account = ${account} OR leg.payout_recipient = ${account} OR (leg.eth_in > 0 AND leg.input_owner = ${account})
+			WHERE leg.account = ${account} OR leg.payout_recipient = ${account} OR (leg.paid_raw_collateral > 0 AND leg.input_owner = ${account})
 			GROUP BY leg.pool_address
 		), markets AS (
 			SELECT market.pair_address, market.pool_address, market.share_token_address, market.universe_id, market.fee_bps, market.block_number, market.log_index
 			FROM amm_markets market
 			WHERE market.chain_id = ${chainId} AND market.canonical AND market.block_number <= ${asOfBlock}
 		), share_moves AS (
-			SELECT transfer.block_hash, transfer.tx_hash, transfer.log_index, lower(transfer.arguments->>'from') AS sender, transfer.emitter_address AS token, trunc(item.id::numeric / 256) AS universe_id, mod(item.id::numeric, 256) AS outcome,
+			SELECT transfer.block_hash, transfer.tx_hash, transfer.log_index, lower(transfer.arguments->>'from') AS sender, transfer.emitter_address AS token, identity.universe_id, identity.outcome,
 				CASE WHEN lower(transfer.arguments->>'to') = ${account} THEN item.amount::numeric ELSE -item.amount::numeric END AS delta
 			FROM logs transfer
 			JOIN blocks block ON block.chain_id = transfer.chain_id AND block.hash = transfer.block_hash AND block.canonical
@@ -359,6 +332,7 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 				FROM jsonb_array_elements(CASE WHEN transfer.event_name = 'TransferBatch' THEN transfer.arguments->'ids' ELSE '[]'::jsonb END) WITH ORDINALITY ids(value, n)
 				JOIN jsonb_array_elements(CASE WHEN transfer.event_name = 'TransferBatch' THEN transfer.arguments->'values' ELSE '[]'::jsonb END) WITH ORDINALITY amounts(value, n) USING (n)
 			) item
+			JOIN share_token_ids identity ON identity.token_id = item.id::numeric
 			WHERE transfer.chain_id = ${chainId} AND transfer.canonical AND transfer.block_number <= ${asOfBlock}
 				AND transfer.event_name IN ('TransferSingle', 'TransferBatch')
 				AND (lower(transfer.arguments->>'to') = ${account}) <> (lower(transfer.arguments->>'from') = ${account})
@@ -383,7 +357,7 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 			WHERE lp.balance <> 0 GROUP BY market.pool_address
 		), positions AS (
 			-- Prefer the pair whose LP tokens the account holds, or the first registered pair for share-only positions.
-			SELECT DISTINCT ON (market.pool_address) market.*, COALESCE(flows.eth_in, 0) AS eth_in, COALESCE(flows.eth_out, 0) AS eth_out, COALESCE(flows.action_count, 0) AS action_count,
+			SELECT DISTINCT ON (market.pool_address) market.*, COALESCE(flows.paid_raw_collateral, 0) AS paid_raw_collateral, COALESCE(flows.received_raw_collateral, 0) AS received_raw_collateral, COALESCE(flows.action_count, 0) AS action_count,
 				COALESCE(share.invalid, 0) AS invalid, COALESCE(share.yes, 0) AS yes, COALESCE(share.no, 0) AS no, COALESCE(lp.balance, 0) AS lp_balance
 			FROM markets market
 			LEFT JOIN flows ON flows.pool_address = market.pool_address
@@ -413,8 +387,8 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 							AND leg.pair_address = incoming.market_address AND leg.tx_hash = incoming.tx_hash AND leg.block_hash = incoming.block_hash AND ${matchingPairOperation}
 					)))) AS unknown_transfer_basis,
 			lifecycle.read_result->'settlementClaim' AS settlement_claim,
-			lifecycle.read_result->>'questionSettlementAttoEth' AS sampled_redemption_atto_eth, lifecycle.read_result->>'shareTokenSupplyAttoShares' AS sampled_share_supply,
-			position.eth_in::text AS cost_basis_atto_eth, position.eth_out::text AS proceeds_atto_eth, position.action_count,
+			lifecycle.read_result->>'questionSettlementRawCollateral' AS sampled_redemption_raw_collateral, lifecycle.read_result->>'shareTokenSupplyAttoShares' AS sampled_share_supply,
+			position.paid_raw_collateral::text AS cost_basis_raw_collateral, position.received_raw_collateral::text AS proceeds_raw_collateral, position.action_count,
 			position.invalid::text AS invalid_atto_shares, position.yes::text AS yes_atto_shares, position.no::text AS no_atto_shares,
 			position.lp_balance::text AS lp_tokens, inventory.pair_count AS lp_pair_count, inventory.incomplete AS incomplete_lp,
 			inventory.positions AS lp_token_positions,
@@ -425,7 +399,7 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 			(reserve.no_reserve_atto_shares + COALESCE(reserve_moves.no_delta, 0))::text AS no_reserve,
 			GREATEST(reserve.block_number, reserve_moves.last_block)::text AS reserve_block,
 			supply_state.supply::text AS share_supply_atto_shares, supply_state.block_number::text AS share_supply_block,
-			collateral_state.collateral::text AS settlement_collateral_atto_eth, collateral_state.block_number::text AS settlement_collateral_block,
+			collateral_state.collateral::text AS settlement_raw_collateral, collateral_state.block_number::text AS settlement_collateral_block,
 			lifecycle.read_result->'collateral' AS collateral, question.end_time::text AS question_end_time, lifecycle.block_number::text AS pool_read_block, lifecycle.read_result->>'systemState' AS pool_system_state,
 			lifecycle.read_result->>'escalationResolved' AS pool_escalation_resolved,
 			system_event.state->>'systemState' AS system_state_event, system_event.block_number::text AS system_state_event_block,
@@ -451,11 +425,11 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 		LEFT JOIN LATERAL (
 			-- Sync anchors the pair balances. Later share transfers can change them without another pair event.
 			SELECT
-				sum(move.delta) FILTER (WHERE move.token_id = (position.universe_id * 256 + 1)::text) AS yes_delta,
-				sum(move.delta) FILTER (WHERE move.token_id = (position.universe_id * 256 + 2)::text) AS no_delta,
+				sum(move.delta) FILTER (WHERE move.outcome = 1) AS yes_delta,
+				sum(move.delta) FILTER (WHERE move.outcome = 2) AS no_delta,
 				max(move.block_number) AS last_block
 			FROM (
-				SELECT item.token_id, transfer.block_number,
+				SELECT identity.outcome, transfer.block_number,
 					CASE WHEN lower(transfer.arguments->>'to') = position.pair_address THEN item.amount::numeric ELSE -item.amount::numeric END AS delta
 				FROM logs transfer
 				CROSS JOIN LATERAL (
@@ -465,12 +439,13 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 					FROM jsonb_array_elements(CASE WHEN transfer.event_name = 'TransferBatch' THEN transfer.arguments->'ids' ELSE '[]'::jsonb END) WITH ORDINALITY ids(value, n)
 					JOIN jsonb_array_elements(CASE WHEN transfer.event_name = 'TransferBatch' THEN transfer.arguments->'values' ELSE '[]'::jsonb END) WITH ORDINALITY amounts(value, n) USING (n)
 				) item
+				JOIN share_token_ids identity ON identity.token_id = item.token_id::numeric AND identity.universe_id = position.universe_id
 				WHERE transfer.chain_id = ${chainId} AND transfer.canonical AND transfer.emitter_address = position.share_token_address
 					AND transfer.block_number BETWEEN reserve.block_number AND ${asOfBlock}
 					AND (transfer.block_number, transfer.log_index) > (reserve.block_number, reserve.log_index)
 					AND transfer.event_name IN ('TransferSingle', 'TransferBatch')
 					AND (lower(transfer.arguments->>'to') = position.pair_address) <> (lower(transfer.arguments->>'from') = position.pair_address)
-					AND item.token_id IN ((position.universe_id * 256 + 1)::text, (position.universe_id * 256 + 2)::text)
+					AND identity.outcome IN (1, 2)
 			) move WHERE move.delta <> 0
 		) reserve_moves ON reserve.block_number IS NOT NULL
 		LEFT JOIN LATERAL (
@@ -481,11 +456,11 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 		) supply_state ON true
 		LEFT JOIN LATERAL (
 			SELECT collateral, block_number FROM (
-				SELECT (state.state->>'resultingSettlementCollateralAttoEth')::numeric AS collateral, state.block_number, state.log_index FROM pool_state_events state
+				SELECT (state.state->>'resultingSettlementRawCollateral')::numeric AS collateral, state.block_number, state.log_index FROM pool_state_events state
 				WHERE state.chain_id = ${chainId} AND state.pool_address = position.pool_address AND state.canonical AND state.block_number <= ${asOfBlock}
-					AND state.state ? 'resultingSettlementCollateralAttoEth'
+					AND state.state ? 'resultingSettlementRawCollateral'
 				UNION ALL
-				SELECT snapshot.settlement_collateral_atto_eth, snapshot.block_number, snapshot.log_index FROM pool_snapshots snapshot
+				SELECT snapshot.settlement_raw_collateral, snapshot.block_number, snapshot.log_index FROM pool_snapshots snapshot
 				WHERE snapshot.chain_id = ${chainId} AND snapshot.pool_address = position.pool_address AND snapshot.canonical AND snapshot.block_number <= ${asOfBlock}
 			) candidate ORDER BY block_number DESC, log_index DESC LIMIT 1
 		) collateral_state ON true
@@ -511,7 +486,7 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 				AND game.event_name = 'EscalationGameSet'
 			ORDER BY game.block_number DESC, game.log_index DESC, snapshot.block_number DESC, snapshot.observed_at DESC LIMIT 1
 		) escalation ON true
-		ORDER BY position.eth_in DESC, position.pair_address
+		ORDER BY position.paid_raw_collateral DESC, position.pair_address
 		LIMIT 251
 	`
 }

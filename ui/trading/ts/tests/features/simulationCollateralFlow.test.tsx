@@ -1,4 +1,4 @@
-import { statoblast_questions_QuestionLedger_QuestionLedger, statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
+import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed, statoblast_questions_QuestionLedger_QuestionLedger, statoblast_securityPool_SecurityPool_SecurityPool } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { act } from 'preact/test-utils'
 import { ABIS } from '@zoltar/ui-core-shared/abis.js'
@@ -54,7 +54,8 @@ describe('USDC on-chain UI funding flows', () => {
 			const market = initial.markets[0]
 			if (market?.collateral === undefined) throw new Error(`Missing token market: ${initial.markets[0]?.loadError}`)
 			expect(market.collateral).toMatchObject({ symbol: 'USDC', decimals: 6, native: false })
-			const coordinator = await read.readContract({ address: market.pool, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'priceFeed' })
+			const securityPool = await read.readContract({ address: market.pool, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'securityPool' })
+			const coordinator = await read.readContract({ address: securityPool, abi: statoblast_securityPool_SecurityPool_SecurityPool.abi, functionName: 'priceFeed', args: [0n] })
 			const acceptedPrice = await read.readContract({ address: coordinator, abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, functionName: 'lastPrice' })
 			expect(acceptedPrice).toBe(10n ** 36n / backend.repPerUsdcPrice)
 
@@ -150,7 +151,7 @@ describe('USDC on-chain UI funding flows', () => {
 						amount: '0.01',
 						submit: async estimate => {
 							if (estimate?.kind !== 'entry') throw new Error('Missing entry estimate')
-							const quote = await simulateEntry(client, configuration, market, account, 'YES', estimate.payAttoEth)
+							const quote = await simulateEntry(client, configuration, market, account, 'YES', estimate.payRawCollateral)
 							const hash = await submitFreshEntry(client, configuration, account, quote, async write => await write())
 							await read.waitForTransactionReceipt({ hash })
 							bought = true

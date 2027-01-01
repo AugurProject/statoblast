@@ -45,7 +45,6 @@ function userDeposit(depositIndex: bigint, amountAttoRep: bigint, cumulativeAmou
 function createReportingDetails(questionLedgerAddress: Address, overrides: Partial<ActiveReportingDetails> = {}): ActiveReportingDetails {
 	return {
 		bindingCapital: 10n,
-		settlementCollateralAttoEth: 1n,
 		currentRequiredBond: 2n,
 		currentTime: 150n,
 		escalationEndTime: 300n,
@@ -60,7 +59,7 @@ function createReportingDetails(questionLedgerAddress: Address, overrides: Parti
 		activationTime: 120n,
 		startBondAttoRep: 1n,
 		status: 'active',
-		totalCostAttoRep: 0n,
+		requiredSupportAttoRep: 0n,
 		systemState: 'operational',
 		universeId: 1n,
 		settlementState: 'locked',
@@ -268,7 +267,6 @@ describe('useReportingOperations', () => {
 	test('reportOutcome blocks pre-start contributions that would exceed the remaining selected-side threshold capacity', async () => {
 		const questionLedgerAddress = getAddress('0x00000000000000000000000000000000000000d0')
 		const latestDetails: ReportingDetails = {
-			settlementCollateralAttoEth: 1n,
 			currentTime: 150n,
 			forkThresholdAttoRep: 40n * ATTO_REP,
 			marketDetails: MARKET_DETAILS,
@@ -310,14 +308,17 @@ describe('useReportingOperations', () => {
 		expect(state().reportingFeedback?.status.detail).toBe('Only 20 REP remains before the selected side reaches the non-decision threshold.')
 	})
 
-	test('reportOutcome refresh blocks a newly closing response window before writing', async () => {
+	test.each([
+		['a newly closing response window', { currentTime: 299n, escalationEndTime: 300n }],
+		['a newly undecided dispute whose game still returns a later end date', { currentTime: 299n, escalationEndTime: 300_000n, hasReachedNonDecision: true }],
+	])('reportOutcome refresh blocks %s before writing', async (_state, overrides) => {
 		const pool = getAddress('0x00000000000000000000000000000000000000d0')
 		const reportOutcomeInQuestionLedger = mock(async () => {
 			throw new Error('Must not write')
 		})
 		const { state, setForm } = await renderOperations(
 			createReportingOperationsDependencies({
-				loadReportingDetails: mock(async () => createReportingDetails(pool, { currentTime: 299n, escalationEndTime: 300n })),
+				loadReportingDetails: mock(async () => createReportingDetails(pool, overrides)),
 				reportOutcomeInQuestionLedger,
 			}),
 		)
@@ -406,7 +407,7 @@ describe('useReportingOperations', () => {
 		expect(state().reportingForm.selectedOutcome).toBe('yes')
 	})
 
-	test('reportOutcome submits the offered start bond when a tie trims the accepted wallet amount below it', async () => {
+	test('reportOutcome submits the accepted amount when a tie trims the report below the start bond', async () => {
 		const questionLedgerAddress = getAddress('0x00000000000000000000000000000000000000d4')
 		const bond = 1n * ATTO_REP
 		const tiedDetails = createReportingDetails(questionLedgerAddress, {
@@ -429,9 +430,9 @@ describe('useReportingOperations', () => {
 			await state().onReportOutcome()
 		})
 		expect(reportOutcomeInQuestionLedger).toHaveBeenCalledTimes(1)
-		// The tie leaves the report one attoREP behind the leader, but the game's preview only accepts offers of at least the start bond.
+		// The tie leaves the report one attoREP behind the leader; later reports have no minimum, so that amount is the whole offer.
 		expect(submittedReviewAttoRep).toBe(bond - 1n)
-		expect(submittedMaximumAttoRep).toBe(bond)
+		expect(submittedMaximumAttoRep).toBe(bond - 1n)
 	})
 
 	test.each([true, false])('reportOutcome marks fork-triggering reports for review only when the displayed report already triggered the fork (displayed: %s)', async displayedTriggersFork => {
@@ -546,7 +547,7 @@ describe('useReportingOperations', () => {
 
 	test.each([
 		['poolForked', 'Claim winning deposits in the child question after it resolves.'],
-		['forkMigration', 'Set up the child questions in Fork & recovery. Your deposits carry to the child universes. Claim winning deposits there after resolution.'],
+		['forkMigration', 'Set up the child questions in the Fork tab. Your deposits carry to the child universes. Claim winning deposits there after resolution.'],
 	] as const)('withdrawEscalation explains what to do after a fork (%s)', async (systemState, reason) => {
 		const questionLedgerAddress = getAddress('0x00000000000000000000000000000000000000d1')
 		const loadReportingDetails = mock(async () => createReportingDetails(questionLedgerAddress, { systemState }))

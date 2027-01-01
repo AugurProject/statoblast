@@ -9,7 +9,7 @@ test('#1633 redemption review includes its own checkpoint before quoting collate
 		readContract: async () => 100n,
 		multicall: async parameters => {
 			expect(parameters.blockNumber).toBe(42n)
-			expect(parameters.contracts.map(call => call.functionName)).toEqual(['refreshSecurityPoolFees', 'attoSharesToAttoEth'])
+			expect(parameters.contracts.map(call => call.functionName)).toEqual(['refreshSecurityPoolFees', 'attoSharesToRawCollateral'])
 			return [undefined, 90n]
 		},
 	})

@@ -7,7 +7,7 @@ import { settleInterruptedCycle } from '../../src/runtime/scan-cycle.ts'
 import { unit } from '../support/security-pool-observation.ts'
 import { securityPoolTakeoverFixture } from '../support/security-pool-execution.ts'
 
-type Mode = 'healed' | 'unexplained' | 'authentication' | 'malformed' | 'disagreement' | 'reorg' | 'transport'
+type Mode = 'healed' | 'final question' | 'unexplained' | 'authentication' | 'malformed' | 'disagreement' | 'reorg' | 'transport'
 async function simulationFixture(mode: Mode) {
 	const { directory, observation, settings, state, wallet } = await securityPoolTakeoverFixture('security-pool-simulation-')
 	settings.strategy.maximumGasCostAttoEth = unit / 50n
@@ -26,15 +26,18 @@ async function simulationFixture(mode: Mode) {
 				if (method === 'eth_estimateGas') return Response.json({ id, jsonrpc: '2.0', result: '0x1e8480' })
 				if (method === 'eth_call') {
 					simulated = true
-					if (mode !== 'unexplained') {
+					// A question that becomes final before signing leaves the demand the refreshed plan sees.
+					if (mode === 'final question') observation.snapshot.demandRawCollateral -= unit
+					else if (mode !== 'unexplained') {
 						const position = observation.positions[0]
 						if (position === undefined) throw new Error('Fixture position missing')
 						position.maxHealthyPrice = observation.snapshot.liquidationPrice
+						position.liquidationStarted = 0n
 					}
 					if (mode === 'malformed' && index === 1) return Response.json({ id, jsonrpc: '2.0', result: 'malformed' })
 					if (mode === 'disagreement' && index === 1) return Response.json({ id, jsonrpc: '2.0', result: '0x' })
 					if (mode === 'transport') return new Response('Unavailable', { status: 503 })
-					return Response.json({ id, jsonrpc: '2.0', error: { code: -32000, message: 'execution reverted: Position does not need takeover' } })
+					return Response.json({ id, jsonrpc: '2.0', error: { code: -32000, message: 'execution reverted: Backing already covers demand' } })
 				}
 				unexpected.push(String(method))
 				return Response.json({ id, jsonrpc: '2.0', error: { code: -32601, message: 'Unexpected request' } })
@@ -63,8 +66,8 @@ async function simulationFixture(mode: Mode) {
 	}
 }
 
-test('real submission revalidates a healed security pool after simulation revert without pausing or signing', async () => {
-	const fixture = await simulationFixture('healed')
+test.each(['healed', 'final question'] as const)('real submission revalidates a security pool (%s) after simulation revert without pausing or signing', async mode => {
+	const fixture = await simulationFixture(mode)
 	try {
 		const error: unknown = await fixture.run().then(
 			() => undefined,

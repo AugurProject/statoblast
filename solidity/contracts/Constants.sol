@@ -9,7 +9,7 @@ library Constants {
 	/// @dev The one response period after a fork-relevant event: the Escalation Game activation delay,
 	/// the initial reporting response window and the minimum resolution fee period must all use this value (#1479).
 	uint48 constant FORK_RESPONSE_DELAY = 3 days;
-	uint256 constant ESCALATION_TIME_LENGTH = 7 weeks;
+	uint256 constant ESCALATION_DURATION = 7 weeks;
 	/// @dev Escalation winners receive this share of binding capital as the escalation reward and the rest of the
 	/// denominator is burned. Fork-child solvency requires MINIMUM_FORK_BURN_DIVISOR >=
 	/// 2 * ESCALATION_PAYOUT_DENOMINATOR / (ESCALATION_PAYOUT_DENOMINATOR - ESCALATION_REWARD_NUMERATOR).

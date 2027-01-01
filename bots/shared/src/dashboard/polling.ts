@@ -94,3 +94,37 @@ export async function waitForProfileReconnect(check: () => Promise<ProfileReconn
 	}
 	onTimeout()
 }
+
+// Keep the revision the operator started editing. Background polls must not silently
+// authorize an old form against a different operator's changes.
+export function dashboardMutationRevision() {
+	let revision: string | undefined
+	const header = 'x-operator-revision'
+	return {
+		prepare(path: string, options?: RequestInit) {
+			if (revision === undefined || (options?.method !== 'PUT' && path !== '/api/executor-deployment')) return options
+			const headers = new Headers(options?.headers)
+			headers.set(header, revision)
+			// A timed-out profile switch may already have restarted the server. The
+			// dashboard keeps edits locked while it reloads the target profile.
+			if (path === '/api/network-profile')
+				options?.signal?.addEventListener(
+					'abort',
+					() => {
+						revision = undefined
+					},
+					{ once: true },
+				)
+			return { ...options, headers }
+		},
+		observe(path: string, options: RequestInit | undefined, response: Response) {
+			if (path === '/api/network-profile' && response.ok) {
+				// The replacement dashboard starts with its own generation.
+				revision = undefined
+				return
+			}
+			const next = response.headers?.get(header)
+			if (next && ((path === '/api/state' && revision === undefined) || options?.method === 'PUT' || path === '/api/executor-deployment')) revision = next
+		},
+	}
+}

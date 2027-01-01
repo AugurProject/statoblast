@@ -6,7 +6,7 @@ import { initialRuntimeState } from '../../src/state/operator-state.ts'
 import { securityPoolObservation, securityPoolSettings, unit } from '../support/security-pool-observation.ts'
 import { createWalletClient, createRpcEndpointPool, decodeFunctionData, privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
-import { securityPoolCapitalLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
 
 function fixture() {
@@ -36,22 +36,22 @@ function fixture() {
 test('earned fees are claimed in a single transaction only when claim cost is covered', async () => {
 	const f = fixture()
 	await expect(f.run()).rejects.toThrow('cover claim gas')
-	f.observation.snapshot.ownerAccount.feesAttoEth = unit
-	f.observation.snapshot.accruedFeesAttoEth = unit
+	f.observation.snapshot.ownerAccount.feesRawCollateral = unit
+	f.observation.snapshot.accruedFeesRawCollateral = unit
 	await f.run()
 	expect(f.calls).toHaveLength(1)
 	const call = f.calls[0]
 	if (call === undefined) throw new Error('Claim missing')
 	expect(call.value).toBe(0n)
-	const decoded = decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: call.data })
+	const decoded = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: call.data })
 	expect(decoded.functionName).toBe('claimEarnings')
 	expect(decoded.args).toEqual([f.owner])
 })
 
 test('earnings collection never runs during pending recovery', async () => {
 	const f = fixture()
-	f.observation.snapshot.ownerAccount.feesAttoEth = unit
-	f.observation.snapshot.accruedFeesAttoEth = unit
+	f.observation.snapshot.ownerAccount.feesRawCollateral = unit
+	f.observation.snapshot.accruedFeesRawCollateral = unit
 	f.state.pendingTransactions.push({
 		hash: `0x${'ab'.repeat(32)}`,
 		kind: 'deposit',
@@ -71,7 +71,7 @@ test('earnings collection never runs during pending recovery', async () => {
 
 test('#1496: uncredited position earnings cover the claim cost', async () => {
 	const f = fixture()
-	f.observation.snapshot.accruedFeesAttoEth = unit
+	f.observation.snapshot.accruedFeesRawCollateral = unit
 	await f.run()
 	expect(f.calls).toHaveLength(1)
 })

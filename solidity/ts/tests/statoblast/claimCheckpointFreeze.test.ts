@@ -5,6 +5,7 @@ import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { getRepTokenAddress, getZoltarNonDecisionThreshold } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { useSecurityPoolFixture } from './securityPoolFixture'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 describe('Reporter claims: immutable security pool own-fork source', () => {
 	const fixture = useSecurityPoolFixture()
@@ -16,8 +17,8 @@ describe('Reporter claims: immutable security pool own-fork source', () => {
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
 		for (const outcome of [1, 2]) await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [outcome, threshold] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'forkZoltarWithOwnEscalationGame', args: [pool] }))
-		await expect(owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [1, [0n]] })).rejects.toThrow()
+		await expect(submitDepositClaims(owner, pool, 1, [0n])).rejects.toThrow('Question not final')
 		await fixture.base.mockWindow.advanceTime(56n * 86_400n)
-		await expect(owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [1, [0n]] })).rejects.toThrow()
+		await expect(submitDepositClaims(owner, pool, 1, [0n])).rejects.toThrow('Question not final')
 	})
 })

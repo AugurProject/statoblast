@@ -1,16 +1,6 @@
 export const documentedEventSchemas: Array<{ name: string; parameters: string; sourcePath: string }> = [
 	{
-		name: 'SecurityPoolRecoveryRightsConsumed',
-		parameters: 'uint248 indexed universeId,address indexed holder,uint256 amountAttoShares,uint256 cumulativeAttoShares',
-		sourcePath: 'solidity/contracts/statoblast/tokens/ShareToken.sol',
-	},
-	{
-		name: 'SecurityPoolRecoveryRightsTransferred',
-		parameters: 'uint248 indexed universeId,address indexed from,address indexed to,uint256[3] amountsAttoShares',
-		sourcePath: 'solidity/contracts/statoblast/tokens/ShareToken.sol',
-	},
-	{
-		name: 'OrdinarySettlementInitialized',
+		name: 'GameSettlementInitialized',
 		parameters: 'BinaryOutcomes.BinaryOutcome indexed outcome,uint256 winningPrincipalAttoRep,uint256 reservedAttoRep',
 		sourcePath: 'solidity/contracts/statoblast/interfaces/IEscalationGame.sol',
 	},
@@ -46,38 +36,28 @@ export const documentedEventSchemas: Array<{ name: string; parameters: string; s
 	},
 	{
 		name: 'DeployChild',
-		parameters: 'address deployer,uint248 indexed universeId,uint256 indexed outcomeIndex,uint248 indexed childUniverseId,ReputationToken childReputationToken,uint256 childUniverseTheoreticalSupplyAttoRep',
+		parameters: 'address deployer,uint256 indexed universeId,uint256 indexed outcomeIndex,uint256 indexed childUniverseId,ReputationToken childReputationToken,uint256 childUniverseTheoreticalSupplyAttoRep',
 		sourcePath: 'solidity/contracts/Zoltar.sol',
 	},
 	{
 		name: 'SharedPriceFeedRegistered',
-		parameters: 'address indexed securityPool,uint248 indexed universeId,address indexed priceFeed',
+		parameters: 'address indexed securityPool,uint256 indexed universeId,address indexed priceFeed',
 		sourcePath: 'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol',
 	},
 	{
 		name: 'DeployQuestionLedger',
-		parameters: 'IQuestionLedger indexed questionLedger,SharedPoolPriceFeed priceFeed,IShareToken shareToken,IQuestionLedger indexed parent,uint248 indexed universeId,uint256 questionId,uint256 statoblastSecurityMultiplierBps,uint256 initialReportPriorityFeeAttoEthPerGas',
+		parameters: 'IQuestionLedger indexed questionLedger,SharedPoolPriceFeed priceFeed,IShareToken shareToken,IQuestionLedger indexed parent,uint256 indexed universeId,uint256 questionId,uint256 statoblastSecurityMultiplierBps,uint256 initialReportPriorityFeeAttoEthPerGas',
 		sourcePath: 'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol',
 	},
 	{
 		name: 'ReputationTokenInitialized',
-		parameters: 'uint248 indexed universeId,uint256 indexed repNumber,string name,string symbol,uint256 totalTheoreticalSupplyAttoRep',
+		parameters: 'uint256 indexed universeId,uint256 indexed repNumber,string name,string symbol,uint256 totalTheoreticalSupplyAttoRep',
 		sourcePath: 'solidity/contracts/ReputationToken.sol',
 	},
 	{
 		name: 'Burn',
 		parameters: 'address indexed account,uint256 valueAttoRep,uint256 totalTheoreticalSupplyAttoRep',
 		sourcePath: 'solidity/contracts/ReputationToken.sol',
-	},
-	{
-		name: 'AuthorizationUsed',
-		parameters: 'address indexed authorizer,bytes32 indexed nonce',
-		sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-	},
-	{
-		name: 'AuthorizationCanceled',
-		parameters: 'address indexed authorizer,bytes32 indexed nonce',
-		sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
 	},
 	{
 		name: 'SystemStateSet',
@@ -92,4 +72,4 @@ export const documentedEventSchemas: Array<{ name: string; parameters: string; s
 ]
 export const delegateEventDeclarationMirrors: Array<{ name: string; sourcePath: string }> = []
 export const assemblyEventEmissions: Array<{ dataArguments: string; indexedArguments: string; name: string; signature: string; signatureConstant: string; sourcePath: string }> = []
-export const referencedEventAbiFingerprint = '29fbbc9b0b86396b50df5e179144e472c9b8e703e89351b1510cbe9ec145ba96'
+export const referencedEventAbiFingerprint = 'fdbe20e10a2d663de2cbe9e792a9ab617be1266872b3305d0a504b9cb2b8ac9d'

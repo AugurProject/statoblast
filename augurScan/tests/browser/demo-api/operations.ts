@@ -1,5 +1,5 @@
 import { requiredArrayItem } from '../../../browser/api-decoding.ts'
-import { demoCapitalLedgers, demoCapitalPositions, demoFeeEconomics, demoLiquidations, demoQuestionFeeStreams } from './capital-fixtures.ts'
+import { demoUnderwriterLedgers, demoCapitalPositions, demoFeeEconomics, demoLiquidations, demoQuestionFeeStreams } from './capital-fixtures.ts'
 import { demoHash } from './chain-fixtures.ts'
 import type { DemoEnvironment } from './environment.ts'
 
@@ -71,7 +71,7 @@ export const demoOperations = (env: DemoEnvironment, chainId: string, atBlock?: 
 			bid_count: 18,
 			bidder_count: 11,
 			block_number: asOf.blockNumber,
-			start_data: { closesAt: String(BigInt(asOf.blockTimestamp) + 1_800n), lotAttoEth: 1000000n.toString(), targetLots: '20', inventoryAttoRep: String(5_000n * 10n ** 18n), maximumAttoRepPerLot: String(500n * 10n ** 18n) },
+			start_data: { closesAt: String(BigInt(asOf.blockTimestamp) + 1_800n), lotRawCollateral: 1000000n.toString(), targetLots: '20', inventoryAttoRep: String(5_000n * 10n ** 18n), maximumAttoRepPerLot: String(500n * 10n ** 18n) },
 		},
 	]
 	const cappedKpiCatalog = context.pageUrl.searchParams.get('operationsKpiCapped') === '1'
@@ -81,7 +81,7 @@ export const demoOperations = (env: DemoEnvironment, chainId: string, atBlock?: 
 	const auctionTemplate = requiredArrayItem(auctions, 0, 'Demo auction')
 	const allReports = cappedKpiCatalog ? [...Array.from({ length: 250 }, (_, index) => ({ ...reportTemplate, report_id: String(10_000 + index), lifecycle: { ...reportTemplate.lifecycle, state: 'Settled' } })), { ...settleableReport, report_id: '10250' }] : reports
 	const allEscalations = cappedKpiCatalog
-		? [...Array.from({ length: 250 }, (_, index) => ({ ...escalationTemplate, game_address: `0x${(index + 1).toString(16).padStart(40, '0')}`, event_name: index % 2 === 0 ? 'OrdinarySettlementInitialized' : 'NonDecisionReached' })), { ...escalationTemplate, game_address: `0x${(251).toString(16).padStart(40, '0')}` }]
+		? [...Array.from({ length: 250 }, (_, index) => ({ ...escalationTemplate, game_address: `0x${(index + 1).toString(16).padStart(40, '0')}`, event_name: index % 2 === 0 ? 'GameSettlementInitialized' : 'NonDecisionReached' })), { ...escalationTemplate, game_address: `0x${(251).toString(16).padStart(40, '0')}` }]
 		: escalations
 	const allAuctions = cappedKpiCatalog ? [...Array.from({ length: 250 }, (_, index) => ({ ...auctionTemplate, auction_address: `0x${(index + 1).toString(16).padStart(40, '0')}`, status: 'Finalized' })), { ...auctionTemplate, auction_address: `0x${(251).toString(16).padStart(40, '0')}` }] : auctions
 	const poolMetricsMode = context.pageUrl.searchParams.get('poolMetrics')
@@ -100,18 +100,18 @@ export const demoOperations = (env: DemoEnvironment, chainId: string, atBlock?: 
 					poolMetricsMode === 'unavailable'
 						? {}
 						: {
-								settlementCollateralAttoEth: String(42n * 10n ** 18n),
-								questionSettlementAttoEth: String(42n * 10n ** 18n),
+								settlementRawCollateral: String(42n * 10n ** 18n),
+								questionSettlementRawCollateral: String(42n * 10n ** 18n),
 								systemState: '0',
 								escalationResolved: false,
 								collateral: { address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2', symbol: 'WETH', decimals: 18 },
-								averageValueAttoEthPerShare: String(7n * 10n ** 17n),
+								averageRawCollateralPerShare: String(7n * 10n ** 17n),
 								shareTokenSupplyAttoShares: String(60n * 10n ** 18n),
 								securityMultiplierBps: '25000',
 							},
 			},
 		],
-		capitalLedgers: demoCapitalLedgers(asOf.blockNumber),
+		underwriterLedgers: demoUnderwriterLedgers(asOf.blockNumber),
 		capitalPositions: demoCapitalPositions(asOf.blockNumber),
 		capitalPositionTotal: 3,
 		recentLiquidations: demoLiquidations(asOf.blockNumber),

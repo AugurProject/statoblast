@@ -127,7 +127,7 @@ export const createOperationsRouteView = (deps: OperationsRouteViewDeps) => {
 		return disclosure
 	}
 
-	/** `collateral` denominates attoEth amounts for collateral-denominated entities such as auctions. */
+	/** `collateral` denominates raw collateral amounts for collateral-denominated entities such as auctions. */
 	const detailEvidenceRows = (items: readonly JsonRecord[], collateral?: CollateralUnit) =>
 		items.map(item => {
 			const eventName = String(item['event_name'] ?? item['semantic_event_kind'] ?? 'Protocol evidence')
@@ -190,11 +190,11 @@ export const createOperationsRouteView = (deps: OperationsRouteViewDeps) => {
 			return row
 		})
 
-	// Take-overs, cures and report operations carry the owners the API resolved; other capital events are shown as decoded.
+	// Take-overs, removals of unbacked commitment and report operations carry the owners the API resolved; other capital events are shown as decoded.
 	const capitalEvidenceRows = (items: readonly JsonRecord[]) =>
 		items.map(item => {
 			const owned = capitalEventPresentation(item)
-			if (owned === undefined && !['CommitmentTakenOver', 'CommitmentCured', 'ReportOperationAttempted'].includes(String(item['event_name']))) return detailEvidenceRows([item])[0] ?? operationRow('Capital event', 'Evidence unavailable', undefined, item['block_number'])
+			if (owned === undefined && !['CommitmentTakenOver', 'UnbackedCommitmentRemoved', 'ReportOperationAttempted'].includes(String(item['event_name']))) return detailEvidenceRows([item])[0] ?? operationRow('Capital event', 'Evidence unavailable', undefined, item['block_number'])
 			const row = operationRow(owned?.title ?? liquidationTitle(item), owned?.summary ?? liquidationSummary(item, { universe: false }), String(item['tx_hash'] ?? ''), item['block_number'])
 			row.append(rawEvidence(item))
 			return row

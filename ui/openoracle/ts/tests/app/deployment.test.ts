@@ -51,11 +51,11 @@ describe('OpenOracle deployment boundary', () => {
 		try {
 			const client = createClient()
 			for (const address of client.codes.keys()) client.codes.set(address, '0x')
-			const snapshot = await onchainStateDependencies.loadDeploymentStatusOracleSnapshot(client)
+			const snapshot = await onchainStateDependencies.loadDeploymentStatusReaderSnapshot(client)
 			expect(snapshot.applicationDeploymentComplete).toBe(false)
 			expect(snapshot.deploymentStatuses.every(step => !step.deployed)).toBe(true)
 			await expect(
-				onchainStateDependencies.loadDeploymentStatusOracleSnapshot({
+				onchainStateDependencies.loadDeploymentStatusReaderSnapshot({
 					getCode: async () => {
 						throw new Error('Read RPC unavailable')
 					},
@@ -66,11 +66,11 @@ describe('OpenOracle deployment boundary', () => {
 		}
 	})
 
-	test('is ready with no pool, auction, Zoltar or deployment-status-oracle contracts installed', async () => {
+	test('is ready with no pool, auction, Zoltar or deployment-status-reader contracts installed', async () => {
 		const restore = installActiveEnvironmentForTesting(createFakeBackend({ profile: MAINNET_NETWORK_PROFILE }))
 		try {
 			const client = createClient()
-			const snapshot = await onchainStateDependencies.loadDeploymentStatusOracleSnapshot(client)
+			const snapshot = await onchainStateDependencies.loadDeploymentStatusReaderSnapshot(client)
 			expect(snapshot.applicationDeploymentComplete).toBe(true)
 			expect(snapshot.deploymentStatuses.map(step => step.id)).toEqual(requiredIds)
 			expect(snapshot.deploymentStatuses.every(step => step.deployed)).toBe(true)
@@ -89,7 +89,7 @@ describe('OpenOracle deployment boundary', () => {
 	test.each(['proxyDeployer', 'multicall3', 'openOracle'] satisfies DeploymentStepId[])('blocks readiness when $0 is missing', async missingId => {
 		const restore = installActiveEnvironmentForTesting(createFakeBackend({ profile: MAINNET_NETWORK_PROFILE }))
 		try {
-			const snapshot = await onchainStateDependencies.loadDeploymentStatusOracleSnapshot(createClient(missingId))
+			const snapshot = await onchainStateDependencies.loadDeploymentStatusReaderSnapshot(createClient(missingId))
 			expect(snapshot.applicationDeploymentComplete).toBe(false)
 			expect(snapshot.deploymentStatuses.filter(step => !step.deployed).map(step => step.id)).toEqual([missingId])
 		} finally {
@@ -104,7 +104,7 @@ describe('OpenOracle deployment boundary', () => {
 			const step = onchainStateDependencies.getDeploymentSteps().find(candidate => candidate.id === id)
 			if (step === undefined) throw new Error(`Missing ${id} step`)
 			client.codes.set(step.address, '0x00')
-			await expect(onchainStateDependencies.loadDeploymentStatusOracleSnapshot(client)).rejects.toThrow(`Unexpected contract code for ${step.label}`)
+			await expect(onchainStateDependencies.loadDeploymentStatusReaderSnapshot(client)).rejects.toThrow(`Unexpected contract code for ${step.label}`)
 		} finally {
 			restore()
 		}

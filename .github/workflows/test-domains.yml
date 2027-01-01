@@ -119,6 +119,12 @@ jobs:
         with:
           name: application-test-timing-history-input
           path: .ci
+      # Each state is stored under a key of the files it was seeded from, so an older cache is reused only where it still applies.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: node_modules/.cache/zoltar-seeded-scenarios
+          key: ${{ runner.os }}-seeded-scenarios-v1-${{ matrix.shard }}-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-seeded-scenarios-v1-${{ matrix.shard }}-
       - name: Run balanced application shard
         env:
           ZOLTAR_USE_EXISTING_PRODUCTION_BUILD: "1"
@@ -126,6 +132,12 @@ jobs:
           ZOLTAR_TEST_TIMING_HISTORY: .ci/test-timings-application.json
           ZOLTAR_TEST_TIMING_OUTPUT: test-results/application-${{ matrix.shard }}.timing.json
         run: bun run test:run:balanced-shard -- --bail=1 --parallel=1 --domain=application --shard="${{ matrix.shard }}/4"
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: hashFiles('node_modules/.cache/zoltar-seeded-scenarios/**') != ''
+        with:
+          path: node_modules/.cache/zoltar-seeded-scenarios
+          # Unchanged content keeps its key, so a run that seeded nothing uploads nothing.
+          key: ${{ runner.os }}-seeded-scenarios-v1-${{ matrix.shard }}-${{ hashFiles('node_modules/.cache/zoltar-seeded-scenarios/**') }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -224,17 +236,39 @@ jobs:
           SOLIDITY_BYTECODE_COVERAGE_DIRECTORY: ${{ runner.temp }}/solidity-trace-smoke
         run: |
           bun ./tooling/testing/bun-test.mts --preload ./tooling/testing/finalize-solidity-coverage.mts \
-            solidity/ts/tests/coverage-attribution.test.ts \
-            solidity/ts/tests/coverageHelpers.test.ts \
+            solidity/ts/tests/coverage/coverageAttribution.test.ts \
+            solidity/ts/tests/coverage/coverageHelpers.test.ts \
             solidity/ts/tests/auditTradingMathFuzz.test.ts
           test -f "${SOLIDITY_BYTECODE_COVERAGE_DIRECTORY}/complete"
           test -s "${SOLIDITY_BYTECODE_COVERAGE_DIRECTORY}/coverage-summary.json"
           test -s "${SOLIDITY_BYTECODE_COVERAGE_DIRECTORY}/lcov.info"
 
+  arithmetic-proofs:
+    name: Arithmetic proofs
+    if: inputs.solidity
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-ci
+        with:
+          profile: root
+      - name: Prove the economics arithmetic with Z3
+        env:
+          Z3_RELEASE: z3-4.13.4-x64-glibc-2.35
+          Z3_SHA256: 93f91f9c6f4a00a041c19fc7a74adc1f441c8244ce70d486e19abcd89c6a014b
+          ZOLTAR_REQUIRE_Z3: "1"
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --output "${RUNNER_TEMP}/z3.zip" "https://github.com/Z3Prover/z3/releases/download/z3-4.13.4/${Z3_RELEASE}.zip"
+          echo "${Z3_SHA256}  ${RUNNER_TEMP}/z3.zip" | sha256sum --check --strict
+          unzip -q "${RUNNER_TEMP}/z3.zip" -d "${RUNNER_TEMP}"
+          export PATH="${RUNNER_TEMP}/${Z3_RELEASE}/bin:${PATH}"
+          bun ./tooling/testing/bun-test.mts --preload ./bun-test-setup.ts solidity/ts/tests/protocolArithmeticProofs.test.ts
+
   required:
     name: Required domain results
     if: always()
-    needs: [prepare, application-tests, solidity-tests, timing-history, mutation-smoke, solidity-trace-smoke]
+    needs: [prepare, application-tests, solidity-tests, timing-history, mutation-smoke, solidity-trace-smoke, arithmetic-proofs]
     runs-on: ubuntu-latest
     steps:
       - name: Verify selected domains
@@ -246,6 +280,7 @@ jobs:
           APPLICATION_RESULT: ${{ needs.application-tests.result }}
           SOLIDITY_RESULT: ${{ needs.solidity-tests.result }}
           TRACE_RESULT: ${{ needs.solidity-trace-smoke.result }}
+          PROOFS_RESULT: ${{ needs.arithmetic-proofs.result }}
           TIMING_RESULT: ${{ needs.timing-history.result }}
           MUTATION_RESULT: ${{ needs.mutation-smoke.result }}
         run: |
@@ -261,6 +296,7 @@ jobs:
           [[ "${APPLICATION_SELECTED}" == "true" || "${SOLIDITY_SELECTED}" == "true" ]] || exit 1
           require_result "${SOLIDITY_SELECTED}" "${SOLIDITY_RESULT}" solidity
           require_result "${SOLIDITY_SELECTED}" "${TRACE_RESULT}" solidity-trace
+          require_result "${SOLIDITY_SELECTED}" "${PROOFS_RESULT}" arithmetic-proofs
           require_result "${APPLICATION_SELECTED}" "${APPLICATION_RESULT}" application
           require_result "${APPLICATION_SELECTED}" "${MUTATION_RESULT}" mutation
           prepare_selected="false"

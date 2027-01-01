@@ -41,14 +41,14 @@ export async function loadQuestionLedgerDetails(client: ReadClient, questionLedg
 		])
 		return { central, securityPoolAddress, escalationGameAddress, systemState, outcome, forkTime, forkQuestionId, initialReportingResponseWindow, hasForkContinuationEscalationGame, hasReachedNonDecision }
 	}
-	const [state, marketDetails] = await Promise.all([readState(), loadMarketDetails(client, questionId)])
+	const [state, marketDetails] = await Promise.all([readState(), loadMarketDetails(client, questionId, blockNumber)])
 	const { central, securityPoolAddress, escalationGameAddress, outcome, forkTime, forkQuestionId, initialReportingResponseWindow, hasForkContinuationEscalationGame, hasReachedNonDecision } = state
 	return {
 		securityPoolAddress,
 		hasEscalationGame: escalationGameAddress !== zeroAddress,
 		hasReachedNonDecision,
-		settlementCollateralAttoEth: central.settlementCollateralAttoEth,
-		mintingCapacityAttoEth: escalationGameAddress === zeroAddress ? central.mintingCapacityAttoEth : 0n,
+		settlementRawCollateral: central.settlementRawCollateral,
+		mintingCapacityRawCollateral: escalationGameAddress === zeroAddress ? central.mintingCapacityRawCollateral : 0n,
 		feeAccrualState: {
 			centralSettlement: true,
 			centralCheckpointTimestamp: central.centralCheckpointTimestamp,
@@ -56,7 +56,7 @@ export async function loadQuestionLedgerDetails(client: ReadClient, questionLedg
 			feeEndTimestamp: central.feeEndTimestamp,
 			lastFeeCheckpointNativeTime: central.lastFeeCheckpointNativeTime,
 		},
-		healthyUnderwritingLimitAttoEth: central.healthyUnderwritingLimitAttoEth,
+		healthyUnderwritingLimitRawCollateral: central.healthyUnderwritingLimitRawCollateral,
 		ordinaryEscalationGameStarted: escalationGameAddress !== zeroAddress && !hasForkContinuationEscalationGame,
 		initialReportingResponseWindow,
 		oraclePriceValidUntilTimestamp: central.priceValidUntil > 0n ? central.priceValidUntil : undefined,
@@ -67,7 +67,7 @@ export async function loadQuestionLedgerDetails(client: ReadClient, questionLedg
 		shareTokenSupplyAttoShares: central.shareTokenSupplyAttoShares,
 		systemState: getQuestionLedgerSystemState(state.systemState),
 		totalPoolHeldAttoRep: central.totalPoolHeldAttoRep,
-		totalUnderwritingLimitAttoEth: central.totalUnderwritingLimitAttoEth,
+		totalUnderwritingLimitRawCollateral: central.totalUnderwritingLimitRawCollateral,
 		universeHasForked: forkTime > 0n,
 		forkQuestionId: forkTime > 0n ? forkQuestionId : undefined,
 		forkedAt: forkTime > 0n ? forkTime : undefined,

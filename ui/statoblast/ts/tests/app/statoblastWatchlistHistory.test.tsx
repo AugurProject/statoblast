@@ -26,14 +26,14 @@ test('opening tabs of the same entity leaves one history entry per universe', ()
 	const history = openHistory(profile)
 	history.add({ ...question, tab: 'reporting' }, 'Will it resolve?', 7n)
 	history.add(question, formatQuestionIdHex(question.questionId), 7n)
-	history.add({ ...question, tab: 'claims' }, 'Child universe question', 8n)
+	history.add({ ...question, tab: 'claims' }, 'Child universe question', (1n << 256n) - 1n)
 	history.add({ kind: 'pool', pool, tab: 'price' }, pool, 7n)
 	history.add({ kind: 'pool', pool, tab: 'capital' }, pool, 7n)
 
 	const entries = history.read()
 	expect(entries.map(entry => [entry.title, entry.universe])).toEqual([
 		[pool, '7'],
-		['Child universe question', '8'],
+		['Child universe question', ((1n << 256n) - 1n).toString()],
 		['Will it resolve?', '7'],
 	])
 	expect(entries[2]?.hash).toBe(statoblastPageHash(question))
@@ -103,7 +103,7 @@ test('recent rows show the pool address, age, star, and an Open link for the rec
 	}
 })
 
-test('a Fork and recovery open is retained as the destination for the pool', () => {
+test('opening the Fork tab is retained as the destination for the pool', () => {
 	const history = openHistory(profile)
 	const capital = { kind: 'pool', pool, tab: 'capital' } as const
 	const fork = { ...capital, tab: 'fork' } as const

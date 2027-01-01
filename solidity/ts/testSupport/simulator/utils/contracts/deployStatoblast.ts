@@ -1,6 +1,6 @@
 import { encodeDeployData, encodeAbiParameters, getCreate2Address, getCreateAddress, keccak256, type Address, type Hex, toHex } from '@zoltar/core-shared/evm/ethereum'
 import { createQuestionLedgerAddressHelper } from '../../../evm/questionLedgerAddressDerivation'
-import { createDeploymentStatusOracleAddressHelper } from '@zoltar/core-shared/deployment/deploymentAddresses'
+import { createDeploymentStatusReaderAddressHelper } from '@zoltar/core-shared/deployment/deploymentAddresses'
 import { createStatoblastInitCodes } from '@zoltar/statoblast-shared/deployment/initCodes'
 import { mapSecurityPoolModules, SECURITY_POOL_MODULE_IDS } from '@zoltar/statoblast-shared/deployment/deploymentAddresses'
 import { createZoltarAddressHelpers } from '@zoltar/zoltar-shared/deployment/deploymentAddresses'
@@ -10,7 +10,7 @@ import { GENESIS_REPUTATION_TOKEN, PROXY_DEPLOYER_ADDRESS } from '../constants'
 import { addressString } from '../bigint'
 import { contractExists } from '../utilities'
 import {
-	DeploymentStatusOracle_DeploymentStatusOracle,
+	DeploymentStatusReader_DeploymentStatusReader,
 	statoblast_Multicall3_Multicall3,
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed,
 	statoblast_factories_EscalationGameFactory_EscalationGameFactory,
@@ -18,12 +18,12 @@ import {
 	statoblast_factories_ShareTokenFactory_ShareTokenFactory,
 	statoblast_openOracle_OpenOracle_OpenOracle,
 	statoblast_questions_QuestionForker_QuestionForker,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger,
-	statoblast_securityPool_capital_SecurityPoolCapitalLifecycleDelegate_SecurityPoolCapitalLifecycleDelegate,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterOperationsDelegate_SecurityPoolUnderwriterOperationsDelegate,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex,
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction,
@@ -31,6 +31,7 @@ import {
 	Zoltar_Zoltar,
 	ZoltarQuestionData_ZoltarQuestionData,
 } from '../../../../types/contractArtifact'
+import { once } from '../once'
 import { objectEntries } from '../typescript'
 import { getRepTokenAddress } from './zoltar'
 import { boundCloneInitCode, priceFeedCloneBindings } from '../../../boundClones'
@@ -48,12 +49,12 @@ const statoblastInitCodes = createStatoblastInitCodes(
 		securityPoolFactory: statoblast_factories_SecurityPoolFactory_SecurityPoolFactory,
 		questionForker: statoblast_questions_QuestionForker_QuestionForker,
 		securityPoolModules: {
-			securityPoolCapitalLedgerImplementation: statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger,
-			securityPoolCapitalLifecycleDelegate: statoblast_securityPool_capital_SecurityPoolCapitalLifecycleDelegate_SecurityPoolCapitalLifecycleDelegate,
+			securityPoolUnderwriterLedgerImplementation: statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger,
+			securityPoolUnderwriterOperationsDelegate: statoblast_securityPool_capital_SecurityPoolUnderwriterOperationsDelegate_SecurityPoolUnderwriterOperationsDelegate,
 			securityPoolCommitmentIndexImplementation: statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex,
 			securityPoolCapitalFeeStreamsImplementation: statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams,
-			securityPoolCollateralLedgerImplementation: statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger,
-			securityPoolSettlementImplementation: statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement,
+			securityPoolClaimLedgerImplementation: statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger,
+			securityPoolCollateralCustodyImplementation: statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody,
 			securityPoolReporterLedgerImplementation: statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger,
 			securityPoolForkCoordinatorImplementation: statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator,
 			securityPoolRepairAuctionImplementation: statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction,
@@ -68,13 +69,13 @@ const { escalationGameFactoryByteCode, getSharedPoolPriceFeedImplementationByteC
 export { getSecurityPoolModuleByteCode, getSharedPoolPriceFeedImplementationByteCode }
 
 export function getDeploymentStepAddresses() {
-	return getDeploymentStatusOracleSteps().map(step => step.address)
+	return getDeploymentStatusReaderSteps().map(step => step.address)
 }
 
-function getDeploymentStatusOracleByteCode() {
+function getDeploymentStatusReaderByteCode() {
 	return encodeDeployData({
-		abi: DeploymentStatusOracle_DeploymentStatusOracle.abi,
-		bytecode: `0x${DeploymentStatusOracle_DeploymentStatusOracle.evm.bytecode.object}`,
+		abi: DeploymentStatusReader_DeploymentStatusReader.abi,
+		bytecode: `0x${DeploymentStatusReader_DeploymentStatusReader.evm.bytecode.object}`,
 		args: [getDeploymentStepAddresses()],
 	})
 }
@@ -94,31 +95,36 @@ const getZoltarQuestionDataByteCode = (): Hex =>
 		bytecode: `0x${ZoltarQuestionData_ZoltarQuestionData.evm.bytecode.object}`,
 	})
 
-const { getZoltarAddress, getZoltarQuestionDataAddress } = createZoltarAddressHelpers({
+const zoltarHelpers = createZoltarAddressHelpers({
 	getZoltarInitCode,
 	proxyDeployerAddress: addressString(PROXY_DEPLOYER_ADDRESS),
 	zeroSalt: ZERO_SALT,
 	zoltarQuestionDataBytecode: getZoltarQuestionDataByteCode,
 })
 
-export const getInfraContractAddresses = statoblastInitCodes.createInfraContractAddresses(MAINNET_WETH_ADDRESS, { getZoltarAddress, getZoltarQuestionDataAddress })
+// Deriving the addresses hashes every contract's init code, and tests ask for them on most calls.
+const infraAddresses = once(statoblastInitCodes.createInfraContractAddresses(MAINNET_WETH_ADDRESS, zoltarHelpers))
+export const getInfraContractAddresses = () => ({ ...infraAddresses() })
 
-const { getDeploymentStatusOracleAddress } = createDeploymentStatusOracleAddressHelper({
-	deploymentStatusOracleBytecode: getDeploymentStatusOracleByteCode,
+const { getDeploymentStatusReaderAddress } = createDeploymentStatusReaderAddressHelper({
+	deploymentStatusReaderBytecode: getDeploymentStatusReaderByteCode,
 	proxyDeployerAddress: addressString(PROXY_DEPLOYER_ADDRESS),
 	zeroSalt: ZERO_SALT,
 })
 
+/** The address of `securityPool`'s price feed in `universeId`, known before the pool creates the feed. */
+export const getPriceFeedAddress = (securityPool: Address, universeId: bigint) => {
+	const infra = getInfraContractAddresses()
+	const bindings = priceFeedCloneBindings({ securityPool, universeId, repToken: getRepTokenAddress(universeId) })
+	const salt = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [securityPool, universeId]))
+	return getCreate2Address({ from: infra.securityPoolFactory, bytecode: boundCloneInitCode(infra.sharedPoolPriceFeedImplementation, bindings), salt })
+}
+
 export const { getQuestionLedgerAddresses } = createQuestionLedgerAddressHelper({
-	// Every game is a clone of the implementation the escalation game factory's constructor created, binding its ledger and REP.
-	getEscalationGameInitCode: (questionLedger, repToken) => boundCloneInitCode(getCreateAddress({ from: getInfraContractAddresses().escalationGameFactory, nonce: 1n }), encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [questionLedger, repToken])),
+	// Every game is a clone of the implementation the escalation game factory's constructor created, binding its ledger.
+	getEscalationGameInitCode: questionLedger => boundCloneInitCode(getCreateAddress({ from: getInfraContractAddresses().escalationGameFactory, nonce: 1n }), encodeAbiParameters([{ type: 'address' }], [questionLedger])),
 	getInfraContracts: () => getInfraContractAddresses(),
-	getPriceFeedAddress: (securityPool, universeId) => {
-		const infra = getInfraContractAddresses()
-		const bindings = priceFeedCloneBindings({ securityPool, universeId, repToken: getRepTokenAddress(universeId) })
-		const salt = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint248' }], [securityPool, universeId]))
-		return getCreate2Address({ from: infra.securityPoolFactory, bytecode: boundCloneInitCode(infra.sharedPoolPriceFeedImplementation, bindings), salt })
-	},
+	getPriceFeedAddress,
 	getRepTokenAddress,
 	getBoundCloneInitCode: boundCloneInitCode,
 	getShareTokenInitCode: (securityPoolFactory, zoltarAddress, questionId) =>
@@ -129,25 +135,25 @@ export const { getQuestionLedgerAddresses } = createQuestionLedgerAddressHelper(
 		}),
 })
 
-export async function loadDeploymentStatusOracleMask(client: Pick<WriteClient, 'readContract'>): Promise<bigint> {
+export async function loadDeploymentStatusReaderMask(client: Pick<WriteClient, 'readContract'>): Promise<bigint> {
 	return BigInt(
 		await client.readContract({
-			abi: DeploymentStatusOracle_DeploymentStatusOracle.abi,
+			abi: DeploymentStatusReader_DeploymentStatusReader.abi,
 			functionName: 'getDeploymentMask',
-			address: getDeploymentStatusOracleAddress(),
+			address: getDeploymentStatusReaderAddress(),
 			args: [],
 		}),
 	)
 }
 
-export async function ensureDeploymentStatusOracleDeployed(client: WriteClient): Promise<void> {
-	const deploymentStatusOracleAddress = getDeploymentStatusOracleAddress()
-	if (await contractExists(client, deploymentStatusOracleAddress)) return
-	const hash = await client.sendTransaction({ to: addressString(PROXY_DEPLOYER_ADDRESS), data: getDeploymentStatusOracleByteCode() })
+export async function ensureDeploymentStatusReaderDeployed(client: WriteClient): Promise<void> {
+	const deploymentStatusReaderAddress = getDeploymentStatusReaderAddress()
+	if (await contractExists(client, deploymentStatusReaderAddress)) return
+	const hash = await client.sendTransaction({ to: addressString(PROXY_DEPLOYER_ADDRESS), data: getDeploymentStatusReaderByteCode() })
 	await client.waitForTransactionReceipt({ hash })
 }
 
-function getDeploymentStatusOracleSteps() {
+function getDeploymentStatusReaderSteps() {
 	const infraContracts = getInfraContractAddresses()
 	return [
 		{ id: 'proxyDeployer', address: addressString(PROXY_DEPLOYER_ADDRESS) },
@@ -164,27 +170,27 @@ function getDeploymentStatusOracleSteps() {
 	] as const
 }
 
-type DeploymentStatusOracleStepId = ReturnType<typeof getDeploymentStatusOracleSteps>[number]['id']
+type DeploymentStatusReaderStepId = ReturnType<typeof getDeploymentStatusReaderSteps>[number]['id']
 
-function isDeploymentStatusOracleStepDeployed(deploymentMask: bigint, stepId: DeploymentStatusOracleStepId) {
-	const bitIndex = getDeploymentStatusOracleSteps().findIndex(step => step.id === stepId)
-	if (bitIndex === -1) throw new Error(`Unknown deployment status oracle step: ${stepId}`)
+function isDeploymentStatusReaderStepDeployed(deploymentMask: bigint, stepId: DeploymentStatusReaderStepId) {
+	const bitIndex = getDeploymentStatusReaderSteps().findIndex(step => step.id === stepId)
+	if (bitIndex === -1) throw new Error(`Unknown deployment status reader step: ${stepId}`)
 	return (deploymentMask & (1n << BigInt(bitIndex))) !== 0n
 }
 
 async function getInfraDeployedInformation(client: WriteClient): Promise<{ [key in keyof ReturnType<typeof getInfraContractAddresses>]: boolean }> {
-	const deploymentMask = await loadDeploymentStatusOracleMask(client)
+	const deploymentMask = await loadDeploymentStatusReaderMask(client)
 	return {
-		multicall3: isDeploymentStatusOracleStepDeployed(deploymentMask, 'multicall3'),
-		openOracle: isDeploymentStatusOracleStepDeployed(deploymentMask, 'openOracle'),
-		zoltar: isDeploymentStatusOracleStepDeployed(deploymentMask, 'zoltar'),
-		shareTokenFactory: isDeploymentStatusOracleStepDeployed(deploymentMask, 'shareTokenFactory'),
-		sharedPoolPriceFeedImplementation: isDeploymentStatusOracleStepDeployed(deploymentMask, 'sharedPoolPriceFeedImplementation'),
-		questionForker: isDeploymentStatusOracleStepDeployed(deploymentMask, 'questionForker'),
-		escalationGameFactory: isDeploymentStatusOracleStepDeployed(deploymentMask, 'escalationGameFactory'),
-		zoltarQuestionData: isDeploymentStatusOracleStepDeployed(deploymentMask, 'zoltarQuestionData'),
-		securityPoolFactory: isDeploymentStatusOracleStepDeployed(deploymentMask, 'securityPoolFactory'),
-		...mapSecurityPoolModules(id => isDeploymentStatusOracleStepDeployed(deploymentMask, id)),
+		multicall3: isDeploymentStatusReaderStepDeployed(deploymentMask, 'multicall3'),
+		openOracle: isDeploymentStatusReaderStepDeployed(deploymentMask, 'openOracle'),
+		zoltar: isDeploymentStatusReaderStepDeployed(deploymentMask, 'zoltar'),
+		shareTokenFactory: isDeploymentStatusReaderStepDeployed(deploymentMask, 'shareTokenFactory'),
+		sharedPoolPriceFeedImplementation: isDeploymentStatusReaderStepDeployed(deploymentMask, 'sharedPoolPriceFeedImplementation'),
+		questionForker: isDeploymentStatusReaderStepDeployed(deploymentMask, 'questionForker'),
+		escalationGameFactory: isDeploymentStatusReaderStepDeployed(deploymentMask, 'escalationGameFactory'),
+		zoltarQuestionData: isDeploymentStatusReaderStepDeployed(deploymentMask, 'zoltarQuestionData'),
+		securityPoolFactory: isDeploymentStatusReaderStepDeployed(deploymentMask, 'securityPoolFactory'),
+		...mapSecurityPoolModules(id => isDeploymentStatusReaderStepDeployed(deploymentMask, id)),
 	}
 }
 export async function ensureInfraDeployed(client: WriteClient): Promise<void> {
@@ -196,7 +202,7 @@ export async function ensureInfraDeployed(client: WriteClient): Promise<void> {
 		if (receipt.status === 'reverted') throw new Error(`infra deploy reverted while creating ${label}: ${hash}`)
 	}
 
-	await ensureDeploymentStatusOracleDeployed(client)
+	await ensureDeploymentStatusReaderDeployed(client)
 	const existence = await getInfraDeployedInformation(client)
 
 	if (!existence['multicall3']) await deployBytecode('multicall3', MULTICALL3_BYTECODE)
@@ -210,7 +216,7 @@ export async function ensureInfraDeployed(client: WriteClient): Promise<void> {
 		})
 		await deployBytecode('zoltar', initCode)
 	}
-	if (!existence['shareTokenFactory']) await deployBytecode('shareTokenFactory', getShareTokenFactoryByteCode(getZoltarAddress()))
+	if (!existence['shareTokenFactory']) await deployBytecode('shareTokenFactory', getShareTokenFactoryByteCode(getInfraContractAddresses().zoltar))
 	if (!existence['sharedPoolPriceFeedImplementation']) await deployBytecode('sharedPoolPriceFeedImplementation', getSharedPoolPriceFeedImplementationByteCode(MAINNET_WETH_ADDRESS, contractAddresses.openOracle))
 	if (!existence['questionForker']) await deployBytecode('questionForker', getQuestionForkerByteCode(contractAddresses.zoltar))
 	if (!existence['escalationGameFactory']) await deployBytecode('escalationGameFactory', escalationGameFactoryByteCode)
@@ -220,5 +226,5 @@ export async function ensureInfraDeployed(client: WriteClient): Promise<void> {
 	for (const [name, contractAddress] of objectEntries(contractAddresses)) {
 		if (!(await contractExists(client, contractAddress))) throw new Error(`${name} does not exist even though we deployed it`)
 	}
-	if (!(await contractExists(client, getDeploymentStatusOracleAddress()))) throw new Error('deploymentStatusOracle does not exist even though we deployed it')
+	if (!(await contractExists(client, getDeploymentStatusReaderAddress()))) throw new Error('deploymentStatusReader does not exist even though we deployed it')
 }

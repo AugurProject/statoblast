@@ -17,7 +17,7 @@ type ScaledNetCash is uint256;
 type PoolTime is uint48;
 type FeeTime is uint48;
 
-/// @dev Shared settlement types and storage; accounting behavior remains in the collateral ledger.
+/// @dev Shared settlement types and storage; accounting behavior remains in the claim ledger.
 abstract contract SecurityPoolSettlementState {
 	uint64 public lastCollateralStateId;
 	uint64 public lastFrozenStateId;
@@ -80,13 +80,6 @@ abstract contract SecurityPoolSettlementState {
 		uint256 denominator;
 	}
 
-	/// @dev The one reserve holding claims that matured while their collateral state was underfunded, with the
-	/// par target they left at. A donation restores it together with the active basket.
-	struct RepairableReserve {
-		uint64 frozenStateId;
-		FundingTarget target;
-	}
-
 	struct FrozenCollateralState {
 		uint256 rawCash;
 		uint256 units;
@@ -109,5 +102,4 @@ abstract contract SecurityPoolSettlementState {
 	mapping(uint64 => FeeMode) internal feeModes;
 	mapping(uint64 => uint256) internal feeRemainders;
 	mapping(uint64 => FundingTarget) internal fundingTargets;
-	mapping(uint64 => RepairableReserve) internal repairableReserves;
 }

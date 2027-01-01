@@ -393,12 +393,12 @@ for (const scenario of ['question seconds', 'receipt discovery order'] as const)
 				expect(storedQuestions).toEqual([{ start_time: '1767225600', end_time: '8640000000000', canonical: false }])
 				await initializeSchema(database.sql)
 			} else {
-				const rows = await database.sql`SELECT event_name FROM uniswap_rep_eth_price_observations WHERE chain_id = ${fixtureChain} AND canonical ORDER BY log_index`
+				const rows = await database.sql`SELECT event_name FROM uniswap_rep_price_observations WHERE chain_id = ${fixtureChain} AND canonical ORDER BY log_index`
 				expect(rows).toEqual([{ event_name: 'Initialize' }, { event_name: 'Swap' }])
 			}
 		} finally {
 			await lease?.release()
-			for (const table of ['questions', 'token_metadata', 'token_metadata_observations', 'uniswap_rep_eth_price_observations', 'uniswap_rep_eth_markets', 'protocol_timeline_entries', 'actions', 'logs', 'transactions', 'blocks', 'contracts', 'networks'])
+			for (const table of ['questions', 'token_metadata', 'token_metadata_observations', 'uniswap_rep_price_observations', 'uniswap_rep_markets', 'protocol_timeline_entries', 'actions', 'logs', 'transactions', 'blocks', 'contracts', 'networks'])
 				await database.sql.unsafe(`DELETE FROM ${table} WHERE chain_id = $1`, [fixtureChain])
 			await database.close()
 		}

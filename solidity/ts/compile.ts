@@ -206,8 +206,8 @@ async function computeContractHash(sourceFiles: Map<string, string>, openOracleC
 	hasher.update(
 		JSON.stringify({
 			artifactMergeVersion: 4,
-			collateralLedgerOutputPaths: [collateralLedgerSourcePath, settlementStateSourcePath],
-			collateralLedgerSources: sourceFiles.has(collateralLedgerSourcePath) ? [...createCollateralLedgerCompilerSources(sourceFiles).keys()] : [],
+			claimLedgerOutputPaths: [claimLedgerSourcePath, settlementStateSourcePath],
+			claimLedgerSources: sourceFiles.has(claimLedgerSourcePath) ? [...createClaimLedgerCompilerSources(sourceFiles).keys()] : [],
 			mainCompilerSettings,
 			openOracleCompilerSettings,
 			openOracleLocalPath: OPEN_ORACLE_LOCAL_PATH,
@@ -345,11 +345,11 @@ export function createMainCompilerSources(sourceFiles: Map<string, string>) {
 	return mainSources
 }
 
-export const collateralLedgerSourcePath = 'contracts/statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol'
+export const claimLedgerSourcePath = 'contracts/statoblast/securityPool/settlement/SecurityPoolClaimLedger.sol'
 export const settlementStateSourcePath = 'contracts/statoblast/securityPool/settlement/SecurityPoolSettlementState.sol'
 
-export function createCollateralLedgerCompilerSources(sourceFiles: Map<string, string>) {
-	return collectCompilerSources(createMainCompilerSources(sourceFiles), collateralLedgerSourcePath)
+export function createClaimLedgerCompilerSources(sourceFiles: Map<string, string>) {
+	return collectCompilerSources(createMainCompilerSources(sourceFiles), claimLedgerSourcePath)
 }
 
 export function createOpenOracleCompilerSources(sourceFiles: Map<string, string>) {
@@ -507,12 +507,12 @@ function mergeCompileResults(mainResult: funtypes.Static<typeof CompileResult>, 
 	}
 }
 
-function mergeCollateralLedgerResult(baseResult: funtypes.Static<typeof CompileResult>, settlementResult: funtypes.Static<typeof CompileResult>) {
+function mergeClaimLedgerResult(baseResult: funtypes.Static<typeof CompileResult>, settlementResult: funtypes.Static<typeof CompileResult>) {
 	const offset = getNextCompilerSourceId(baseResult.sources)
 	const contracts = { ...baseResult.contracts }
-	// The collateral ledger creates its writer in its constructor. Publish both from this same
+	// The claim ledger creates its writer in its constructor. Publish both from this same
 	// unit so the standalone writer artifact matches the constructor's bytecode.
-	for (const sourcePath of [collateralLedgerSourcePath, settlementStateSourcePath]) {
+	for (const sourcePath of [claimLedgerSourcePath, settlementStateSourcePath]) {
 		const file = settlementResult.contracts?.[sourcePath]
 		if (file === undefined) throw new Error(`Missing settlement output ${sourcePath}`)
 		contracts[sourcePath] = Object.fromEntries(Object.entries(file).map(([name, data]) => [name, ContractData.parse(remapContractSourceMaps(data, offset))]))
@@ -521,7 +521,7 @@ function mergeCollateralLedgerResult(baseResult: funtypes.Static<typeof CompileR
 	if (!isObjectRecord(settlementResult.sources)) throw new Error('Missing settlement source metadata')
 	for (const [sourcePath, data] of Object.entries(settlementResult.sources)) {
 		if (!isObjectRecord(data) || typeof data['id'] !== 'number') throw new Error(`Invalid settlement source metadata ${sourcePath}`)
-		sources[`compiler-profiles/collateral-ledger/${sourcePath}`] = { ...data, id: data['id'] + offset, sourcePath }
+		sources[`compiler-profiles/claim-ledger/${sourcePath}`] = { ...data, id: data['id'] + offset, sourcePath }
 	}
 	return CompileResult.parse({
 		...baseResult,
@@ -529,7 +529,7 @@ function mergeCollateralLedgerResult(baseResult: funtypes.Static<typeof CompileR
 		sources,
 		compilerProfiles: {
 			...(isObjectRecord(baseResult.compilerProfiles) ? baseResult.compilerProfiles : { main: { settings: mainCompilerSettings, version: getCompilerVersion(solc) } }),
-			collateralLedger: { settings: mainCompilerSettings, version: getCompilerVersion(solc) },
+			claimLedger: { settings: mainCompilerSettings, version: getCompilerVersion(solc) },
 		},
 	})
 }
@@ -551,7 +551,7 @@ export function compileContractSources(sources: Map<string, string>, { includeAs
 	const mainResult = compileSourceMap('main contracts', mainCompiler, mainSources, mainSettings, includeAst)
 	const oracleMergedResult = sources.has(OPEN_ORACLE_LOCAL_PATH) ? CompileResult.parse(mergeCompileResults(mainResult, compileSourceMap('OpenOracle', openOracleCompiler, createOpenOracleCompilerSources(sources), openOracleCompilerSettings, includeAst), openOracleCompiler)) : mainResult
 
-	return sources.has(collateralLedgerSourcePath) ? mergeCollateralLedgerResult(oracleMergedResult, compileSourceMap('collateral ledger', mainCompiler, createCollateralLedgerCompilerSources(sources), mainCompilerSettings, includeAst)) : oracleMergedResult
+	return sources.has(claimLedgerSourcePath) ? mergeClaimLedgerResult(oracleMergedResult, compileSourceMap('claim ledger', mainCompiler, createClaimLedgerCompilerSources(sources), mainCompilerSettings, includeAst)) : oracleMergedResult
 }
 
 const compileContracts = async () => {

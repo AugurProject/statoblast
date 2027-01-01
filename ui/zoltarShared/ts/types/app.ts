@@ -8,6 +8,7 @@ export type ZoltarRoute = (typeof ZOLTAR_ROUTES)[number]
 export type MarketFormState = {
 	answerUnit: string
 	categoricalOutcomes: string[]
+	categoricalTicks?: string | undefined
 	description: string
 	scalarIncrement: string
 	scalarMax: string

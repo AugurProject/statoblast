@@ -1,7 +1,7 @@
 import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
 import type { Hex } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as servicesArtifact, statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_tokens_ShareToken_ShareToken as shareArtifact } from '../../types/contractArtifact'
+import { statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as servicesArtifact, statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_tokens_ShareToken_ShareToken as shareArtifact } from '../../types/contractArtifact'
 import { formatStorageSlot, getAddressMappingStorageSlot, getUintMappingStorageSlot } from '../../testSupport/storage'
 import { balanceOfShares } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { getShareTokenSupplyAttoShares, redeemCompleteSet } from '../../testSupport/simulator/utils/contracts/questionLedger'
@@ -15,7 +15,7 @@ describe('Statoblast: bound complete-set delivery', () => {
 		await fixture.mint(10n * unit)
 		const { owner, other, base } = fixture
 		const pool = fixture.poolFor(base.questionId)
-		const helper = await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const helper = await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const token = { abi: shareArtifact.abi, address: pool.shareToken }
 		const buyer = other().account.address
 		const ids = await Promise.all([0, 1, 2].map(outcome => owner().readContract({ ...token, functionName: 'getTokenId', args: [base.genesisUniverse, outcome] })))
@@ -31,6 +31,7 @@ describe('Statoblast: bound complete-set delivery', () => {
 		await base.mockWindow.setBalance(helper, (await owner().getBalance({ address: helper })) + 7n)
 		await expect(other().writeContract({ abi: servicesArtifact.abi, address: helper, functionName: 'mintCompleteSets', args: [other().account.address, pool.questionLedger, unit, other().account.address, 0n, unit] })).rejects.toThrow('Only security pool')
 		const custodyBefore = await collateralBalance(owner(), fixture.securityPool, helper)
+		const purchaseFee = await owner().readContract({ abi: servicesArtifact.abi, address: helper, functionName: 'purchaseQuote', args: [base.genesisUniverse, base.questionId, 20n * unit] })
 		const supply = await getShareTokenSupplyAttoShares(owner(), pool.questionLedger)
 		const buyerBalances = await balanceOfShares(owner(), pool.shareToken, base.genesisUniverse, buyer)
 		expect(await balanceOfShares(owner(), pool.shareToken, base.genesisUniverse, helper)).toEqual([unit, unit, unit])
@@ -41,9 +42,10 @@ describe('Statoblast: bound complete-set delivery', () => {
 		const delivered = (await getShareTokenSupplyAttoShares(owner(), pool.questionLedger)) - unit
 		expect(await balanceOfShares(owner(), pool.shareToken, base.genesisUniverse, other().account.address)).toEqual([delivered, delivered, delivered])
 		expect(await balanceOfShares(owner(), pool.shareToken, base.genesisUniverse, helper)).toEqual([unit, unit, unit])
-		// Purchase fees move straight into capital; settlement retains purchase cash.
+		// Settlement keeps the purchase cash together with the fee it owes to underwriters.
 		expect(await owner().getBalance({ address: helper })).toBe(7n)
-		expect(await collateralBalance(owner(), fixture.securityPool, helper)).toBe(custodyBefore + 20n * unit)
+		expect(purchaseFee).toBeGreaterThan(0n)
+		expect(await collateralBalance(owner(), fixture.securityPool, helper)).toBe(custodyBefore + 20n * unit + purchaseFee)
 	})
 })
 
@@ -54,7 +56,7 @@ describe('Statoblast: forced ETH cannot price or fund security pool claims', () 
 		const { owner, other, base } = fixture
 		const securityPool = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const pool = fixture.poolFor(base.questionId)
-		const settlement = await owner().readContract({ ...securityPool, functionName: 'settlement' })
+		const settlement = await owner().readContract({ ...securityPool, functionName: 'collateralCustody' })
 		for (const address of [pool.questionLedger, settlement]) {
 			await base.mockWindow.setBalance(address, (await owner().getBalance({ address })) + surplus)
 		}

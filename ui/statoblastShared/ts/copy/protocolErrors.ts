@@ -61,6 +61,7 @@ export const shareErrors = {
 	mintCapacityBlock: 'Mint capacity requires a mined block.',
 	balancesResponse: 'Could not read the share balances.',
 	mintPoolUnverified: 'Could not verify how this market’s security pool was created.',
+	exhausted: 'This purchase cannot cover holding fees after reserving the minimum payout and resolution fee. You can still redeem existing sets.',
 	feeQuote: 'Could not read the collateral fee quote.',
 	mintingClosed: 'Minting closed when the question ended.',
 	mintBalance: 'Insufficient collateral for minting and purchase fees.',
@@ -120,7 +121,6 @@ export const auctionErrors = {
 export const forkErrors = {
 	forkChanged: 'The fork state changed. Refresh and retry.',
 	questionUnregistered: 'Question is not registered in this security pool.',
-	collateralRecovery: 'Could not verify how much collateral can be recovered.',
 }
 
 export const entryErrors = {

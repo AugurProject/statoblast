@@ -14,8 +14,9 @@ const amountFields = [
 	['walletReserveRep', 'Wallet REP reserve', 'REP'],
 	['maximumPrincipalRep', 'Principal per security pool (REP)', 'REP'],
 	['maximumTotalPrincipalRep', 'Total managed principal (REP)', 'REP'],
-	['maximumCommitmentEth', 'Commitment per security pool (ETH)', 'ETH'],
+	['maximumCommitmentCollateral', 'Commitment per security pool (WETH)', 'WETH'],
 	['maximumOwnFundingRep', 'Own funding per takeover (REP)', 'REP'],
+	['maximumReportCollateral', 'Price report limit (WETH)', 'WETH'],
 	['minimumNetRewardEth', 'Minimum net reward (ETH)', 'ETH'],
 	['walletReserveEth', 'Wallet ETH reserve', 'ETH'],
 ] as const
@@ -23,7 +24,7 @@ const integerFields = [
 	['takeoverIncomeHorizonSeconds', 'Takeover income horizon', 'seconds'],
 	['targetHealthFactorBps', 'Target health', 'bps'],
 	['maximumPositionsPerScan', 'Positions per scan', 'positions'],
-	['stalledRetirementSeconds', 'Stalled retirement', 'seconds'],
+	['stalledReductionSeconds', 'Stalled reduction', 'seconds'],
 ] as const
 
 export function validateStrategyReview(next: StrategyUpdate) {

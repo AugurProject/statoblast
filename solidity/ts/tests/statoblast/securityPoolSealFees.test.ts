@@ -3,9 +3,9 @@ import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -21,7 +21,7 @@ describe('#1560 sealing after capital freeze collects no remaining fees', () => 
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
 		const owner = fixture.owner()
-		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
+		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
 		if (checkpointAt !== 0n) {
 			await fixture.base.mockWindow.advanceTime(checkpointAt)
 			await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'checkpoint' }))
@@ -33,9 +33,9 @@ describe('#1560 sealing after capital freeze collects no remaining fees', () => 
 		await forkUniverse(owner, fixture.base.genesisUniverse, getQuestionId(question, fixture.base.outcomes))
 		const securityPool = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const coordinator = await forkCoordinatorOf(owner, securityPool.address)
-		const settlement = await owner.readContract({ ...securityPool, functionName: 'settlement' })
+		const settlement = await owner.readContract({ ...securityPool, functionName: 'collateralCustody' })
 		const collateral = await owner.readContract({ ...securityPool, functionName: 'collateralToken' })
-		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' }) }
+		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' }) }
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
 		const snapshot = () => owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [fixture.poolFor(fixture.base.questionId).questionLedger] })
 		const balance = (holder: Address) => owner.readContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'balanceOf', args: [holder] })
@@ -47,10 +47,10 @@ describe('#1560 sealing after capital freeze collects no remaining fees', () => 
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'freeze', args: [fixture.base.genesisUniverse] }))
 		expect(await owner.readContract({ ...capital, functionName: 'frozen' })).toBe(true)
 		expect((await snapshot()).questionCash).toBeLessThan(cashBeforeFreeze)
-		const [, , feeCash, , isSealed] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+		const [, , feeCash, , isSealed] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
 		expect(isSealed).toBe(true)
 		expect(feeCash).toBe(0n)
-		// Collected fees stay owed to the frozen capital ledger; neither the freeze nor the seal moves collateral.
+		// Collected fees stay owed to the frozen underwriter ledger; neither the freeze nor the seal moves collateral.
 		expect(await balance(fixture.securityPool)).toBe(securityPoolBalanceBefore)
 		expect(await balance(settlement)).toBe(settlementBalanceBefore)
 	})

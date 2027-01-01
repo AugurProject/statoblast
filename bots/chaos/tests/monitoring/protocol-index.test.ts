@@ -4,7 +4,7 @@ import { ChaosProtocolIndexReorgError } from '../../src/monitoring/protocol-inde
 import { describe, expect, test } from 'bun:test'
 import { bytesToHex, toEventSelector } from '@zoltar/core-shared/evm/ethereum'
 import { escalationGameAbi } from '@zoltar/bot-shared/contracts/abi'
-import { encodeAbiParameters, keccak256, toHex, type Address, type Hash, type Hex } from '@zoltar/bot-shared/ethereum'
+import { encodeAbiParameters, keccak256, RpcError, toHex, type Address, type Hash, type Hex } from '@zoltar/bot-shared/ethereum'
 import { escalationDepositId } from '../../src/operations/carry-types.ts'
 import { deriveChildUniverseId } from '../support/universe.ts'
 import { OPEN_ORACLE_SETTLEMENT_STEP_GAS_LIMIT, trustedOpenOracleReportPredicate, updateProtocolIndex, type ChaosProtocolIndex } from '../../src/monitoring/protocol-index.ts'
@@ -19,17 +19,12 @@ test('deduplicates shared question report aliases while rejecting inconsistent r
 	first.priceFeed = address(80)
 	first.pendingReportId = '42'
 	first.reportCallback = address(79)
-	first.reportSponsors = { '41': address(86), '42': address(84) }
 	const second = { ...first, address: address(81), coordinator: address(82) }
 	const routes = canonicalPoolReportRoutes([first, second])
-	expect(routes).toEqual([
-		{ callback: address(79), coordinator: address(80), pendingReportId: '41', repToken: first.repToken },
-		{ callback: address(79), coordinator: address(80), pendingReportId: '42', repToken: first.repToken },
-	])
+	expect(routes).toEqual([{ callback: address(79), coordinator: address(80), pendingReportId: '42', repToken: first.repToken }])
 	const trust = { ...indexTrust, ...indexDeployments, coordinatorReports: routes, wallet: address(1) }
 	expect(() => trustedOpenOracleReportPredicate(trust)).not.toThrow()
 	second.priceFeed = address(83)
-	second.reportSponsors = { '42': address(85) }
 	expect(() => trustedOpenOracleReportPredicate({ ...trust, coordinatorReports: canonicalPoolReportRoutes([first, second]) })).toThrow('assigned to multiple coordinators')
 })
 
@@ -91,7 +86,7 @@ function packedReport(
 	return bytesToHex(bytes)
 }
 
-const migrationRepSplitTopic = keccak256(toHex('MigrationRepSplit(address,uint248,uint256,uint248,uint256,uint256)'))
+const migrationRepSplitTopic = keccak256(toHex('MigrationRepSplit(address,uint256,uint256,uint256,uint256,uint256)'))
 const reportSubmittedTopic = keccak256(toHex('ReportSubmitted(uint256,bytes)'))
 const reportSettledTopic = keccak256(toHex('ReportSettled(uint256)'))
 const ethRefundDeferredTopic = keccak256(toHex('BidSettled(uint256,address,uint256,uint256)'))
@@ -268,6 +263,8 @@ describe('durable protocol index', () => {
 		const resumed = await updateProtocolIndexWithQuorum({ ...context, maxBlockSpan: 10n, previous: partial.index }, [archive, prunedReader], 2)
 		expect(resumed.index.availableStartBlock).toBe('60')
 		expect(resumed.toBlock).toBe('100')
+		const refusing = { endpoint: 'refusing', client: eventIndexClient([], [], undefined, undefined, () => new RpcError('project disabled', { code: -32001 })) }
+		expect((await updateProtocolIndexWithQuorum(context, [refusing, ...readers], 2)).index.availableStartBlock).toBe('60')
 	})
 
 	test('continues to reject disagreements between providers serving the same suffix', async () => {
@@ -319,9 +316,12 @@ describe('durable protocol index', () => {
 	})
 
 	test('preserves failures when even the anchor logs are pruned or a boundary probe times out', async () => {
-		for (const failure of [(from: bigint) => (from < 100n ? new Error('pruned history unavailable') : new Error('request timed out')), () => new Error('pruned history unavailable')]) {
+		for (const [failure, message] of [
+			[(from: bigint) => (from < 100n ? new Error('pruned history unavailable') : new Error('request timed out')), 'request timed out'],
+			[() => new Error('pruned history unavailable'), 'pruned history unavailable'],
+		] as const) {
 			const client = eventIndexClient([], [], undefined, undefined, failure)
-			await expect(updateProtocolIndex(indexContext(client, { anchorBlockNumber: 100n, startBlock: 0n }))).rejects.toThrow()
+			await expect(updateProtocolIndex(indexContext(client, { anchorBlockNumber: 100n, startBlock: 0n }))).rejects.toThrow(message)
 		}
 	})
 
@@ -649,7 +649,7 @@ describe('durable protocol index', () => {
 				{ amountAttoRep: 4n.toString(), claimed: false, depositIndex: '0', escalationGame: otherGame, outcome: 2, depositId: '0', pool: address(24), vault: address(1) },
 			],
 		})
-		const topic = keccak256(toHex('OrdinarySettlementInitialized(uint8,uint256,uint256)'))
+		const topic = keccak256(toHex('GameSettlementInitialized(uint8,uint256,uint256)'))
 		const settlement = canonicalLog({ address: game, blockNumber: 10n, logIndex: 0, topics: [topic, toHex(1n, { size: 32 })], data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [9n, 17n]) })
 		const client = strictReadClient({
 			async getBlock(parameters: { blockNumber: bigint }) {
@@ -677,7 +677,7 @@ describe('durable protocol index', () => {
 		expect(repeated.index.escalationDeposits).toEqual(update.index.escalationDeposits)
 	})
 
-	test('indexes deposits by id and marks both winning claims and losing settlements terminal', async () => {
+	test('indexes deposits by id and marks winning claims and retired losing deposits terminal', async () => {
 		const game = address(21)
 		const pool = address(22)
 		const winningId = escalationDepositId(game, 1, 2n)
@@ -690,7 +690,7 @@ describe('durable protocol index', () => {
 		const depositEvent = escalationGameEvent('DepositOnOutcome')
 		const depositTopic = toEventSelector(depositEvent)
 		const claimTopic = toEventSelector(escalationGameEvent('ClaimDeposit'))
-		const settledTopic = toEventSelector(escalationGameEvent('LosingDepositSettled'))
+		const settledTopic = toEventSelector(escalationGameEvent('GameSettlementInitialized'))
 		const log = (logIndex: number, topics: Hash[], data: Hex) => ({ address: game, blockHash: hash(10), blockNumber: 10n, data, logIndex, removed: false, topics, transactionHash: hash(500 + logIndex), transactionIndex: 0 })
 		const deposit = log(
 			0,
@@ -715,7 +715,7 @@ describe('durable protocol index', () => {
 		logs = [
 			deposit,
 			log(1, [claimTopic, toHex(BigInt(address(1)), { size: 32 }), toHex(1n, { size: 32 }), toHex(winningId, { size: 32 })], encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'bool' }], [9n, 8n, 1n, true])),
-			log(2, [settledTopic, toHex(losingId, { size: 32 }), toHex(BigInt(address(1)), { size: 32 })], encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }], [2, 10n])),
+			log(2, [settledTopic, toHex(1n, { size: 32 })], encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [9n, 17n])),
 		]
 		const update = await updateProtocolIndex(indexContext(client, { escalationGames: [{ escalationGame: game, pool }], previous, startBlock: 1n }))
 		expect(update.index.escalationDeposits).toEqual([])

@@ -25,7 +25,7 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('system', 'question', ['QuestionCreated'], ['questionId']),
 	...definitions('system', 'deployment', ['DeploymentAddressesSet']),
 	...definitions('system', 'reputation-token', ['ReputationTokenInitialized', 'Burn']),
-	...definitions('system', 'share-token', ['ApprovalForAll', 'TransferSingle', 'TransferBatch', 'Migrate', 'SecurityPoolRecoveryRightsTransferred', 'SecurityPoolRecoveryRightsConsumed']),
+	...definitions('system', 'share-token', ['ApprovalForAll', 'TransferSingle', 'TransferBatch', 'Migrate']),
 	...definitions('risk', 'pool', ['CompleteSetRedeemedByTransfer'], ['questionLedger']),
 	...definitions('system', 'token-authorization', ['AuthorizationUsed', 'AuthorizationCanceled']),
 	...definitions('system', 'weth', ['Deposit', 'Withdrawal']),
@@ -33,7 +33,7 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('oracle', 'arbitrage-executor', ['HedgeAndDisputeExecuted', 'LifecycleExecuted', 'ReplacementCreditWithdrawn']),
 	...definitions('oracle', 'price-coordinator', ['PendingReportRecovered', 'PriceReportDeferred', 'PriceReportRejected', 'PriceReported', 'PriceRequested']),
 	...definitions('oracle', 'open-oracle', ['InternalApproval']),
-	...definitions('oracle', 'price-feed', ['PriceCandidateAccepted', 'ReportFundingAssigned', 'ReportOperationAttempted']),
+	...definitions('oracle', 'price-feed', ['ReportFundingAssigned', 'ReportOperationAttempted', 'SettlementBountyPaid']),
 	...definitions('escalation', 'escalation', [
 		'ClaimDeposit',
 		'WinningHaircutPrepaid',
@@ -42,12 +42,10 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 		'GameContinuedFromFork',
 		'GameStarted',
 		'InheritedThresholdTie',
-		'LosingDepositSettled',
 		'NonDecisionReached',
-		'OrdinarySettlementInitialized',
+		'GameSettlementInitialized',
 		'EscalationSurplusBurned',
-		'OrdinaryResidualRepBurned',
-		'ForkContinuationResidualRepBurned',
+		'ResidualRepBurned',
 		'VaultEscrowUpdated',
 	]),
 	// The reporter ledger names the game it registers or schedules, so both join that game's history.
@@ -55,21 +53,20 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('risk', 'reporter-ledger', ['ReporterBalanceChanged'], ['universeId']),
 	...definitions('auction', 'auction', ['RepairAuctionOpened', 'BidSubmitted', 'RepairAuctionFinalized', 'BidSettled', 'BidClaimed', 'RefundWithdrawn']),
 	...definitions('risk', 'pool', ['DeployQuestionLedger', 'CompleteSetCreated', 'CompleteSetRedeemed', 'EscalationGameSet', 'QuestionAccountingCheckpoint', 'SharesRedeemed', 'SystemStateSet'], ['questionLedger']),
-	...definitions('risk', 'vault', ['PrincipalDeposited', 'PrincipalWithdrawn', 'CommitmentAuthorized', 'HealthTargetSet', 'EarningsClaimed'], ['owner']),
-	// Claiming a winning bid moves its lots into its bidder's own capital account, so the bidder is the owner.
-	...definitions('risk', 'vault', ['RepairAuctionBidClaimed'], ['bidder']),
-	...definitions('risk', 'capital-position', ['CommitmentCured', 'CommitmentTakenOver', 'RepairAuctionCohortInstalled'], ['positionId', 'sourceId']),
-	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'RetirementServed', 'CapitalPriceAccepted', 'UnassignedFeesBurned']),
+	...definitions('risk', 'vault', ['PrincipalDeposited', 'PrincipalWithdrawn', 'CommitmentAuthorized', 'FreePrincipalPledged', 'HealthTargetSet', 'EarningsClaimed'], ['owner']),
+	// The bidder owns both a separate liquidating position and the claim into their account.
+	...definitions('risk', 'vault', ['RepairAuctionBidClaimed', 'RepairAuctionBidIsolated'], ['bidder']),
+	...definitions('risk', 'vault', ['ReporterFeePaid'], ['reporter']),
+	...definitions('risk', 'capital-position', ['UnbackedCommitmentRemoved', 'CommitmentTakenOver', 'UnclaimedAuctionPositionInstalled'], ['positionId', 'sourceId']),
+	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'ReductionExecuted', 'CapitalPriceAccepted', 'UnassignedFeesBurned', 'LeftoverRepShared']),
 	...definitions('risk', 'security-pool', ['SecurityPoolDeployed'], ['securityPool']),
 	...definitions('oracle', 'price-feed', ['SharedPriceFeedRegistered'], ['priceFeed']),
-	...definitions('fork', 'security-pool-branch', ['ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'NeutralCashRecovered', 'ReporterForkFrozen'], ['universeId']),
+	...definitions('fork', 'security-pool-branch', ['ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'ReporterForkFrozen'], ['universeId']),
 	// The reporter ledger creates a child's reporter escrow under the forked source universe.
 	...definitions('fork', 'security-pool-branch', ['ReporterChildCreated'], ['sourceUniverseId']),
-	// One collateral ledger serves a security pool; each universe owns one numbered collateral state in it.
+	// One claim ledger serves a security pool; each universe owns one numbered collateral state in it.
 	...definitions('risk', 'collateral-state', ['CollateralStateCreated', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['collateralStateId']),
 	...definitions('risk', 'security-pool-settlement', ['ResolutionFeeCharged'], ['universeId']),
-	...definitions('risk', 'security-pool-settlement', ['SettlementRepaired'], ['universeId']),
-	...definitions('risk', 'collateral-state', ['CollateralStateRepaired'], ['collateralStateId']),
 	...definitions('trading', 'amm', ['PositionExitedByTransfer', 'PairCreated', 'LiquidityAdded', 'LiquidityInitialized', 'LiquidityRemoved', 'PredeploymentSharesQuarantined', 'Swap', 'Sync', 'Transfer', 'Approval'], ['pair']),
 	...definitions('fork', 'fork', ['UniverseInitialized', 'UniverseForked', 'DeployChild', 'MigrationRepAdded', 'MigrationRepSplit', 'RepBurned'], ['universeId']),
 }
@@ -87,13 +84,13 @@ const listedTaxonomyContractKinds: readonly SystemContractKind[] = [
 	'ammFactory',
 	'ammPair',
 	'ammRouter',
-	'deploymentStatusOracle',
+	'deploymentStatusReader',
 	'escalationGame',
 	'openOracle',
 	'openOracleArbitrageExecutor',
 	'reputationToken',
 	'questionLedger',
-	'securityPoolCapitalLifecycleDelegate',
+	'securityPoolUnderwriterOperationsDelegate',
 	'securityPoolFactory',
 	'shareToken',
 	'sharedPoolPriceFeed',
@@ -129,10 +126,8 @@ const domainProjectionFrom = (log: StoredLog): DomainEventProjection | undefined
 	const eventName = log.decoded.name
 	const data = log.decoded.arguments
 	if (eventName === undefined || data === undefined || log.decoded.status !== 'decoded') return undefined
-	// The custody contract identifies repairs by universe; the collateral ledger uses a collateral state ID.
 	const definition = eventDomains[eventName]
 	if (definition === undefined) return undefined
-	if (eventName === 'PriceCandidateAccepted' && log.contractKind !== 'sharedPoolPriceFeed') return undefined
 	if (eventName === 'ApprovalForAll' && log.contractKind !== 'shareToken') return undefined
 	if ((eventName === 'Deposit' || eventName === 'Withdrawal') && log.contractKind !== 'weth') return undefined
 	if (eventName === 'PairCreated' && log.contractKind !== 'ammFactory') return undefined

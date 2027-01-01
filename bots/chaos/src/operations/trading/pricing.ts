@@ -74,7 +74,7 @@ export function proportionalLiquidity(pair: PairSnapshot, maxYes: bigint, maxNo:
 
 export function minimumPositivePayoutShares(pool: PoolSnapshot) {
 	const supply = amount(pool.shareTokenSupplyAttoShares)
-	const collateral = amount(pool.projectedSettlementCollateralAttoEth)
+	const collateral = amount(pool.projectedSettlementRawCollateral)
 	return supply <= 0n || collateral <= 0n ? undefined : ceilDiv(supply, collateral)
 }
 

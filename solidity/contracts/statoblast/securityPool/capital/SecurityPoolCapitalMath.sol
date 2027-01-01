@@ -6,6 +6,20 @@ import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 
 /// @dev Prices use PRICE_PRECISION. REP amounts use attoREP and commitments use raw collateral units.
 library SecurityPoolCapitalMath {
+	uint256 internal constant LIQUIDATION_AUCTION_DURATION = 2 hours;
+	/// @dev Share of a source's maximum payout that repays whoever funded the price report behind its
+	/// reward clock. It is due from the first takeover onwards and is part of the maximum, not an addition.
+	uint256 internal constant REPORTER_FEE_BPS = 200;
+	/// @dev Fall in REP's value that new sales, pledge withdrawals and queued exits must leave the pool able to
+	/// absorb. Takeovers and free cuts use the accepted price, so an ordinary fall stops growth before it starts liquidation.
+	uint256 internal constant SAFETY_BUFFER_BPS = 2_000;
+
+	/// @dev Price of attoREP per collateral unit after REP loses the safety buffer's share of its value. Rounds against the caller.
+	/// Accepted prices are far below the bound of four fifths of the uint256 maximum.
+	function bufferedPrice(uint256 price) internal pure returns (uint256) {
+		return Math.mulDiv(price, SecurityPoolUtils.BPS_DENOMINATOR, SecurityPoolUtils.BPS_DENOMINATOR - SAFETY_BUFFER_BPS, Math.Rounding.Ceil);
+	}
+
 	/// @dev Commitment that `amountAttoRep` backs at price `divisor`, or equivalently the
 	/// highest price at which it backs commitment `divisor`. Both divisions round
 	/// down; preserve the intermediate rounding when changing the expression.
@@ -31,63 +45,51 @@ library SecurityPoolCapitalMath {
 		return Math.mulDiv(base, healthBps, SecurityPoolUtils.BPS_DENOMINATOR, Math.Rounding.Ceil);
 	}
 
-	/// @dev Called for an underbacked position with target below commitment.
-	/// A cure spends only spare capacity. Any unserved owner reduction enters the retirement queue.
-	function curableCommitment(uint256 commitment, uint256 amountAttoRep, uint256 supported, uint256 target, uint256 minimumCommitment, uint256 spare, bool ownerExit) internal pure returns (uint256 removed) {
-		uint256 requested = commitment - target;
-		// `supported` rounds down, so the deficit rounds up and removing it leaves
-		// a residual that the remaining REP fully backs.
-		uint256 reduction = commitment - supported;
-		// Preserve supported commitment when an owner's reduction queues for retirement (#1364, #1449).
-		if ((ownerExit || target != 0) && reduction < minimumCommitment) return 0;
-		removed = Math.min(requested, Math.min(Math.max(reduction, minimumCommitment), spare));
-		if (removed < minimumCommitment && removed != commitment) removed = 0;
-		// A rest above the target must be at least the minimum: it is either queued
-		// as a partial retirement request or, on a takeover with a zero target, left
-		// as the owner's live commitment. An owner's full exit may queue any rest.
-		// Prefer finishing the reduction now, which still uses no healthy spare;
-		// otherwise cut less so the rest is the minimum.
-		uint256 residual = requested - removed;
-		if (!ownerExit && residual != 0 && residual < minimumCommitment) {
-			if (removed >= minimumCommitment && requested <= spare) {
-				removed = requested;
-			} else {
-				uint256 shortfall = minimumCommitment - residual;
-				removed = removed >= minimumCommitment + shortfall ? removed - shortfall : 0;
-			}
-		}
-		// A minimum-size cut must not turn removal of unsupported commitment
-		// into an immediate withdrawal of REP that still backs a live position.
-		if (amountAttoRep != 0 && removed == commitment) removed = 0;
+	/// @dev An extreme price may make requiredRepOf overflow. Check whether twice
+	/// the pledge could cover the position first. Pledges are bounded by REP supply.
+	function repairShortfall(uint256 rep, uint256 commitment, uint256 price, uint256 multiplier) internal pure returns (uint256) {
+		if (maximumHealthyPriceOf(rep * 2, commitment, multiplier) < price) return rep;
+		return requiredRepOf(commitment, price, multiplier, SecurityPoolUtils.BPS_DENOMINATOR) - rep;
+	}
+
+	/// @dev REP a full repair may take from the source now, and the reporter's part of it. The receiver's
+	/// reward vests linearly from zero to the full ceiling. The reporter's share is due at once while `reporterBudget`
+	/// lasts. The index lowers that budget to what is left of the share this position owes. Both limits hold, and the sum never exceeds the ceiling. The pledge
+	/// limit counts prior payments, so it covers the starting pledge and later deposits. The live shortfall already
+	/// excludes the work of earlier fills.
+	function payoutRemaining(uint256 remainingRep, uint256 paid, uint256 elapsed, uint256 shortfall, uint256 reporterBudget) internal pure returns (uint256 payout, uint256 reporterFee) {
+		uint256 scale = LIQUIDATION_AUCTION_DURATION * SecurityPoolUtils.BPS_DENOMINATOR;
+		uint256 rewardWeight = Math.min(elapsed, LIQUIDATION_AUCTION_DURATION) * SecurityPoolUtils.BPS_DENOMINATOR;
+		uint256 feeWeight = reporterBudget == 0 ? 0 : LIQUIDATION_AUCTION_DURATION * REPORTER_FEE_BPS;
+		uint256 weight = Math.min(scale, rewardWeight + feeWeight);
+		if (weight == 0) return (0, 0);
+		uint256 vested = Math.mulDiv(remainingRep + paid, weight, scale);
+		uint256 available = Math.min(Math.saturatingSub(vested, paid), Math.mulDiv(2 * shortfall, weight, scale));
+		reporterFee = Math.min(reporterBudget, Math.mulDiv(available, feeWeight, weight));
+		payout = Math.min(available, Math.mulDiv(available, rewardWeight, weight) + reporterFee);
 	}
 
 	struct TakeoverTerms {
 		uint256 minimumCommitment;
 		uint256 multiplierBps;
-		uint256 liquidationPrice;
-		uint256 repairPrice;
+		uint256 conservativePrice;
 	}
 
-	/// @dev Price the requested share of a post-cure deficit. A partial takeover
-	/// pays only its pro-rata reward. Closing the position also releases the
-	/// source owner's remaining REP, so the debit can exceed the reward.
-	function quoteTakeover(uint256 principalAttoRep, uint256 outstanding, uint256 requested, uint256 availableTakeoverReward, TakeoverTerms memory terms) internal pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit) {
-		uint256 supported = repBackedAmount(principalAttoRep - availableTakeoverReward, terms.multiplierBps, terms.repairPrice);
-		uint256 fullCommitment = outstanding - Math.min(outstanding, supported);
+	/// @dev Price the requested share of the deficit left after removing unbacked
+	/// commitment. A partial takeover pays only its pro-rata share of `fullPayout`, which
+	/// covers the receiver's reward and the reporter's fee. Closing the position also releases
+	/// the source owner's remaining REP, so the debit can exceed the payout.
+	/// The caller requires `outstanding` above what all of the principal backs, so some deficit is always left.
+	function quoteTakeover(uint256 principalAttoRep, uint256 outstanding, uint256 requested, uint256 fullPayout, TakeoverTerms memory terms) internal pure returns (uint256 commitment, uint256 payout, uint256 debit, uint256 fullCommitment) {
+		uint256 supported = repBackedAmount(principalAttoRep - fullPayout, terms.multiplierBps, terms.conservativePrice);
+		fullCommitment = outstanding - supported;
 		if (outstanding - fullCommitment < terms.minimumCommitment) fullCommitment = outstanding;
-		require(fullCommitment != 0, 'Position does not need takeover');
 
 		commitment = Math.min(requested, fullCommitment);
 		if (outstanding - commitment != 0 && outstanding - commitment < terms.minimumCommitment) commitment = outstanding - Math.min(outstanding, terms.minimumCommitment);
 		require(commitment != 0, 'Takeover commitment below minimum');
-		takeoverReward = Math.mulDiv(availableTakeoverReward, commitment, fullCommitment);
+		payout = Math.mulDiv(fullPayout, commitment, fullCommitment);
 
-		uint256 remainingAttoRep = principalAttoRep - takeoverReward;
-		// A partial takeover must leave the source either repaired or still
-		// eligible for liquidation. A position between those prices is stranded.
-		uint256 remainingCommitment = outstanding - commitment;
-		bool validRemainder = commitment == fullCommitment || remainingCommitment <= repBackedAmount(remainingAttoRep, terms.multiplierBps, terms.repairPrice) || remainingCommitment > repBackedAmount(remainingAttoRep, terms.multiplierBps, terms.liquidationPrice);
-		require(validRemainder, 'Takeover would strand source between prices');
-		debit = commitment == outstanding ? principalAttoRep : takeoverReward;
+		debit = commitment == outstanding ? principalAttoRep : payout;
 	}
 }

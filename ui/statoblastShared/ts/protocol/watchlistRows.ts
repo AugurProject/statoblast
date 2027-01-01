@@ -1,5 +1,8 @@
+import { outcomeLabelBatches } from '@zoltar/ui-zoltar-shared/protocol/outcomeLabels.js'
+import { readForkLabel } from './securityPoolFork.js'
 import { watchlistErrors } from '../copy/protocolErrors.js'
 import { identifySecurityPoolAdmission } from './securityPoolAdmission.js'
+import { decodeBranchStage } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { getAddress, isAddress, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { Zoltar_Zoltar, ZoltarQuestionData_ZoltarQuestionData } from '@zoltar/ui-core-shared/contractArtifact.js'
 import { getReportingOutcomeKey } from '@zoltar/ui-core-shared/lib/contractEnums.js'
@@ -11,7 +14,7 @@ import {
 	statoblast_escalation_EscalationGame_EscalationGame,
 	statoblast_questions_QuestionLedger_QuestionLedger,
 	statoblast_securityPool_SecurityPool_SecurityPool,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator,
 	statoblast_tokens_ShareToken_ShareToken,
@@ -123,7 +126,8 @@ export function decodeWatchlistRows(value: unknown): WatchlistRow[] | undefined 
 }
 
 const poolAbi = statoblast_securityPool_SecurityPool_SecurityPool.abi
-const capitalAbi = statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger.abi
+const capitalAbi = statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger.abi
+const indexAbi = statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex.abi
 const forkAbi = statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator.abi
 const reportingSides: readonly ReportingOutcomeKey[] = ['invalid', 'yes', 'no']
 
@@ -190,29 +194,54 @@ async function readPoolFork(read: ReadWatchlistBatch, fork: ReturnType<typeof wa
 	if (controller.status !== 'success' || controller.result === zeroAddress) return fields
 	const coordinator = { abi: forkAbi, address: controller.result } as const
 	// Each pool's coordinator owns its choice window; it stays zero until this pool's own branch is ready.
-	const [deadline, choice] = await read([
-		{ ...coordinator, functionName: 'getForkChoiceDeadline', args: [universeId] },
+	const [schedule, choice] = await read([
+		{ ...coordinator, functionName: 'getForkSchedule', args: [universeId] },
 		{ ...coordinator, functionName: 'choices', args: [universeId, owner] },
 	])
-	if (deadline.status === 'success' && deadline.result > 0n) fields.forkChoiceDeadline = deadline.result
+	if (schedule.status === 'success' && schedule.result.choiceDeadline > 0n) fields.forkChoiceDeadline = schedule.result.choiceDeadline
 	if (choice.status !== 'success') return fields
 	const [outcome, recorded] = choice.result
 	fields.forkChoiceRecorded = recorded
 	if (!recorded) return fields
-	const [label, child] = await read([
-		{ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: fork.zoltarQuestionData, functionName: 'getAnswerOptionName', args: [universe.forkQuestionId, outcome] },
+	const registry = { abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: fork.zoltarQuestionData }
+	const [question, child] = await read([
+		{ ...registry, functionName: 'questions', args: [universe.forkQuestionId] },
 		{ ...fork.universeContract, functionName: 'getChildUniverseId', args: [universeId, outcome] },
 	])
-	if (label.status === 'success' && label.result !== '') fields.forkChoiceOutcome = label.result
+	if (question.status === 'success') {
+		const label = await readForkLabel(
+			question.result,
+			outcome,
+			async () => {
+				const [value] = await read([{ ...registry, functionName: 'getOutcomeLabel', args: [universe.forkQuestionId, outcome] }])
+				return value.status === 'success' ? value.result : undefined
+			},
+			async () => {
+				const [shape] = await read([{ ...registry, functionName: 'getQuestionShape', args: [universe.forkQuestionId] }])
+				if (shape.status !== 'success') return undefined
+				const labels: string[] = []
+				for (const calls of outcomeLabelBatches(registry.address, universe.forkQuestionId, 1n, shape.result.outcomeCount)) {
+					const batch = await read(calls)
+					if (batch.length !== calls.length) return undefined
+					for (const result of batch) {
+						if (result.status !== 'success') return undefined
+						labels.push(result.result)
+					}
+				}
+				return labels
+			},
+		)
+		if (label) fields.forkChoiceOutcome = label
+	}
 	if (child.status === 'success') {
 		fields.forkChildUniverse = child.result
-		const [branch, ready] = await read([
-			{ ...coordinator, functionName: 'branches', args: [child.result] },
-			{ ...coordinator, functionName: 'isReady', args: [child.result] },
-		])
-		if (branch.status === 'success' && ready.status === 'success' && branch.result[0] === universeId && branch.result[1] === outcome && branch.result[5]) {
-			fields.forkBranchStarted = branch.result[6]
-			fields.forkBranchReady = ready.result
+		const [branch] = await read([{ ...coordinator, functionName: 'getBranchStatus', args: [child.result] }])
+		if (branch.status === 'success' && branch.result.parent === universeId && branch.result.outcome === outcome) {
+			const stage = decodeBranchStage(branch.result.stage)
+			if (stage !== 'unprepared') {
+				fields.forkBranchStarted = stage !== 'prepared'
+				fields.forkBranchReady = stage === 'active'
+			}
 		}
 	}
 	return fields
@@ -221,11 +250,11 @@ async function readPoolFork(read: ReadWatchlistBatch, fork: ReturnType<typeof wa
 async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: bigint, entity: WatchlistEntity, owner: Address | undefined, universeId: bigint, profile: NetworkProfile): Promise<WatchlistRow> {
 	const address = entity.pool
 	const [capital, collateral, fee, purchase, minimum, policy] = await read([
-		{ abi: poolAbi, address, functionName: 'capitalLedger', args: [universeId] },
+		{ abi: poolAbi, address, functionName: 'underwriterLedger', args: [universeId] },
 		{ abi: poolAbi, address, functionName: 'collateralToken' },
 		{ abi: poolAbi, address, functionName: 'annualFeeBps' },
 		{ abi: poolAbi, address, functionName: 'purchaseFeePeriod' },
-		{ abi: poolAbi, address, functionName: 'minimumPurchaseFeeAttoEth' },
+		{ abi: poolAbi, address, functionName: 'minimumPurchaseFeeRawCollateral' },
 		{ abi: poolAbi, address, functionName: 'questionAdmissionPolicy' },
 	])
 	const row: WatchlistRow = { entity, status: 'pool' }
@@ -247,11 +276,11 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	if (capital.status !== 'success' || capital.result === zeroAddress) return row
 	const ledger = capital.result
 	// These groups coalesce into one batch. Broad lens snapshots also calculate capacity,
-	// retirement and liquidation fields that this row does not display.
+	// reduction and liquidation fields that this row does not display.
 	const [poolReads, ownerReads] = await Promise.all([
 		read([
 			{ abi: capitalAbi, address: ledger, functionName: 'isPriceValid' },
-			{ abi: capitalAbi, address: ledger, functionName: 'demandAttoEth' },
+			{ abi: capitalAbi, address: ledger, functionName: 'demandRawCollateral' },
 			{ abi: capitalAbi, address: ledger, functionName: 'totals' },
 		]),
 		owner === undefined
@@ -268,7 +297,7 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	if (owner === undefined || ownerReads === undefined) return row
 	const [account, index] = ownerReads
 	if (account.status !== 'success') return row
-	row.earnedCollateral = account.result.feesAttoEth
+	row.earnedCollateral = account.result.feesRawCollateral
 	if (account.result.positionId === 0n) {
 		row.commitment = 0n
 		row.pledged = 0n
@@ -276,10 +305,10 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	}
 	if (index.status !== 'success' || index.result === zeroAddress) return row
 	const [positionReads, healthReads] = await Promise.all([
-		read([{ abi: statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex.abi, address: index.result, functionName: 'accountOf', args: [account.result.positionId] }]),
+		read([{ abi: indexAbi, address: index.result, functionName: 'accountOf', args: [account.result.positionId] }]),
 		price.status === 'success' && price.result
 			? read([
-					{ abi: capitalAbi, address: ledger, functionName: 'ownerConservativePrice', args: [owner] },
+					{ abi: indexAbi, address: index.result, functionName: 'repairPrice' },
 					{ abi: capitalAbi, address: ledger, functionName: 'securityMultiplierBps' },
 				])
 			: undefined,
@@ -289,10 +318,10 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	row.commitment = position.result.commitment
 	row.pledged = position.result.rep
 	if (healthReads === undefined) return row
-	const [ownerPrice, multiplier] = healthReads
-	if (ownerPrice.status === 'success' && multiplier.status === 'success') {
-		// Match the capital ledger's nested upward rounding for full backing.
-		const value = (row.commitment * ownerPrice.result + 10n ** 18n - 1n) / 10n ** 18n
+	const [conservativePrice, multiplier] = healthReads
+	if (conservativePrice.status === 'success' && multiplier.status === 'success') {
+		// Match the underwriter ledger's nested upward rounding for full backing.
+		const value = (row.commitment * conservativePrice.result + 10n ** 18n - 1n) / 10n ** 18n
 		const backing = (value * multiplier.result + 9_999n) / 10_000n
 		if (backing > 0n) row.healthBps = (row.pledged * 10_000n) / backing
 	}
@@ -335,7 +364,9 @@ async function readQuestionRow(read: ReadWatchlistBatch, fork: ReturnType<typeof
 	const [gameResult, sharesResult, totals] = await Promise.all([gameReads, sharesRead, totalsRead])
 	const [deadline, continuation, nonDecision] = gameResult ?? []
 	if (nonDecision?.status === 'success') row.nonDecision = nonDecision.result
-	if (deadline?.status === 'success') row.escalationEnd = deadline.result
+	// An undecided dispute has no end date; a branch that inherited its outcome does.
+	const resolved = outcome.status === 'success' && getReportingOutcomeKey(outcome.result) !== 'none'
+	if (deadline?.status === 'success' && (row.nonDecision === false || resolved)) row.escalationEnd = deadline.result
 	if (market.status === 'success' && outcome.status === 'success' && universe !== undefined && game.status === 'success') {
 		row.question = {
 			marketDetails: { title: market.result[0], endTime: market.result[3] },

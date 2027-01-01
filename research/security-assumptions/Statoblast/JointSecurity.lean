@@ -71,23 +71,6 @@ theorem order_independent {xs ys : List Nat} (perm : xs.Perm ys)
   rw [batch_iff _ _ _ positive, batch_iff _ _ _ (fun x h => positive x (perm.mem_iff.mpr h)),
     same_sum perm]
 
-/-- Two top-ups on distinct impaired active books paid by one sponsor.
-    Inputs are the checkpointed required and active cash reads before repair and freeze. -/
-structure Repair where
-  target : Nat
-  active : Nat
-  cap : Nat
-
-def gap (r : Repair) := r.target - r.active
-def permitted (r : Repair) := r.active < r.target ∧ gap r ≤ r.cap
-
-theorem sponsor_iff (a b : Repair) (cash : Nat) :
-    (permitted a ∧ permitted b ∧ funded cash [⟨[gap a], 0⟩, ⟨[gap b], 0⟩]) ↔
-    (0 < gap a ∧ gap a ≤ a.cap ∧ 0 < gap b ∧ gap b ≤ b.cap ∧
-      gap a + gap b ≤ cash) := by
-  simp only [funded_iff, minimum, List.sum_cons, List.sum_nil, permitted, gap]
-  omega
-
 /-- Entire questions removed successively from a runoff book with no fee
     accrual or carried remainder. Sub-unit dust stays with remaining units. -/
 def runoff (b : BookMath.Backing) (weight : Nat) : BookMath.Backing :=

@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { encodeDeployData, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { join } from 'node:path'
+import { getContractOutput, loadContractsJson, normalizeStorageLayout } from '../contractArtifactHelpers'
+import { encodeAbiParameters, encodeDeployData, keccak256, parseAbiParameters, zeroAddress, zeroHash } from '@zoltar/core-shared/evm/ethereum'
 import { buildSecurityPoolAddQuestionRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import {
+	ZoltarQuestionData_ZoltarQuestionData as registryArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as nativeForkArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as ledgerArtifact,
@@ -34,6 +37,24 @@ describe('Statoblast: pluggable question admission', () => {
 		await expect(deployHorizon(1n << 48n)).rejects.toThrow('Invalid question horizon')
 		await expect(deployHorizon(DAY, zeroAddress)).rejects.toThrow('Question registry has no code')
 		await expect(deployHorizon((1n << 48n) - 1n)).resolves.toBeDefined()
+	})
+
+	test('horizon accepts a registered question created at timestamp zero', async () => {
+		const policy = await deployHorizon(DAY)
+		const pool = await fixture.deploySecurityPool(policy)
+		const { questionId, questionData, genesisUniverse, mockWindow } = fixture.base
+		const registry = getInfraContractAddresses().zoltarQuestionData
+		// Anvil cannot rewind to genesis. Change only the stored creation time.
+		const layout = normalizeStorageLayout(getContractOutput(loadContractsJson(join(import.meta.dir, '..')), 'contracts/ZoltarQuestionData.sol', 'ZoltarQuestionData'))
+		const field = layout.find(entry => entry.label === 'questionCreatedTimestamp')
+		if (field === undefined) throw new Error('Missing question creation timestamp storage')
+		const slot = keccak256(encodeAbiParameters(parseAbiParameters('uint256,uint256'), [questionId, BigInt(field.slot)]))
+		await mockWindow.request({ method: 'anvil_setStorageAt', params: [registry, slot, zeroHash] })
+		await mockWindow.setTime(questionData.endTime - DAY)
+		const owner = fixture.owner()
+		expect(await owner.readContract({ abi: registryArtifact.abi, address: registry, functionName: 'questionCreatedTimestamp', args: [questionId] })).toBe(0n)
+		expect(await owner.readContract({ abi: horizonArtifact.abi, address: policy, functionName: 'isQuestionAllowed', args: [pool, genesisUniverse, questionId] })).toBe(true)
+		await fixture.register(questionId, pool)
 	})
 
 	test('horizon applies only at first registration, includes its boundary, and keeps closed registered questions admitted', async () => {
@@ -122,7 +143,6 @@ describe('Statoblast: pluggable question admission', () => {
 		])
 			expect(await fixture.owner().readContract({ abi: fixedArtifact.abi, address: policy, functionName: 'getQuestions', args: [start, count] })).toEqual([])
 		await expect(fixture.owner().readContract({ abi: fixedArtifact.abi, address: policy, functionName: 'getQuestions', args: [0n, 65n] })).rejects.toThrow('Invalid page')
-		await expect(fixture.deploySecurityPool(zeroAddress)).rejects.toThrow()
 	})
 
 	test('a revoked or reverting custom policy prevents purchases but cannot block redemption or principal exit', async () => {
@@ -134,7 +154,7 @@ describe('Statoblast: pluggable question admission', () => {
 		await fixture.authorize(100n * unit, fixture.owner(), securityPool)
 		await fixture.mint(10n * unit, fixture.base.questionId, { namespace: securityPool })
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: policyArtifact.abi, address: policy, functionName: 'setState', args: [false, false] }))
-		expect(await fixture.owner().readContract({ abi: ledgerArtifact.abi, address: fixture.poolFor(fixture.base.questionId, fixture.base.genesisUniverse, zeroAddress, securityPool).questionLedger, functionName: 'additionalMintCapacityAttoEth' })).toBe(0n)
+		expect(await fixture.owner().readContract({ abi: ledgerArtifact.abi, address: fixture.poolFor(fixture.base.questionId, fixture.base.genesisUniverse, zeroAddress, securityPool).questionLedger, functionName: 'additionalMintCapacityRawCollateral' })).toBe(0n)
 		await expect(fixture.mint(unit, fixture.base.questionId, { namespace: securityPool })).rejects.toThrow('Question rejected by admission policy')
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: policyArtifact.abi, address: policy, functionName: 'setState', args: [false, true] }))
 		await expect(fixture.mint(unit, fixture.base.questionId, { namespace: securityPool })).rejects.toThrow('Admission unavailable')
@@ -162,11 +182,11 @@ describe('Statoblast: pluggable question admission', () => {
 		const coordinator = await owner.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'forkController' })
 		const child = getChildUniverseId(universe, QuestionOutcome.No)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: coordinator, functionName: 'startBranch', args: [universe, BigInt(QuestionOutcome.No)] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: coordinator, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: coordinator, functionName: 'activateBranch', args: [child] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: nativeForkArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [parent, child, false] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: policyArtifact.abi, address: policy, functionName: 'setState', args: [false, false] }))
 		const descendant = await owner.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'getQuestionLedger', args: [fixture.secondQuestionId, child] })
-		expect(await owner.readContract({ abi: ledgerArtifact.abi, address: descendant, functionName: 'additionalMintCapacityAttoEth' })).toBe(0n)
+		expect(await owner.readContract({ abi: ledgerArtifact.abi, address: descendant, functionName: 'additionalMintCapacityRawCollateral' })).toBe(0n)
 		await expect(owner.writeContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'createCompleteSet', args: [child, fixture.secondQuestionId, unit, owner.account.address, 0n, 2n * unit - unit], value: 0n })).rejects.toThrow('Question rejected by admission policy')
 	})
 })

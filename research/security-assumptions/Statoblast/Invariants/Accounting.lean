@@ -9,8 +9,8 @@ namespace Statoblast.Invariants.Accounting
 open Capital
 
 inductive Step (c : Custody) : Custody → Prop
-  | deposit (cash : Nat) :
-      Step c {c with balance := c.balance + cash, active := c.active + cash}
+  | purchase (cash fee : Nat) :
+      Step c {c with balance := c.balance + cash + fee, active := c.active + cash, owed := c.owed + fee}
   | redeem (n : Nat) (fits : n ≤ c.active) :
       Step c {c with balance := c.balance - n, active := c.active - n}
   | reserve (n : Nat) (fits : n ≤ c.active) :
@@ -27,10 +27,6 @@ inductive Step (c : Custody) : Custody → Prop
       Step c {c with active := c.active - n, unassigned := c.unassigned + n}
   | activate (parent auction : Nat) (fits : parent ≤ c.unassigned) :
       Step c {c with balance := c.balance + auction, active := c.active + parent + auction, unassigned := c.unassigned - parent}
-  | recover (n : Nat) (fits : n ≤ c.unassigned) :
-      Step c {c with balance := c.balance - n, unassigned := c.unassigned - n}
-  | repair (live reserved : Nat) :
-      Step c {c with balance := c.balance + live + reserved, active := c.active + live, frozen := c.frozen + reserved}
 
 /-- Unsolicited tokens are neither a liability nor a substitute for accounting.
 Every modeled operation preserves even a nonzero opening surplus. -/
@@ -54,7 +50,7 @@ theorem always_solvent {a b : Custody} (steps : Trace a b) (funded : «I-SOLVENC
     omega
 
 /-- Independent corollary for successive purchases using the same underlying
-capacity. A repricing, retirement or redemption starts another interval. -/
+capacity. A repricing, commitment reduction or redemption starts another interval. -/
 inductive Purchases (cap : Nat) : Nat → List Nat → Nat → Prop
   | start (d : Nat) : Purchases cap d [] d
   | next {d amounts before n after} (prior : Purchases cap d amounts before)
@@ -77,8 +73,8 @@ theorem custody_is_independent :
     «I-DEMAND-SYNC» 7 7 ∧ ¬ «I-SOLVENCY» ⟨9, 7, 3, 0, 0, 0⟩ := by
   simp [«I-SOLVENCY», liabilities, «I-DEMAND-SYNC»]
 
-/-- This amount is held by capital after allocation. It is not a second
-settlement liability. Compare the debit with the intended burn destination. -/
+/-- Custody holds this amount and already counts it in the fees it owes. It is
+not a second liability. Compare the debit with the intended burn destination. -/
 def «I-PENDING-BURN» (pending after sent recipient sink : Nat) (success : Bool) :=
   if success then after = 0 ∧ sent = pending ∧ (0 < pending → recipient = sink)
   else after = pending ∧ sent = 0

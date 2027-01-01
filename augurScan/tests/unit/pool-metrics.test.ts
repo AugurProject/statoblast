@@ -17,8 +17,8 @@ test('formats the linear annual fee basis points', () => {
 test('derives question settlement metrics without presenting shared REP as question-owned capital', () => {
 	const rows = poolSummaryMetrics({
 		collateral: { symbol: 'ETH', decimals: 18 },
-		questionSettlementAttoEth: String(42n * 10n ** 18n),
-		averageValueAttoEthPerShare: String(7n * 10n ** 17n),
+		questionSettlementRawCollateral: String(42n * 10n ** 18n),
+		averageRawCollateralPerShare: String(7n * 10n ** 17n),
 		shareTokenSupplyAttoShares: String(60n * 10n ** 18n),
 		securityMultiplierBps: '25000',
 	})
@@ -29,7 +29,7 @@ test('derives question settlement metrics without presenting shared REP as quest
 		['Security multiplier', '2.5 ×'],
 	])
 	expect(poolSummaryMetrics({}).every(([, value]) => value === 'Unavailable')).toBe(true)
-	expect(poolSummaryMetrics({ collateral: { symbol: 'ETH', decimals: 18 }, questionSettlementAttoEth: 0n.toString() })).toContainEqual(['Question settlement value', '0 ETH'])
+	expect(poolSummaryMetrics({ collateral: { symbol: 'ETH', decimals: 18 }, questionSettlementRawCollateral: 0n.toString() })).toContainEqual(['Question settlement value', '0 ETH'])
 })
 
 test('samples the current question ledger ABI and live settlement quotes without retired vault reads', async () => {
@@ -38,18 +38,19 @@ test('samples the current question ledger ABI and live settlement quotes without
 		securityPoolFactory: pool,
 		securityPoolOf: pool,
 		collateralToken: pool,
+		securityPool: pool,
+		collateralCustody: pool,
 		symbol: 'WETH',
 		decimals: 18n,
-		settlementCollateralAttoEth: 43n * 10n ** 18n,
+		snapshotQuestion: { outcomeSupplyAttoShares: 60n * 10n ** 18n, questionCash: 43n * 10n ** 18n, poolTime: 1n },
 		systemState: 0n,
 		isEscalationResolved: false,
-		shareTokenSupplyAttoShares: 60n * 10n ** 18n,
 		statoblastSecurityMultiplierBps: 25000n,
 	}
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool }, async (address, abi, name, args) => {
 		expect(address).toBe(pool)
 		expect(abi.some(entry => entry.type === 'function' && entry.name === name)).toBe(true)
-		if (name === 'attoSharesToAttoEth') {
+		if (name === 'attoSharesToRawCollateral') {
 			if (args?.[0] === 60n * 10n ** 18n) return 42n * 10n ** 18n
 			throw new Error('Unexpected quote amount')
 		}
@@ -59,7 +60,7 @@ test('samples the current question ledger ABI and live settlement quotes without
 	})
 	expect(snapshot.readStatus).toBe('success')
 	if (snapshot.readResult === undefined) throw new Error('Expected tagged question snapshot')
-	expect(snapshot.readResult['questionSettlementAttoEth']).toBe(String(42n * 10n ** 18n))
+	expect(snapshot.readResult['questionSettlementRawCollateral']).toBe(String(42n * 10n ** 18n))
 	expect(poolSummaryMetrics({ ...snapshot.readResult, collateral: { symbol: 'ETH', decimals: 18 } })).toEqual([
 		['Question settlement value', '42 ETH'],
 		['Average value per share', '0.7 ETH'],
@@ -72,11 +73,11 @@ for (const supply of [0n, 1n]) {
 	test(`question quote stays within the remaining supply of ${supply}`, async () => {
 		const pool = getAddress('0x1111111111111111111111111111111111111111')
 		const snapshot = await sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool }, async (_address, _abi, name, args) => {
-			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken'].includes(name)) return pool
+			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'securityPool', 'collateralCustody'].includes(name)) return pool
 			if (name === 'symbol') return 'WETH'
 			if (name === 'decimals') return 18n
-			if (name === 'shareTokenSupplyAttoShares') return supply
-			if (name === 'attoSharesToAttoEth') {
+			if (name === 'snapshotQuestion') return { outcomeSupplyAttoShares: supply, questionCash: supply, poolTime: 1n }
+			if (name === 'attoSharesToRawCollateral') {
 				expect(args).toEqual([supply])
 				return supply
 			}
@@ -84,7 +85,7 @@ for (const supply of [0n, 1n]) {
 			return 0n
 		})
 		expect(snapshot.readStatus).toBe('success')
-		expect(snapshot.readResult?.['averageValueAttoEthPerShare']).toBe(supply === 0n ? '0' : String(10n ** 18n))
+		expect(snapshot.readResult?.['averageRawCollateralPerShare']).toBe(supply === 0n ? '0' : String(10n ** 18n))
 	})
 }
 
@@ -93,15 +94,14 @@ test('samples source-owned frozen collateral cash and the authoritative winning 
 	const sample = (frozen: bigint, source: bigint, clock: bigint) =>
 		sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool }, async (_address, abi, name) => {
 			expect(abi.some(item => item.type === 'function' && item.name === name)).toBe(true)
-			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'questionForker', 'settlement', 'collateralLedger', 'forkController'].includes(name)) return pool
+			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'securityPool', 'questionForker', 'collateralCustody', 'claimLedger', 'forkController'].includes(name)) return pool
 			const values: Record<string, unknown> = {
 				symbol: 'USDC',
 				decimals: 6n,
 				systemState: 0n,
 				isEscalationResolved: true,
-				shareTokenSupplyAttoShares: 100n,
-				settlementCollateralAttoEth: 47n,
-				attoSharesToAttoEth: 43n,
+				snapshotQuestion: { outcomeSupplyAttoShares: 100n, questionCash: 47n, poolTime: 7n },
+				attoSharesToRawCollateral: 43n,
 				statoblastSecurityMultiplierBps: 25000n,
 				getQuestionOutcome: 2n,
 				universeId: 0n,

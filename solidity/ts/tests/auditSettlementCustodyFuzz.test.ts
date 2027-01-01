@@ -1,52 +1,36 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { encodeAbiParameters, encodeDeployData, encodeFunctionData, getAddress, parseAbiParameters, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { encodeAbiParameters, encodeDeployData, encodeFunctionData, parseAbiParameters, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as custodyArtifact,
 	test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact,
+	test_statoblast_SettlementSecurityPoolStub_SettlementSecurityPoolStub as poolStubArtifact,
 } from '../types/contractArtifact'
 import { boundCloneInitCode } from '../testSupport/boundClones'
+import { sendRaw } from '../testSupport/rawTransactions'
 import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEthereum'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
+import { auditFuzzSeeds, fuzzDefault, fuzzFailures, positiveFuzzInteger } from './auditFuzzBudget'
+import { createXorshiftRandom } from './auditFuzzRandom'
 
-// Custody fuzz of SecurityPoolSettlement around the collateral ledger, with real ERC20
+// Custody fuzz of SecurityPoolCollateralCustody around the claim ledger, with real ERC20
 // collateral. No reference model: after every accepted call the collateral held by the custody
 // contract must equal the ledger's liabilities (collateral state cash or unassigned fork cash, fees owed to capital, frozen collateral states),
 // payouts must equal the ledger's figures, and no call may fail for lack of tokens or with a panic.
-// The collateral state's own arithmetic is checked by auditCollateralLedgerFuzz.test.ts.
-// Long run: AUDIT_FUZZ_SEEDS=60 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=160 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementCustodyFuzz.test.ts
+// The collateral state's own arithmetic is checked by auditClaimLedgerFuzz.test.ts.
+// Long run: AUDIT_FUZZ_SEEDS=60 AUDIT_FUZZ_SEED_START=1 AUDIT_FUZZ_STEPS=160 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementCustodyFuzz.test.ts
 
-const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? '5')
-const FIRST_SEED = Number(process.env['AUDIT_FUZZ_FIRST_SEED'] ?? '1')
-const STEPS = Number(process.env['AUDIT_FUZZ_STEPS'] ?? '130')
+const SEEDS = auditFuzzSeeds(fuzzDefault([1, 2, 3, 4, 5], [1, 2]))
+const STEPS = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 130)
 const QUESTIONS = [1, 2, 3, 4] as const
 const SCALE = 10n ** 18n
 const START = 1_000
 const RESPONSE = 259_200
 const RECIPIENT: Address = '0x00000000000000000000000000000000000BeEF1'
 const SUSPICIOUS = /SafeERC20Ops|Collateral transfer|Insufficient collateral|Insufficient allowance|[Pp]anic|arithmetic|division|0x11|0x12|0x32|predates|mismatch/
-
-const makeRandom = (seed: number) => {
-	let state = BigInt(seed) * 0x9e3779b97f4a7c15n + 1n
-	const next = () => {
-		state ^= (state << 13n) & 0xffffffffffffffffn
-		state ^= state >> 7n
-		state ^= (state << 17n) & 0xffffffffffffffffn
-		return state & 0xffffffffffffffffn
-	}
-	return {
-		int: (maxExclusive: number) => Number(next() % BigInt(maxExclusive)),
-		big: (maxInclusive: bigint) => (maxInclusive <= 0n ? 0n : ((next() << 128n) | (next() << 64n) | next()) % (maxInclusive + 1n)),
-		pick: <T>(items: readonly T[]): T => {
-			const item = items[Number(next() % BigInt(items.length))]
-			if (item === undefined) throw new Error('empty pick')
-			return item
-		},
-	}
-}
 
 type Universe = { id: bigint; collateralStateId: bigint; isSealed: boolean; depth: number; children: number }
 
@@ -55,36 +39,31 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 	let client: WriteClient
 	let ethereum: AnvilWindowEthereum
 	let baseline = ''
+	let poolStub: Address
 
 	beforeAll(async () => {
 		ethereum = getAnvilWindowEthereum()
 		client = createWriteClient(ethereum, TEST_ADDRESSES[0])
 	})
 
+	/** The stub plays the security pool and its factory; every custody call is sent from its address. */
+	const deployPoolStub = async () => {
+		const stub = await sendRaw(ethereum, { from: client.account.address, to: undefined, data: `0x${poolStubArtifact.evm.bytecode.object}` })
+		if (stub === undefined) throw new Error('pool stub deployment failed')
+		await ethereum.impersonateAccount(stub)
+		await ethereum.setBalance(stub, 10n ** 24n)
+		poolStub = stub
+		client = createWriteClient(ethereum, BigInt(stub))
+	}
+
 	const runSeed = async (seed: number): Promise<string | undefined> => {
 		let accepted = 0
 		await ethereum.anvilRevert(baseline)
 		baseline = await ethereum.anvilSnapshot()
-		const random = makeRandom(seed)
+		const random = createXorshiftRandom(seed)
 		const owner = client.account.address
 		const history: string[] = []
-		const transact = async (to: Address | undefined, data: Hex): Promise<Address | undefined> => {
-			const request = { from: owner, ...(to === undefined ? {} : { to }), data, gas: '0x1000000', gasPrice: '0x0' }
-			const hash = await ethereum.requestRaw({ method: 'eth_sendTransaction', params: [request] })
-			for (let attempt = 0; attempt < 20_000; attempt++) {
-				const mined = await ethereum.requestRaw({ method: 'eth_getTransactionReceipt', params: [hash] }).catch(() => undefined)
-				if (typeof mined === 'object' && mined !== null && 'status' in mined) {
-					if (mined.status === '0x1') return 'contractAddress' in mined && typeof mined.contractAddress === 'string' ? getAddress(mined.contractAddress) : undefined
-					const reason = await ethereum.requestRaw({ method: 'eth_call', params: [request, 'latest'] }).then(
-						() => 'reverted on chain (replay succeeds)',
-						error => String(error instanceof Error ? error.message : error),
-					)
-					throw new Error(reason)
-				}
-				await new Promise(resolve => setTimeout(resolve, 1))
-			}
-			throw new Error('no receipt')
-		}
+		const transact = (to: Address | undefined, data: Hex) => sendRaw(ethereum, { from: owner, to, data })
 		const minimum = random.pick([1n, SCALE / 2n, (SCALE * 9n) / 10n, 333_333_333_333_333_333n])
 		const collateral = await transact(undefined, encodeDeployData({ abi: tokenArtifact.abi, bytecode: `0x${tokenArtifact.evm.bytecode.object}`, args: [18, false] }))
 		if (collateral === undefined) throw new Error('token deployment failed')
@@ -97,17 +76,28 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 			return address
 		}
 		const custody = await clone('custody', `0x${custodyArtifact.evm.bytecode.object}`, encodeAbiParameters(parseAbiParameters('address, address'), [owner, collateral]))
-		const collateralLedger = await clone('ledger', encodeDeployData({ abi: collateralLedgerArtifact.abi, bytecode: `0x${collateralLedgerArtifact.evm.bytecode.object}`, args: [1] }), encodeAbiParameters(parseAbiParameters('address, uint256'), [custody, minimum]))
+		const claimLedger = await clone('ledger', encodeDeployData({ abi: claimLedgerArtifact.abi, bytecode: `0x${claimLedgerArtifact.evm.bytecode.object}`, args: [1] }), encodeAbiParameters(parseAbiParameters('address, uint256'), [custody, minimum]))
 		const custodyTarget = { abi: custodyArtifact.abi, address: custody }
-		const ledgerTarget = { abi: collateralLedgerArtifact.abi, address: collateralLedger }
+		const ledgerTarget = { abi: claimLedgerArtifact.abi, address: claimLedger }
 		const call = (data: Hex) => transact(custody, data)
-		// The owner acts as both security pool and Services: earned fees stay in custody, owed to each universe's capital ledger.
-		await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'initialize', args: [collateralLedger, 0n, START] }))
+		// The owner acts as both security pool and Services: earned fees stay in custody, owed to each universe's underwriter ledger.
+		await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'initialize', args: [claimLedger, 0n, START] }))
 		await transact(collateral, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [owner, 1n << 200n] }))
 		await transact(collateral, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'approve', args: [custody, (1n << 256n) - 1n] }))
 		const universes: Universe[] = [{ id: 0n, collateralStateId: 1n, isSealed: false, depth: 0, children: 0 }]
-		const pool = (universe: bigint, question: number): Address => `0x${(0x1000n + universe * 16n + BigInt(question)).toString(16).padStart(40, '0')}`
-		for (const question of QUESTIONS) await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'registerQuestion', args: [pool(0n, question), 0n, BigInt(question)] }))
+		const pools = new Map<string, Address>()
+		const pool = (universe: bigint, question: number) => {
+			const questionLedger = pools.get(`${universe}:${question}`)
+			if (questionLedger === undefined) throw new Error('question ledger missing')
+			return questionLedger
+		}
+		const createQuestionLedgers = async (universe: bigint) => {
+			for (const question of QUESTIONS) {
+				await transact(poolStub, encodeFunctionData({ abi: poolStubArtifact.abi, functionName: 'createQuestionLedger', args: [universe, BigInt(question)] }))
+				pools.set(`${universe}:${question}`, await client.readContract({ abi: poolStubArtifact.abi, address: poolStub, functionName: 'questionLedgerOf', args: [universe, BigInt(question)] }))
+			}
+		}
+		await createQuestionLedgers(0n)
 
 		const balance = (token: Address, holder: Address) => client.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [holder] })
 		const readCollateralState = async (collateralStateId: bigint) => {
@@ -126,9 +116,9 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 				if (collateralState.feeCash !== 0n) return `universe ${universe.id}: fee escrow ${collateralState.feeCash} was not forwarded`
 				if (collateralState.isSealed !== universe.isSealed) return `universe ${universe.id}: sealed flag differs`
 				const [, available, owedFees] = await client.readContract({ ...custodyTarget, functionName: 'universes', args: [universe.id] })
-				// Collected fees stay in custody, owed to the universe's capital ledger.
+				// Collected fees stay in custody, owed to the universe's underwriter ledger.
 				owedCash += owedFees
-				if (collateralState.isSealed && available > collateralState.cash) return `universe ${universe.id}: unassigned fork cash ${available} exceeds sealed collateralLedger cash ${collateralState.cash}`
+				if (collateralState.isSealed && available > collateralState.cash) return `universe ${universe.id}: unassigned fork cash ${available} exceeds sealed claimLedger cash ${collateralState.cash}`
 				owedCash += collateralState.isSealed ? available : collateralState.cash
 			}
 			const held = await balance(collateral, custody)
@@ -168,7 +158,8 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 		}
 
 		for (let step = 0; step < STEPS; step++) {
-			const universe = random.pick(universes)
+			const open = universes.filter(entry => !entry.isSealed)
+			const universe = random.pick(open.length > 0 && random.int(2) === 0 ? open : universes)
 			const collateralState = await readCollateralState(universe.collateralStateId)
 			const question = random.pick(QUESTIONS)
 			const [state, frozenStateId] = await client.readContract({ ...ledgerTarget, functionName: 'question', args: [universe.collateralStateId, BigInt(question)] })
@@ -180,11 +171,12 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 			if (universe.isSealed) {
 				const choice = random.int(20)
 				const available = (await client.readContract({ ...custodyTarget, functionName: 'universes', args: [universe.id] }))[1]
-				if (choice < 7 && universes.length < 7 && universe.children < 3) {
+				if (choice < 7 && universes.length < 15 && universe.children < 3) {
 					const childId = BigInt(universes.length)
 					const contribution = random.pick([0n, available, available / 2n, random.big(available)])
-					const room = collateralState.units > contribution ? collateralState.units - contribution : 0n
-					const auction = random.pick([0n, room, room, room / 2n, random.big(room), room === 0n ? 0n : room - 1n])
+					const required = await client.readContract({ ...ledgerTarget, functionName: 'requiredForkCollateral', args: [universe.collateralStateId] })
+					const room = required > contribution ? required - contribution : 0n
+					const auction = random.pick([room, room, room, room, 0n, random.big(room), room + 1n])
 					// Former recovery REP draws, still consumed so each seed keeps its operation stream.
 					if (collateralState.units !== 0n && random.int(2) !== 0) random.pick([1n, random.big(10n ** 18n), 0n])
 					// The child's fee clock starts at or after the source's, and half the children fix an inherited question.
@@ -192,20 +184,18 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 					const finalAfter = random.int(2) === 0 ? collateralState.ts + RESPONSE : 0
 					problem = await attempt(
 						`createChildUniverse u${universe.id} -> u${childId} contribution ${contribution} auction ${auction} clock ${nativeClock} fixes q${question} at ${finalAfter}`,
-						encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'createChildUniverse', args: [{ sourceUniverseId: universe.id, childUniverseId: childId, parentCash: contribution, auctionCash: auction, nativeFeeStart: nativeClock, fixedQuestionId: BigInt(question), finalAfter }] }),
+						encodeFunctionData({
+							abi: custodyArtifact.abi,
+							functionName: 'createChildUniverse',
+							args: [{ sourceUniverseId: universe.id, childUniverseId: childId, collateralFromParent: contribution, collateralFromAuction: auction, auction: owner, nativeFeeStart: nativeClock, fixedQuestionId: BigInt(question), finalAfter }],
+						}),
 						async () => {
 							const collateralStateId = await client.readContract({ ...custodyTarget, functionName: 'collateralStateIds', args: [childId] })
 							universes.push({ id: childId, collateralStateId, isSealed: false, depth: universe.depth + 1, children: 0 })
 							universe.children++
-							for (const id of QUESTIONS) await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'registerQuestion', args: [pool(childId, id), childId, BigInt(id)] }))
+							await createQuestionLedgers(childId)
 							return checkCustody()
 						},
-					)
-				} else if (choice < 10) {
-					const amount = random.pick([available, random.big(available), available + 1n])
-					const before = await balance(collateral, owner)
-					problem = await attempt(`withdrawForkRecoveryCash u${universe.id} ${amount} of ${available}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'withdrawForkRecoveryCash', args: [universe.id, amount] }), async () =>
-						(await balance(collateral, owner)) - before === amount ? checkCustody() : 'fork recovery cash not received',
 					)
 				} else if (choice < 12) problem = await attempt(`checkpointUniverse sealed u${universe.id}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointUniverse', args: [universe.id, collateralState.ts] }))
 				else if (choice < 18) problem = await redeem(universe, question, supply === 0n ? 1n : random.pick([supply, random.big(supply - 1n) + 1n]), collateralState.ts)
@@ -235,7 +225,7 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 				} else if (choice < 74) problem = await attempt(`checkpointUniverse u${universe.id} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointUniverse', args: [universe.id, ts] }))
 				else if (choice < 80) problem = await attempt(`checkpointQuestion u${universe.id} q${question} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointQuestion', args: [poolAddress, ts] }))
 				else if (choice < 88) problem = await attempt(`setFeesEnabled u${universe.id} ${!collateralState.enabled} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'setFeesEnabled', args: [universe.id, !collateralState.enabled || random.int(3) === 0, ts] }))
-				else if (step >= 20 * (universe.depth + 1) && universe.depth <= 1 && universes.length <= 5)
+				else if (step >= 20 * (universe.depth + 1) && universe.depth <= 3 && universes.length <= 13)
 					problem = await attempt(`sealUniverse u${universe.id} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'sealUniverse', args: [universe.id, ts] }), async () => {
 						universe.isSealed = true
 						return checkCustody()
@@ -277,16 +267,14 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 	test('custody balances equal ledger liabilities after every accepted call', async () => {
 		await setupTestAccounts(ethereum)
 		await ethereum.advanceTime(50_000_000n)
+		await deployPoolStub()
 		baseline = await ethereum.anvilSnapshot()
-		const failures: string[] = []
-		for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed++) {
-			const failure = await runSeed(seed).catch(error => `seed ${seed}: ${String(error instanceof Error ? error.message : error)}`)
-			if (failure !== undefined) {
-				failures.push(failure)
-				console.log(failure)
-				if (failures.length >= 2) break
-			}
-		}
+		const failures = await fuzzFailures(
+			'auditSettlementCustodyFuzz',
+			SEEDS.map(seed => ({ seed, steps: STEPS })),
+			2,
+			runSeed,
+		)
 		expect(failures).toEqual([])
 	})
 })

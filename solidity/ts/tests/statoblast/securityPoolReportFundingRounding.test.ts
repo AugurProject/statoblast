@@ -1,6 +1,7 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { expect, test } from 'bun:test'
 import { decodeEventLog, encodeFunctionData, parseAbiItem, toEventSelector } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, ReputationToken_ReputationToken as repArtifact, statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact } from '../../types/contractArtifact'
+import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, ReputationToken_ReputationToken as repArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { fundCoordinatorInitialReport, getRequestPriceCostAttoEth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
@@ -15,7 +16,7 @@ test.each(['plain', 'operations'] as const)('I-REPORT-FUNDING %s request transfe
 	const address = fixture.poolFor(fixture.base.questionId).priceFeed
 	const feed = { abi: feedArtifact.abi, address }
 	const price = unit + 1n
-	const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [price] })
+	const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [price] })
 	// Ensure positive headroom and choose a supplied amount with nonzero remainder.
 	const supplied = (minimum / unit + 1n) * unit + 1n
 	const expectedRep = (supplied * price + unit - 1n) / unit
@@ -33,7 +34,9 @@ test.each(['plain', 'operations'] as const)('I-REPORT-FUNDING %s request transfe
 		operations: [{ gasLimit: 500_000, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [15_000n] }) }],
 	}
 	const hash = await writeContractAndWait(sponsor, () =>
-		route === 'plain' ? sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [price, supplied, bounty], value: bounty }) : sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithOperations', args: [price, supplied, bounty, batch], value: bounty }),
+		route === 'plain'
+			? sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [price, supplied, bounty, MAX_UINT256], value: bounty })
+			: sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithOperations', args: [price, supplied, bounty, MAX_UINT256, batch], value: bounty }),
 	)
 	const receipt = await sponsor.getTransactionReceipt({ hash })
 	expect(receipt.status).toBe('success')

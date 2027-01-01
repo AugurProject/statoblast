@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
 import { decodeFunctionData } from '@zoltar/bot-shared/ethereum'
-import { erc20Abi, securityPoolCapitalLedgerAbi, securityPoolRepairAuctionAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, securityPoolUnderwriterLedgerAbi, securityPoolRepairAuctionAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
 import { MAX_REPAIR_AUCTION_CLAIM_BATCH } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { auctionFixture } from '../support/security-pool-fixtures.ts'
-import { bidInCollateralRepairAuction, claimAuctionBids, startCollateralRepairAuction, finalizeCollateralRepairAuctionRoute, refundLosingAuctionBids, settleAuctionBids } from '../../src/operations/statoblast/auctions.ts'
+import { bidInCollateralRepairAuction, claimAuctionBids, finalizeCollateralRepairAuctionRoute, refundLosingAuctionBids, settleAuctionBids } from '../../src/operations/statoblast/auctions.ts'
 import { address, snapshotFixture, planningOptionsFixture } from './fixture.ts'
 
 test('security pool auction bids exact collateral lots and chosen REP price on the grid', () => {
@@ -39,27 +39,28 @@ test('losing bids refund to the wallet before closing and finalized refunds use 
 	expect(settleAuctionBids.buildPlan(snapshot, options)).toBeUndefined()
 })
 
-test('branch finalization targets the fork controller', () => {
+test('branch activation targets the fork controller', () => {
 	const snapshot = snapshotFixture()
 	const auction = auctionFixture()
 	snapshot.auctions = [auction]
 	auction.endTime = '100'
 	const options = planningOptionsFixture()
 	const step = finalizeCollateralRepairAuctionRoute.buildPlan(snapshot, options)?.steps[0]
-	if (step === undefined) throw new Error('Missing branch finalization')
+	if (step === undefined) throw new Error('Missing branch activation')
 	expect(step.to).toBe(auction.forkController)
-	expect(decodeFunctionData({ abi: securityPoolForkCoordinatorAbi, data: step.data })).toMatchObject({ functionName: 'finalizeBranch', args: [2n] })
+	expect(decodeFunctionData({ abi: securityPoolForkCoordinatorAbi, data: step.data })).toMatchObject({ functionName: 'activateBranch', args: [2n] })
 })
 
-test('auction bids start from unrounded floor collateral before applying the REP grid', () => {
+test('auction bids default to the highest ask that can win and stay below one lot’s share', () => {
 	const snapshot = snapshotFixture()
 	const auction = auctionFixture()
-	auction.maximumBidAttoRepPerLot = '21'
+	auction.maximumAdmissibleBidAttoRepPerLot = '21'
 	snapshot.auctions = [auction]
 	const bid = bidInCollateralRepairAuction
 	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 12n.toString() } })).eligible).toBe(true)
-	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 9n.toString() } })).eligible).toBe(false)
-	expect(bid.buildPlan(snapshot, planningOptionsFixture({}))?.metadata['minimumAttoRepPerLot']).toBe('12')
+	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 3n.toString() } })).eligible).toBe(true)
+	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 24n.toString() } })).eligible).toBe(false)
+	expect(bid.buildPlan(snapshot, planningOptionsFixture({}))?.metadata['minimumAttoRepPerLot']).toBe('21')
 })
 
 test('auction bids have no per-bidder bid limit', () => {
@@ -70,7 +71,7 @@ test('auction bids have no per-bidder bid limit', () => {
 	expect(bidInCollateralRepairAuction.evaluate(snapshot, planningOptionsFixture({})).eligible).toBe(true)
 })
 
-test('claims every claimable bid of the wallet in one capital ledger transaction', () => {
+test('claims every claimable bid of the wallet in one underwriter ledger transaction', () => {
 	const snapshot = snapshotFixture()
 	const auction = auctionFixture()
 	snapshot.auctions = [auction]
@@ -83,7 +84,7 @@ test('claims every claimable bid of the wallet in one capital ledger transaction
 	if (step === undefined) throw new Error('Missing bid claim')
 	expect(plan?.steps).toHaveLength(1)
 	expect(step.to).toBe(auction.capital)
-	expect(decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: step.data })).toMatchObject({ functionName: 'claimRepairAuctionBids', args: [[1n, 4n]] })
+	expect(decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: step.data })).toMatchObject({ functionName: 'claimRepairAuctionBids', args: [[1n, 4n]] })
 	expect(plan?.metadata).toMatchObject({ auction: auction.address, capital: auction.capital, bidIds: '1,4' })
 	expect(claimAuctionBids.enumerateLifecyclePresence?.(snapshot, options)).toEqual([{ auction: auction.address, capital: auction.capital, bidIds: '1,4' }])
 	expect(claimAuctionBids.buildPlan(snapshot, planningOptionsFixture({ operationInputs: { auction: address(1) } }))).toBeUndefined()
@@ -97,7 +98,7 @@ test('a wallet with more claimable bids than one batch claims them one block-siz
 	const step = claimAuctionBids.buildPlan(snapshot, planningOptionsFixture())?.steps[0]
 	if (step === undefined) throw new Error('Missing bid claim')
 	const batch = auction.claimableBidIds.slice(0, MAX_REPAIR_AUCTION_CLAIM_BATCH).map(BigInt)
-	expect(decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: step.data })).toMatchObject({ functionName: 'claimRepairAuctionBids', args: [batch] })
+	expect(decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: step.data })).toMatchObject({ functionName: 'claimRepairAuctionBids', args: [batch] })
 })
 
 test('auction bids approve collateral separately, enforce token balances, and clean up changed terms', () => {
@@ -126,17 +127,6 @@ test('auction bids approve collateral separately, enforce token balances, and cl
 	expect(operation.buildPlan(snapshot, options)).toBeUndefined()
 })
 
-test('#1331 unattended opening reserves a full day for competing bids', () => {
-	const snapshot = snapshotFixture()
-	const auction = auctionFixture()
-	auction.opened = false
-	auction.endTime = (BigInt(snapshot.anchor.timestamp) + 86_399n).toString()
-	snapshot.auctions = [auction]
-	expect(startCollateralRepairAuction.buildPlan(snapshot, planningOptionsFixture())).toBeUndefined()
-	auction.endTime = (BigInt(snapshot.anchor.timestamp) + 86_400n).toString()
-	expect(startCollateralRepairAuction.buildPlan(snapshot, planningOptionsFixture())).toBeDefined()
-})
-
 test('#1371 excluded bid prices do not produce an unattended approval or bid plan', () => {
 	const snapshot = snapshotFixture()
 	const auction = auctionFixture()
@@ -145,15 +135,4 @@ test('#1371 excluded bid prices do not produce an unattended approval or bid pla
 	snapshot.auctions = [auction]
 	const options = planningOptionsFixture({ maxEthSpendAttoEth: 2000n.toString(), operationInputs: { lots: '2', minimumAttoRepPerLot: 15n.toString() } })
 	expect(bidInCollateralRepairAuction.buildPlan(snapshot, options)).toBeUndefined()
-})
-
-test('auction opening requires a successful anchored simulation of inventory, universe and funding guards', () => {
-	const snapshot = snapshotFixture()
-	const auction = auctionFixture()
-	auction.opened = false
-	auction.openingExpectedSuccess = false
-	snapshot.auctions = [auction]
-	expect(startCollateralRepairAuction.buildPlan(snapshot, planningOptionsFixture())).toBeUndefined()
-	auction.openingExpectedSuccess = true
-	expect(startCollateralRepairAuction.buildPlan(snapshot, planningOptionsFixture())).toBeDefined()
 })

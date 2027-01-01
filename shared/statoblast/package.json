@@ -19,6 +19,11 @@
 			"bun": "./ts/initialReport/oracleInitialReport.ts",
 			"default": "./js/initialReport/oracleInitialReport.js"
 		},
+		"./statoblast/shareToken": {
+			"types": "./ts/statoblast/shareToken.ts",
+			"bun": "./ts/statoblast/shareToken.ts",
+			"default": "./js/statoblast/shareToken.js"
+		},
 		"./statoblast/linearFees": {
 			"types": "./ts/statoblast/linearFees.ts",
 			"bun": "./ts/statoblast/linearFees.ts",
