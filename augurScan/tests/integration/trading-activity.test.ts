@@ -240,14 +240,12 @@ marketTest('keeps the cost basis when liquidity is removed to its owner, but not
 	const otherRecipient = address('9')
 	await market.insertLogs([
 		{ block: 3, tx: 19, logIndex: 91, emitter: shareToken, name: 'TransferSingle', data: single(directBuyer, pair, 1, 4) },
-		{ block: 2, tx: 17, logIndex: 96, emitter: pair, name: 'Transfer', data: lpTransfer(liquidityProvider, router, 2n) },
-		{ block: 2, tx: 17, logIndex: 97, emitter: pair, name: 'Transfer', data: lpTransfer(router, zero, 2n) },
+		{ block: 2, tx: 17, logIndex: 97, emitter: pair, name: 'Transfer', data: lpTransfer(liquidityProvider, zero, 2n) },
 		{ block: 2, tx: 17, logIndex: 98, emitter: shareToken, name: 'TransferBatch', data: batch(pair, liquidityProvider, [1, 2], [20, 20]) },
-		{ block: 2, tx: 17, logIndex: 99, emitter: pair, name: 'LiquidityRemoved', data: { provider: router, recipient: liquidityProvider, liquidity: '2' } },
-		{ block: 2, tx: 17, logIndex: 100, emitter: pair, name: 'Transfer', data: lpTransfer(liquidityProvider, router, 2n) },
-		{ block: 2, tx: 17, logIndex: 101, emitter: pair, name: 'Transfer', data: lpTransfer(router, zero, 2n) },
+		{ block: 2, tx: 17, logIndex: 99, emitter: pair, name: 'LiquidityRemoved', data: { provider: liquidityProvider, recipient: liquidityProvider, liquidity: '2' } },
+		{ block: 2, tx: 17, logIndex: 101, emitter: pair, name: 'Transfer', data: lpTransfer(liquidityProvider, zero, 2n) },
 		{ block: 2, tx: 17, logIndex: 102, emitter: shareToken, name: 'TransferBatch', data: batch(pair, otherRecipient, [1, 2], [20, 20]) },
-		{ block: 2, tx: 17, logIndex: 103, emitter: pair, name: 'LiquidityRemoved', data: { provider: router, recipient: otherRecipient, liquidity: '2' } },
+		{ block: 2, tx: 17, logIndex: 103, emitter: pair, name: 'LiquidityRemoved', data: { provider: liquidityProvider, recipient: otherRecipient, liquidity: '2' } },
 	])
 	await market.connection`UPDATE entity_state_snapshots SET read_result = jsonb_set(read_result, '{settlementClaim,supply}', '"5000"')`
 	expect(await market.position(liquidityProvider)).toMatchObject({ cost_basis_status: 'indexed', cost_basis_raw_collateral: '105', lp_tokens: '95', holdings_value_raw_collateral: '193', net_pnl_raw_collateral: '88' })

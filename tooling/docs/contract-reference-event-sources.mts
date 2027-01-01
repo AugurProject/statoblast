@@ -39,6 +39,4 @@ export const eventSourceByName: Record<string, string> = {
 	TransferSingle: 'solidity/contracts/statoblast/interfaces/IERC1155.sol',
 	UniverseForked: 'solidity/contracts/Zoltar.sol',
 	VaultEscrowUpdated: 'solidity/contracts/statoblast/escalation/EscalationGame.sol',
-	AuthorizationCanceled: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-	AuthorizationUsed: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
 }

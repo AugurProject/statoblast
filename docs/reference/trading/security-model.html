@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<meta name="description" content="Signature and callback authorization, custody guarantees, the remaining risks, the assumptions Trading makes, and how to report a vulnerability." />
+		<meta name="description" content="Callback authorization, custody guarantees, the remaining risks, the assumptions Trading makes, and how to report a vulnerability." />
 		<title>Trading security model · Augur documentation</title>
 		<link rel="stylesheet" href="../../assets/css/shared-docs.css" />
 		<link rel="stylesheet" href="../../assets/css/docsShell.css" />
@@ -16,14 +16,14 @@
 				<p>This page states what the contracts defend against, what they assume, and what they leave to the user.</p>
 			</header>
 			<section id="authorization">
-				<h2>Signature and callback authorization</h2>
-				<p>LP permits use the standard ERC-2612 nonce, deadline, chain-bound EIP-712 domain, owner, spender, and exact value. The LP ledger is the repository's vendored <code>ERC20.sol</code>, sourced from the MIT-licensed <a href="https://github.com/OpenZeppelin/openzeppelin-contracts/tree/v5.2.0/contracts/token/ERC20">OpenZeppelin Contracts v5.2.0 release</a>. <code>TwoWayConstantProductPair.sol</code> adapts the MIT-licensed <a href="https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v5.2.0/contracts/token/ERC20/extensions/ERC20Permit.sol">v5.2.0 ERC20Permit</a> by using the repository's shared OpenZeppelin-derived EIP-712/ECDSA primitive, a fixed version <code>1</code>, and the stable <code>Zoltar Two-Way LP</code> domain name. It omits <code>Nonces</code>, <code>IERC20Permit</code>, and <code>EIP712</code> inheritance only because their exact storage and hashing behavior is implemented directly by the local nonce mapping and shared authorization primitive. No signature or curve algorithm is reimplemented in the pair.</p>
-				<p>OpenZeppelin ERC-20 prohibits minting to the zero address. The pair therefore locks <code>MINIMUM_LIQUIDITY</code> at <code>MINIMUM_LIQUIDITY_LOCK</code>, <code>address(1)</code>, which no key controls, instead of treating the zero address as an LP holder. Only pair operations can invoke the inherited internal mint and burn functions. A signature is authorization, not transaction privacy: integrations should use short deadlines and exact amounts. The <a href="./router.html#approval-free">router reference</a> gives the allowance alternative for signers without ECDSA permits.</p>
+				<h2>LP token and callback authorization</h2>
+				<p>The LP ledger is the repository's vendored <code>ERC20.sol</code>, sourced from the MIT-licensed <a href="https://github.com/OpenZeppelin/openzeppelin-contracts/tree/v5.2.0/contracts/token/ERC20">OpenZeppelin Contracts v5.2.0 release</a>.</p>
+				<p>OpenZeppelin ERC-20 prohibits minting to the zero address. The pair therefore locks <code>MINIMUM_LIQUIDITY</code> at <code>MINIMUM_LIQUIDITY_LOCK</code>, <code>address(1)</code>, which no key controls, instead of treating the zero address as an LP holder. Only pair operations can invoke the inherited internal mint and burn functions.</p>
 				<p>Receive-based ERC-1155 operations use no off-chain signature. The ShareToken call must be submitted by the owner, while the versioned payload binds all contract identities, operation inputs, recipients, slippage, and deadline. Copying an observed payload cannot redirect assets and cannot separately consume an allowance because the router requires <code>operator == from</code>.</p>
 			</section>
 			<section id="custody">
 				<h2>Custody and reentrancy</h2>
-				<p>The pair rejects foreign ShareTokens, Invalid shares, and noncanonical universe IDs in both single and batch callbacks. A reentrancy lock covers every reserve-changing operation and every LP mint or burn; LP <code>transfer</code>, <code>approve</code>, and <code>permit</code> change no reserves and are not locked. Recipient callbacks can execute arbitrary code, so final reserves are read from authoritative balances after transfers. There is no persistent reserve cache. Operations check their resulting balances against the amounts calculated from their starting balances. Liquidity removal transfers both nonzero outputs in one batch, so the recipient callback sees both debits. Valid Yes and No donations accrue to current LPs.</p>
+				<p>The pair rejects foreign ShareTokens, Invalid shares, and noncanonical universe IDs in both single and batch callbacks. A reentrancy lock covers every reserve-changing operation and every LP mint or burn; LP <code>transfer</code> and <code>approve</code> change no reserves and are not locked. Recipient callbacks can execute arbitrary code, so final reserves are read from authoritative balances after transfers. There is no persistent reserve cache. Operations check their resulting balances against the amounts calculated from their starting balances. Liquidity removal transfers both nonzero outputs in one batch, so the recipient callback sees both debits. Valid Yes and No donations accrue to current LPs.</p>
 				<p>The router recognizes pairs only through its immutable factory, opens callback state only around one expected question ledger and share token, and restores its starting share balances. Its ETH receiver opens only for the WETH wrapper’s withdrawal callback when redeemed WETH is unwrapped. Complete-set redemption pays collateral tokens, so the question ledger and settlement engine cannot send native callbacks to the router. This prevents unsolicited callbacks and keeps forced ETH separate from exit proceeds.</p>
 				<p>Factory checks prevent a malicious question ledger from borrowing another question's ShareToken or universe identity. CREATE2 plus one immutable fee gives one canonical pair per exact question ledger without privileged replacement.</p>
 				<p>Because an ERC-1155 transfer to an address without code cannot invoke a receiver callback, an attacker can send shares to a predicted CREATE2 address before deployment. The factory's <a href="./contracts.html#factory">predeployment quarantine</a> removes those canonical balances during pair construction, so initialization starts with zero canonical balances, including zero Invalid. Foreign token contracts cannot be enumerated and may still assign irrelevant balances to the address; the pair never recognizes or moves them.</p>
@@ -33,7 +33,6 @@
 				<p>These claims cover the matching Statoblast release and its configured <code>SecurityPoolFactory</code>, question ledger, <code>ShareToken</code>, <a href="../glossary.html#question-forker">question forker</a> and universe state. Pair registration authenticates the ledger within that factory.</p>
 				<ul>
 					<li>All pools rely on <a href="../security-model.html#a-exact-transfers">ERC-20 transfer requirements (A-EXACT-TRANSFERS)</a>. Only router paths that wrap ETH or unwrap WETH rely on conversion at parity.</li>
-					<li>LP permits rely on <a href="../security-model.html#a-cryptography">signature security (A-CRYPTOGRAPHY)</a>.</li>
 				</ul>
 			</section>
 			<section id="known-risks">

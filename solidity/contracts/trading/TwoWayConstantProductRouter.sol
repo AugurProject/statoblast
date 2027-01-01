@@ -158,17 +158,6 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		result = EnterResult({ spentRawCollateral: spent, completeSetShares: minted, additionalLongShares: additionalLong, totalLongShares: totalLong, conditionalYesBpsBefore: TwoWayConstantProductMath.conditionalYesBps(yesBefore, noBefore), conditionalYesBpsAfter: TwoWayConstantProductMath.conditionalYesBps(yesAfter, noAfter) });
 	}
 
-	function removeLiquidityWithPermit(ITwoWayConstantProductPair pair, uint256 liquidity, uint256 minYesOut, uint256 minNoOut, address recipient, uint256 deadline, uint8 v, bytes32 r, bytes32 s) external nonReentrant returns (uint256 yesOut, uint256 noOut) {
-		_validatePair(pair);
-		require(recipient != address(0) && recipient != address(this), 'Invalid recipient');
-		try pair.permit(msg.sender, address(this), liquidity, deadline, v, r, s) {} catch {
-			require(pair.allowance(msg.sender, address(this)) >= liquidity, 'LP permit or allowance');
-		}
-		// A registered pair's transferFrom returns true or reverts.
-		pair.transferFrom(msg.sender, address(this), liquidity);
-		return pair.removeLiquidity(liquidity, minYesOut, minNoOut, recipient, deadline);
-	}
-
 	// Share callbacks and redemption
 
 	function onERC1155Received(address operator, address, uint256 id, uint256, bytes calldata) external view returns (bytes4) {

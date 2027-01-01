@@ -415,7 +415,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return (_liquidationPriceAt(source.epoch > oldest ? source.epoch : oldest), source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.epoch, _clockStart(source.epoch));
 	}
 
-	/// @dev The ledger quotes and applies each repair without intervening writes. Without an open liquidation the epoch is zero.
+	/// @dev Between this quote and `takeOver` the ledger only claims the receiver's fees, which changes no REP, commitment
+	/// or backing. Without an open liquidation the epoch is zero.
 	function repairSource(uint96 id) public view returns (RepairSource memory source) {
 		source.epoch = _liquidationEpoch(id);
 		if (source.epoch == 0) return source;
@@ -586,8 +587,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @notice Limit demand to backing that survives queued reductions at this price.
 	/// @dev Each reduction costs at most its nominal amount, so this never overstates what remains.
 	/// The top slot of the order tree holds the sum of all reservations.
-	function healthyCommitmentForNewDemand(uint256 conservativePrice) external view returns (uint256) {
-		return Math.saturatingSub(healthyCommitment(conservativePrice), reservedByOrderTree[REDUCTION_TREE_ROOT]);
+	function healthyCommitmentForNewDemand(uint256 bufferedPrice) external view returns (uint256) {
+		return Math.saturatingSub(healthyCommitment(bufferedPrice), reservedByOrderTree[REDUCTION_TREE_ROOT]);
 	}
 
 	function _syncReservation(uint96 id, uint256 newReduction) private {
