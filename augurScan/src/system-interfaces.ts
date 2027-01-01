@@ -5,6 +5,7 @@ import dependencySources from '../config/dependency-abi-sources.json'
 
 // Workflow fixtures cover the members we interpret specially. Complete upstream
 // ABIs also decode ordinary calls and events without handwritten signatures.
+// `usdc` is a subset: its ERC-20, ERC-2612 and ERC-3009 members.
 const dependency = <TKind extends keyof typeof dependencyAbis>(kind: TKind, members: readonly string[]) => ({
 	type: 'interface' as const,
 	abi: dependencyAbis[kind],
@@ -17,6 +18,7 @@ export const systemInterfaces = {
 	...generatedSystemInterfaces,
 	proxyDeployer: { type: 'raw', reason: 'Zero-salt CREATE2 deployer accepts raw init code, without a Solidity ABI.' },
 	delegationManager: dependency('delegationManager', ['redeemDelegations']),
+	usdc: dependency('usdc', ['AuthorizationCanceled', 'AuthorizationUsed']),
 	uniswapV2Factory: dependency('uniswapV2Factory', ['PairCreated']),
 	uniswapV2Pair: dependency('uniswapV2Pair', ['Sync']),
 	uniswapV3Factory: dependency('uniswapV3Factory', ['PoolCreated']),
