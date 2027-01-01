@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { decodeFunctionData, encodeFunctionData, parseAbi, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { buildSecurityPoolPriceOperationsRequest, buildSecurityPoolPriceApprovalRequest, buildSecurityPoolPriceRequest, buildSecurityPoolPriceWrapRequest, loadSecurityPoolPriceSnapshot, quoteSecurityPoolPriceFunding } from './securityPool.js'
+import { decodeFunctionData, parseAbi, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS, buildSecurityPoolPriceTakeoverRequest, buildSecurityPoolPriceApprovalRequest, buildSecurityPoolPriceRequest, buildSecurityPoolPriceWrapRequest, loadSecurityPoolPriceSnapshot, quoteSecurityPoolPriceFunding } from './securityPool.js'
 
 const owner: Address = '0x0000000000000000000000000000000000000001'
 const securityPool: Address = '0x0000000000000000000000000000000000000002'
@@ -13,7 +13,13 @@ const weth: Address = '0x0000000000000000000000000000000000000008'
 const oracle: Address = '0x0000000000000000000000000000000000000009'
 const unit = 10n ** 18n
 const settlementBounty = 15_804_573n * 10_000_000_000n + 101n
-const supportedOperation = encodeFunctionData({ abi: parseAbi(['function setHealthTarget(uint256 target)']), functionName: 'setHealthTarget', args: [15000n] })
+const takeover = {
+	positionId: 7n,
+	commitment: 5n * unit,
+	minimumTakeoverReward: 2n,
+	maximumOwnAttoRep: 3n * unit,
+	bounds: { maximumOwnerPrincipal: 20n * unit, maximumOwnerCommitment: 6n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n },
+}
 const hash: Hex = `0x${'11'.repeat(32)}`
 const abi = parseAbi(['function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth,uint256 inclusionDeadline) payable returns (uint256)', 'function approve(address spender,uint256 amount) returns (bool)', 'function deposit() payable'])
 
@@ -73,32 +79,42 @@ describe('security pool branch price SDK', () => {
 		const snapshot = await load(fixture().client)
 		expect(quoteSecurityPoolPriceFunding(snapshot, unit, (25n * unit) / 10n)).toMatchObject({ coveredExposureRawCollateral: 150n * unit, growthHeadroomRawCollateral: 50n * unit })
 	})
-	test('#1252 operation batches fund the extra public settlement work', async () => {
+	test('#1252 an attached takeover funds the extra public settlement work', async () => {
 		const snapshot = await load(fixture({ getRequestPriceCostAttoEth: 1_000_000_101n }).client)
-		const quoted = quoteSecurityPoolPriceFunding(snapshot, unit, 2n * unit, 200_000n)
-		expect(quoted.bounty).toBeGreaterThan(1_000_000_101n)
+		const ordinary = quoteSecurityPoolPriceFunding(snapshot, unit, 2n * unit)
+		const quoted = quoteSecurityPoolPriceFunding(snapshot, unit, 2n * unit, SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS)
+		expect(quoted.bounty).toBeGreaterThan(ordinary.bounty)
 		expect(quoted.requiredEth).toBe(quoted.bounty)
-		const batch = { gasLimit: 200_000n, minimumPrice: unit, maximumPrice: unit, deadline: 2_000n, operations: [{ gasLimit: 100_000n, data: supportedOperation }] }
-		const request = buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, batch)
-		expect(request.value).toBeGreaterThan(1_000_000_101n)
+		expect(buildSecurityPoolPriceTakeoverRequest(snapshot, unit, 2n * unit, 0n, takeover).value).toBe(quoted.bounty)
 	})
-	test('operation batches are bounded by gas and preserve caller order without a count cap', async () => {
+	test('encodes one takeover with the dispute tolerance, the price validity and its own gas limit', async () => {
 		const snapshot = await load(fixture().client)
-		const operations = Array.from({ length: 32 }, () => ({ gasLimit: 80_000n, data: supportedOperation }))
-		const batch = { gasLimit: 5_760_000n, minimumPrice: unit, maximumPrice: unit, deadline: 2_000n, operations }
-		const request = buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, batch)
-		for (const bytes of [512, 513]) {
-			const data: Hex = `0x${supportedOperation.slice(2, 10)}${'ab'.repeat(bytes - 4)}`
-			const build = () => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { ...batch, operations: [{ gasLimit: 80_000n, data }] })
-			if (bytes === 512) expect(build).not.toThrow()
-			else expect(build).toThrow('512 bytes')
-		}
-		const operationAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
-		expect(decodeFunctionData({ abi: operationAbi, data: request.data })).toEqual({ functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 2n * unit, 36_869_712n * 10_000_000_000n + 101n, 1_120n, batch] })
-		expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { ...batch, gasLimit: batch.gasLimit - 1n })).toThrow('gas budget')
+		const request = buildSecurityPoolPriceTakeoverRequest(snapshot, unit, 2n * unit, 500_000n, takeover)
+		const takeoverAbi = parseAbi([
+			'function requestSecurityPoolPriceWithTakeovers(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint96 positionId,uint32 gasLimit,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request)[] takeovers) attached) payable returns (uint256)',
+		])
+		const observation = snapshot.observation
+		if (observation === undefined) throw new Error('Expected feed')
+		const { minimumTakeoverReward, positionId, ...terms } = takeover
+		expect(decodeFunctionData({ abi: takeoverAbi, data: request.data })).toEqual({
+			functionName: 'requestSecurityPoolPriceWithTakeovers',
+			args: [
+				unit,
+				2n * unit,
+				request.value,
+				1_120n,
+				{
+					deadline: 1_120n + observation.settlementSeconds + observation.validitySeconds,
+					minimumPrice: (unit * 95n) / 100n,
+					maximumPrice: (unit * 105n) / 100n,
+					takeovers: [{ positionId, gasLimit: 3_500_000n, request: { ...terms, minimumReward: minimumTakeoverReward } }],
+				},
+			],
+		})
+		expect(() => buildSecurityPoolPriceTakeoverRequest(snapshot, unit, 2n * unit, 0n, { ...takeover, positionId: 1n << 96n })).toThrow('Position ID')
 		// The feed adds 4,000,000 settlement gas and rejects a callback above 10,000,000.
-		expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { ...batch, gasLimit: 6_000_000n })).not.toThrow()
-		expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { ...batch, gasLimit: 6_000_001n })).toThrow('Report settlement gas exceeds the limit')
+		expect(() => quoteSecurityPoolPriceFunding(snapshot, unit, 2n * unit, 6_000_000n)).not.toThrow()
+		expect(() => quoteSecurityPoolPriceFunding(snapshot, unit, 2n * unit, 6_000_001n)).toThrow('Report settlement gas exceeds the limit')
 	})
 
 	test('a confirmed execution quote requires the requested block for every funding read', async () => {
@@ -221,17 +237,10 @@ test('a non-WETH collateral report uses raw-unit pricing and never adds token fu
 test('#1637 explicit funding below the minimum is rejected by both request builders', async () => {
 	const snapshot = await load(fixture().client)
 	expect(() => buildSecurityPoolPriceRequest(snapshot, unit, unit)).toThrow('minimum')
-	expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, unit, { gasLimit: 200_000n, minimumPrice: unit, maximumPrice: unit, deadline: 2000n, operations: [{ gasLimit: 100_000n, data: '0x12345678' }] })).toThrow('minimum')
+	expect(() => buildSecurityPoolPriceTakeoverRequest(snapshot, unit, unit, 0n, takeover)).toThrow('minimum')
 	expect(quoteSecurityPoolPriceFunding(snapshot, unit, 0n).amountRawCollateral).toBeGreaterThan(2n * unit)
 	expect(quoteSecurityPoolPriceFunding(snapshot, unit, 2n * unit).amountRawCollateral).toBe(2n * unit)
 })
-test('#1705 unsupported sponsored operations are rejected before funding', async () => {
-	const snapshot = await load(fixture().client)
-	expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { gasLimit: 200_000n, minimumPrice: unit, maximumPrice: unit, deadline: 2000n, operations: [{ gasLimit: 100_000n, data: '0x12345678' }] })).toThrow('Unsupported report operation')
-	const data = encodeFunctionData({ abi: parseAbi(['function takeOver(uint96,uint256,uint256,uint256)']), functionName: 'takeOver', args: [1n, unit, 0n, unit] })
-	expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { gasLimit: 200_000n, minimumPrice: unit, maximumPrice: unit, deadline: 2000n, operations: [{ gasLimit: 100_000n, data }] })).toThrow('Unsupported report operation')
-})
-
 test('#1756 report funding enforces the oracle dispute limit uint128 bound', async () => {
 	const snapshot = await load(fixture({ escalationHaltMultiplierBps: 30000n }).client)
 	const maximum = ((1n << 128n) - 1n) / 3n
@@ -239,19 +248,11 @@ test('#1756 report funding enforces the oracle dispute limit uint128 bound', asy
 	expect(() => quoteSecurityPoolPriceFunding(snapshot, unit, maximum + 1n)).toThrow('Dispute limit is out of range.')
 })
 
-test('#1756 an operations bounty must also fit the oracle uint96 domain', async () => {
+test('#1756 a takeover bounty must also fit the oracle uint96 domain', async () => {
 	const snapshot = await load(fixture().client)
 	if (snapshot.observation === undefined) throw new Error('Expected feed')
 	snapshot.observation.nextBlockBounty = ((1n << 96n) - 1n) / 2n
 	expect(() => quoteSecurityPoolPriceFunding(snapshot, unit, 2n * unit, 6000000n)).toThrow('Settlement bounty is out of range.')
-})
-
-test('#1682 operation deadline includes the first eligible settlement second', async () => {
-	const { client } = fixture()
-	const snapshot = await load(client)
-	const batch = { gasLimit: 300_000n, minimumPrice: unit, maximumPrice: unit, deadline: snapshot.timestamp + 299n, operations: [{ gasLimit: 100_000n, data: supportedOperation }] }
-	expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, batch)).toThrow('before settlement')
-	expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { ...batch, deadline: snapshot.timestamp + 300n })).not.toThrow()
 })
 
 test('#1624 funding rejects a positive price with an unpublishable liquidation bound', async () => {

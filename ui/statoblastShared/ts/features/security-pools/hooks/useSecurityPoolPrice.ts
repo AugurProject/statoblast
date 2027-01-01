@@ -8,7 +8,7 @@ import {
 	buildSecurityPoolPriceTakeoverRequest,
 	buildSecurityPoolPriceWrapRequest,
 	quoteSecurityPoolPriceFunding,
-	SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS,
+	SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS,
 	securityPoolSettlementBountyRampSeconds,
 	type SecurityPoolPriceSnapshot,
 } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -19,7 +19,7 @@ import { getErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
 import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction.js'
 import { sameAddress } from '@zoltar/ui-core-shared/lib/address.js'
 import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
-import { reportOperationsSucceeded } from '../../../protocol/securityPoolReportTakeover.js'
+import { reportTakeoverSucceeded } from '../../../protocol/securityPoolReportTakeover.js'
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
 import {
 	acceptedSecurityPoolPriceCache,
@@ -40,7 +40,7 @@ import {
 import type { SecurityPoolAccountSnapshot, SecurityPoolTransaction } from '../../../protocol/securityPool.js'
 import type { SecurityPoolSharedForkParameters } from './useSecurityPoolSharedFork.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
-import { reportTakeoverData } from '../lib/reportTakeover.js'
+import { reportTakeoverLeg } from '../lib/reportTakeover.js'
 import { useReportTakeoverDraft, useReportTakeoverQuote } from './useReportTakeover.js'
 import { reviewBalance, type ReviewRow } from '../lib/reviewRows.js'
 import * as copy from '../../../copy/securityPoolPrice.js'
@@ -91,7 +91,7 @@ export function useSecurityPoolPrice({ target, displayTarget = target, bidder, a
 	const shownTarget = target ?? displayTarget
 	const shownLedger = shownTarget?.underwriterLedger
 	const takeover = useReportTakeoverDraft(shownLedger === zeroAddress ? undefined : shownLedger)
-	const operationsGas = takeover.attached ? SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS : 0n
+	const takeoverCallbackGas = takeover.attached ? SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS : 0n
 	const takeoverResult = useSignal<{ identity: string | undefined; reportId: bigint; outcome: 'waiting' | 'succeeded' | 'failed' } | undefined>(undefined)
 	const loaded = useSignal<{ backend: typeof backend; key: string; snapshot?: SecurityPoolPriceSnapshot; balance?: SecurityPoolPriceBalance | undefined; readAt?: number; error?: string } | undefined>(undefined)
 	const reports = useSignal<{ backend: typeof backend; key: string; report?: SecurityPoolPriceReport; readAt?: number; error?: string } | undefined>(undefined)
@@ -191,7 +191,7 @@ export function useSecurityPoolPrice({ target, displayTarget = target, bidder, a
 	let fundingError: string | undefined
 	if (snapshot?.reportingOpen && snapshot.observation !== undefined && price !== undefined && price > 0n && requestedRawCollateral !== undefined) {
 		try {
-			funding = quoteSecurityPoolPriceFunding(snapshot, price, requestedRawCollateral, operationsGas)
+			funding = quoteSecurityPoolPriceFunding(snapshot, price, requestedRawCollateral, takeoverCallbackGas)
 			minimumRawCollateral = funding.minimumRawCollateral
 		} catch (error) {
 			fundingError = getErrorMessage(error, copy.invalidReportFunding)
@@ -267,7 +267,7 @@ export function useSecurityPoolPrice({ target, displayTarget = target, bidder, a
 					if (accepted !== undefined) acceptedCache?.write({ ...accepted, feed: snapshot.feed }, { number: result.receipt.blockNumber, timestamp: accepted.observedAt })
 				}
 				if (snapshot !== undefined && report !== undefined && sameAddress(report.sponsor, snapshot.owner)) {
-					const succeeded = reportOperationsSucceeded(result.receipt, snapshot.feed, report.reportId)
+					const succeeded = reportTakeoverSucceeded(result.receipt, snapshot.feed, report.reportId)
 					if (succeeded !== undefined) takeoverResult.value = { identity, reportId: report.reportId, outcome: succeeded ? 'succeeded' : 'failed' }
 				}
 				let createdReportId: bigint | undefined
@@ -290,7 +290,7 @@ export function useSecurityPoolPrice({ target, displayTarget = target, bidder, a
 	const freshFunding = (latest: SecurityPoolPriceSnapshot, submitsRequest = false) => {
 		if (!latest.reportingOpen) throw new Error(copy.closed)
 		if (price === undefined || requestedRawCollateral === undefined || funding === undefined) throw new Error(copy.priceInvalid)
-		const fresh = quoteSecurityPoolPriceFunding(latest, price, requestedRawCollateral, operationsGas)
+		const fresh = quoteSecurityPoolPriceFunding(latest, price, requestedRawCollateral, takeoverCallbackGas)
 		if (fresh.amountRawCollateral !== funding.amountRawCollateral || fresh.rep !== funding.rep || (submitsRequest && fresh.bounty > funding.bounty)) {
 			version.value += 1
 			throw new Error(copy.fundingChanged)
@@ -426,9 +426,9 @@ export function useSecurityPoolPrice({ target, displayTarget = target, bidder, a
 					const reportReview = copy.formatRequestReview(formatUnits(funding.amountRawCollateral, collateral.decimals), formatEther(funding.rep), formatEther(funding.bounty), collateral.symbol, formatDuration(securityPoolSettlementBountyRampSeconds))
 					if (!takeover.attached) return { ...buildSecurityPoolPriceRequest(selected, price, requestedRawCollateral), reviewDescription: reportReview }
 					const preview = takeoverQuote.preview
-					if (preview === undefined || takeover.underwriterLedger === undefined) throw new Error(takeoverCopy.readFailed)
+					if (preview === undefined) throw new Error(takeoverCopy.readFailed)
 					return {
-						...buildSecurityPoolPriceTakeoverRequest(selected, price, funding.amountRawCollateral, preview.uncertainty, reportTakeoverData(selected.owner, takeover.underwriterLedger, preview), operationsGas),
+						...buildSecurityPoolPriceTakeoverRequest(selected, price, funding.amountRawCollateral, preview.uncertainty, reportTakeoverLeg(preview)),
 						reviewDescription: `${reportReview} ${takeoverCopy.review(preview.positionId.toString(), formatUnits(preview.commitment, collateral.decimals), collateral.symbol, formatEther(preview.minimumReward))}`,
 					}
 				},

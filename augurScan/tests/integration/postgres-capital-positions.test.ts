@@ -190,7 +190,7 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 			['CommitmentTakenOver', lower(ledger), '0', lower(alice), lower(bob)],
 		])
 		expect(feedRows[3]).toMatchObject({ securityPool: lower(securityPool), collateral: { symbol: 'USDC', decimals: 6 }, event_data: { commitment: '40', takeoverRewardAttoRep: '25' } })
-		// Bob received the take-over and sponsored the report operation; the removal from Alice's position is not his.
+		// Bob received the take-over and sponsored the report take-over; the removal from Alice's position is not his.
 		expect((await liquidationRows(connection, { chainId, snapshotBlock: '3', owner: lower(bob), page })).map((row: Record<string, unknown>) => row['event_name'])).toEqual(['ReportOperationAttempted', 'CommitmentTakenOver'])
 		expect((await liquidationRows(connection, { chainId, snapshotBlock: '3', ledger: lower(otherLedger), page })).map((row: Record<string, unknown>) => row['event_name'])).toEqual(['UnbackedCommitmentRemoved'])
 		expect((await liquidationRows(connection, { chainId, snapshotBlock: '3', page: { ...page, limit: 2 } })).map((row: Record<string, unknown>) => row['log_index'])).toEqual([0, 2])

@@ -15,7 +15,7 @@ const SLOT_SECONDS = 12n
 type Wallet = WalletClient<Transport, Chain, Account>
 type RpcPool = ReturnType<typeof createRpcEndpointPool>
 
-/** Discover and settle a pending operations report sponsored by the operator wallet, such as one created by hand. */
+/** Discover and settle a pending takeover report sponsored by the operator wallet, such as one created by hand. */
 export async function executePendingSecurityPoolReport(wallet: Wallet, settings: OperatorSettings, state: RuntimeState, pool: RpcPool, target: SecurityPoolObservation, submit = submitCall, readers?: Parameters<typeof readSecurityPoolExecutionSnapshot>[6]): Promise<'none' | 'waiting' | 'submitted'> {
 	if (target.pendingOperationReport === undefined) return 'none'
 	const refresh = () =>

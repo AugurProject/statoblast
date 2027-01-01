@@ -77,7 +77,7 @@ describe('trusted coordinator game policy', () => {
 		expect(gamePolicyMismatch({ ...report, game: { ...report.game, multiplier: 141n } }, [policy], openOracle)).toBe('Multiplier differs from the approved coordinator template')
 	})
 
-	test('a shared-feed report may add sponsor operation gas to the template, up to the feed callback cap', () => {
+	test('a shared-feed report may add sponsor takeover gas to the template, up to the feed callback cap', () => {
 		const sharedPolicy = { ...policy, reportCallback: relay, reportSponsors: { '7': other } }
 		const sharedReport = (callbackGasLimit: bigint) => ({ ...report, game: { ...report.game, callbackContract: relay, callbackGasLimit } })
 		const outside = 'Callback gas limit is outside the approved shared-feed range'

@@ -157,8 +157,8 @@ export type LiquidationFilter = {
 }
 
 /**
- * Take-overs, removals of unbacked commitment and report operations, newest first. A take-over or removal is attributed to its ledger
- * (security pool and universe) and to the owners of the positions it names; a report operation to the ledger of
+ * Take-overs, removals of unbacked commitment and report take-overs, newest first. A take-over or removal is attributed to its ledger
+ * (security pool and universe) and to the owners of the positions it names; a report take-over to the ledger of
  * the feed that emitted it and to its sponsor. The chain does not tie any of them to a question pool.
  */
 export const liquidationRows = async (sql: SQL, filter: LiquidationFilter) => {
@@ -176,7 +176,7 @@ export const liquidationRows = async (sql: SQL, filter: LiquidationFilter) => {
 			OR (entry.semantic_event_kind = 'ReportOperationAttempted' AND ledger.read_result->>'priceFeed' = entry.source_contract)
 		${positionOwnerJoin(sql, chainId, 'source', "COALESCE(entry.summary_data->>'sourceId', entry.summary_data->>'positionId')")}
 		${positionOwnerJoin(sql, chainId, 'receiver', "entry.summary_data->>'receiverId'")}
-		-- Take-overs and removals of unbacked commitment are timeline entries of a capital position; report operations of a price feed.
+		-- Take-overs and removals of unbacked commitment are timeline entries of a capital position; report take-overs of a price feed.
 		WHERE entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock}
 			AND entry.entity_type IN ('capital-position', 'price-feed')
 			AND entry.semantic_event_kind IN ('CommitmentTakenOver', 'UnbackedCommitmentRemoved', 'ReportOperationAttempted')
@@ -190,7 +190,7 @@ export const liquidationRows = async (sql: SQL, filter: LiquidationFilter) => {
 
 /**
  * One owner's capital history in a ledger, newest first: the ledger events that name the owner, and the
- * take-overs, removals of unbacked commitment and report operations attributed to it.
+ * take-overs, removals of unbacked commitment and report take-overs attributed to it.
  */
 export const capitalOwnerEventRows = async (sql: SQL, query: { readonly chainId: number; readonly ledger: string; readonly owner: string; readonly snapshotBlock: string; readonly page: PageBoundary }) => {
 	const { chainId, ledger, owner, snapshotBlock, page } = query

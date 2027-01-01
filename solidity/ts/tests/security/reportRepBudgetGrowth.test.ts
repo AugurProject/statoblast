@@ -15,7 +15,7 @@ const candidatePrice = unit
 // #1822, #2163: REP-side sibling of #1341. A capital deposit raises pledged REP without an
 // oracle check, so only REP pledged when the report opened counts against its REP side.
 // A dispute can still settle a report below that budget. Such a report is rejected and runs
-// none of its operations.
+// no attached takeover.
 describe('pledged REP added after a report opens cannot reject it', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
@@ -57,7 +57,7 @@ describe('pledged REP added after a report opens cannot reject it', () => {
 		const { rejections, attempts, outcome } = await settle()
 		expect(rejections).toEqual([])
 		expect(outcome).toBe(ReportOutcome.Accepted)
-		expect(attempts).toEqual([true])
+		expect(attempts).toEqual([false])
 		// Acceptance grants only the coverage the report paid for, not the REP that joined later.
 		const limit = await sponsor.readContract({ ...feed, functionName: 'acceptedExposureLimitRawCollateral' })
 		expect(limit).toBe(999n * unit)
@@ -68,21 +68,18 @@ describe('pledged REP added after a report opens cannot reject it', () => {
 		expect(await sponsor.readContract({ ...feed, functionName: 'minimumToken2ReportAttoRep' })).toBe(10n * unit + (added + 99n) / 100n)
 	})
 
-	test('#1822 a report disputed below its REP budget is rejected and voids its operations', async () => {
-		const { sponsor, feed, report, settle, sponsorFreeRep } = await openExactReport()
+	test('#1822 a report disputed below its REP budget is rejected and voids its takeover', async () => {
+		const { sponsor, feed, report, settle } = await openExactReport()
 		const lastSettlementBefore = await sponsor.readContract({ ...feed, functionName: 'lastSettlementTimestamp' })
 		await disputeBelowRepBudget(report)
 		const { rejections, attempts, outcome } = await settle()
 		expect(rejections).toEqual(['Report REP inventory budget insufficient'])
 		expect(outcome).toBe(ReportOutcome.Rejected)
 		expect(await sponsor.readContract({ ...feed, functionName: 'lastSettlementTimestamp' })).toBe(lastSettlementBefore)
-		// The earlier accepted price is still fresh, yet no operation uses it.
+		// The earlier accepted price is still fresh, yet no takeover uses it.
 		expect(await sponsor.readContract({ ...feed, functionName: 'isPriceValid' })).toBe(true)
 		expect(attempts).toEqual([])
-		expect(await sponsorFreeRep()).toBe(3_000n * unit)
-		// Nothing pends afterwards, and the sponsor can send the same operation directly.
 		expect(await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })).toBe(0n)
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [unit, sponsor.account.address] }))
 	})
 
 	test('a disputed report is accepted when REP withdrawn meanwhile leaves enough coverage', async () => {
@@ -97,19 +94,17 @@ describe('pledged REP added after a report opens cannot reject it', () => {
 	})
 
 	test('a rejected report retires above the base-fee cap instead of deferring', async () => {
-		const { sponsor, feed, report, settleAboveFeeCap, sponsorFreeRep } = await openExactReport()
+		const { sponsor, feed, report, settleAboveFeeCap } = await openExactReport()
 		await disputeBelowRepBudget(report)
-		expect(await settleAboveFeeCap()).toBe(ReportOutcome.Rejected)
+		expect(await settleAboveFeeCap()).toMatchObject({ outcome: ReportOutcome.Rejected, attempts: [] })
 		expect(await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })).toBe(0n)
-		expect(await sponsorFreeRep()).toBe(3_000n * unit)
 	})
 
-	test('control: without a deposit the same report is accepted and its operation runs', async () => {
-		const { settle, sponsorFreeRep } = await openExactReport()
+	test('control: without a deposit the same report is accepted and its takeover is attempted', async () => {
+		const { settle } = await openExactReport()
 		const { rejections, attempts, outcome } = await settle()
 		expect(rejections).toEqual([])
 		expect(outcome).toBe(ReportOutcome.Accepted)
-		expect(attempts).toEqual([true])
-		expect(await sponsorFreeRep()).toBe(2_999n * unit)
+		expect(attempts).toEqual([false])
 	})
 })

@@ -492,13 +492,13 @@ export type Operation =
 	| { c: 'seedDemand'; value: bigint }
 	| { c: 'holdingFees'; value: bigint; earned: bigint }
 	| { c: 'syncDemand'; value: bigint }
-	| { c: 'deposit'; o: number; amount: bigint; sponsored?: boolean }
+	| { c: 'deposit'; o: number; amount: bigint }
 	| { c: 'depositTarget'; o: number; amount: bigint; target: bigint }
-	| { c: 'withdraw'; o: number; amount: bigint; to: number; sponsored?: boolean }
-	| { c: 'target'; o: number; target: bigint; sponsored?: boolean }
-	| { c: 'commit'; o: number; value: bigint; sponsored?: boolean }
-	| { c: 'tryExecuteReduction'; o: number; id: bigint; sponsored?: boolean }
-	| { c: 'claim'; o: number; sponsored?: boolean }
+	| { c: 'withdraw'; o: number; amount: bigint; to: number }
+	| { c: 'target'; o: number; target: bigint }
+	| { c: 'commit'; o: number; value: bigint }
+	| { c: 'tryExecuteReduction'; o: number; id: bigint }
+	| { c: 'claim'; o: number }
 	| { c: 'takeover'; o: number; id: bigint; k: bigint; minimumTakeoverReward: bigint; maxOwn: bigint; bounds: Bounds | undefined; sponsored?: boolean }
 	| { c: 'takeoverBid'; o: number; bid: bigint; k: bigint; minimumTakeoverReward: bigint; maxOwn: bigint; bounds: Bounds }
 	| { c: 'fundEth'; amount: bigint }
