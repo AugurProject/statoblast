@@ -3,7 +3,6 @@ pragma solidity 0.8.39;
 
 import { Zoltar } from '../../Zoltar.sol';
 import { IShareToken } from './IShareToken.sol';
-import { ReputationToken } from '../../ReputationToken.sol';
 import { SharedPoolPriceFeed } from '../oracle/SharedPoolPriceFeed.sol';
 import { EscalationGame } from '../escalation/EscalationGame.sol';
 import { ZoltarQuestionData } from '../../ZoltarQuestionData.sol';
@@ -41,7 +40,6 @@ interface IQuestionLedger {
 	function zoltar() external view returns (Zoltar);
 	function systemState() external view returns (SystemState);
 	function shareToken() external view returns (IShareToken);
-	function repToken() external view returns (ReputationToken);
 	function securityPoolFactory() external view returns (ISecurityPoolFactory);
 
 	function requireCompleteSetMintOpen() external view;

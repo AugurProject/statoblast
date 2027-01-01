@@ -3,7 +3,6 @@ pragma solidity 0.8.39;
 
 import { DecimalStrings } from '../../DecimalStrings.sol';
 
-import { DeploymentStatusReader } from '../../DeploymentStatusReader.sol';
 import { IERC20 } from '../../IERC20.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { SafeERC20Ops } from '../../SafeERC20Ops.sol';
@@ -83,10 +82,6 @@ contract EscalationGameFactoryCoverageQuestionLedger {
 contract CoverageHelpersHarness {
 	using SafeERC20Ops for IERC20;
 
-	function deployDeploymentStatusReader(address[] memory deploymentAddresses) external returns (DeploymentStatusReader) {
-		return new DeploymentStatusReader(deploymentAddresses);
-	}
-
 	function safeApproveToken(IERC20 token, address spender, uint256 amount) external {
 		token.safeApprove(spender, amount);
 	}
@@ -101,10 +96,6 @@ contract CoverageHelpersHarness {
 
 	function getTokenId(uint256 universeId, BinaryOutcomes.BinaryOutcome outcome) external pure returns (uint256) {
 		return TokenId.getTokenId(universeId, outcome);
-	}
-
-	function intToDecimalString(int256 value, uint256 decimals) external pure returns (string memory) {
-		return DecimalStrings.intToDecimalString(value, decimals);
 	}
 
 	function uintToString(uint256 value) external pure returns (string memory) {
