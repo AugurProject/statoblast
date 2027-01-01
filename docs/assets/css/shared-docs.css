@@ -397,6 +397,12 @@ body.doc-openoracle .invariant-details {
 body.doc-openoracle .invariant-property {
 	line-height: 1.55;
 }
+body.doc-openoracle .invariant-property + p {
+	margin-top: 0.55rem;
+}
+body.doc-openoracle section > dl > dd:has(> p) + dt {
+	margin-top: 1.25rem;
+}
 body.doc-openoracle .invariant-metadata {
 	display: grid;
 	grid-template-columns: minmax(8rem, 0.7fr) minmax(11rem, 1fr) minmax(14rem, 1.5fr);

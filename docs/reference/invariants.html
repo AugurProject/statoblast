@@ -11,7 +11,7 @@
 		<main>
 			<header>
 				<h1>Statoblast and Zoltar invariants</h1>
-				<p>Filter by operation, property type or evidence. Each entry gives the scope, a failure example and a Lean definition. The <a href="./security-model.html">security model</a> identifies the external assumptions.</p>
+				<p>Filter by keyword, type, enforcement status or subsystem. Each entry gives the scope, a failure example and a Lean definition. The <a href="./security-model.html">security model</a> identifies the external assumptions.</p>
 				<figure class="diagram diagram-wide" id="fig-invariant-layers">
 					<div class="plot-chart" data-plot-chart="fig-invariant-layers" data-plot-width="920" data-plot-height="786" role="img" aria-label="Protocol invariant layers"><span class="plot-chart-fallback">Four connected layers run from local authority guards through cross-contract conservation and lifecycle liveness to economic security. A failure in an earlier layer invalidates the safety claims built above it.</span></div>
 					<p class="diagram-caption"><span class="figure-label">Invariant Dependency</span>Correct callers are necessary but insufficient. Their actions must conserve assets, every mandatory state transition must remain reachable, and the named participation and inclusion assumptions must hold where the protocol deliberately relies on economic incentives.</p>
@@ -816,7 +816,7 @@
 						<summary><code>I-ONE-FORK</code><span class="invariant-title">One fork per universe</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The history contains at most one successful fork. Its timestamp and question stay fixed.</div>
-							<p><strong>Scope</strong> — Zoltar.forkUniverse, per initialized universe. Fork timestamps are positive.</p>
+							<p><strong>Scope</strong> — <code>Zoltar.forkUniverse</code>, per initialized universe. Fork timestamps are positive.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A second admission replaces the question that determined existing children.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -838,7 +838,7 @@
 						<summary><code>I-FORK-QUESTION</code><span class="invariant-title">Valid fork questions</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The eligibility check passes exactly when the universe has a REP token, has never forked, and the question exists and has reached its end time. The question need not belong to a pool or that universe.</div>
-							<p><strong>Scope</strong> — Zoltar.forkUniverse, before checking the threshold, spending limit and REP transfer.</p>
+							<p><strong>Scope</strong> — <code>Zoltar.forkUniverse</code>, before checking the threshold, spending limit and REP transfer.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A question ending at second 100 can trigger a fork at second 99.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -859,8 +859,8 @@
 					<details class="invariant-entry" id="i-fork-burn">
 						<summary><code>I-FORK-BURN</code><span class="invariant-title">Fork threshold burn and credit</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The initiator gives up T = ⌈S/D⌉ &gt; 0 parent REP units. Parent supply falls to S − T and migration credit starts at T − ⌊T/B⌋. The haircut is at most one fifth of T.</div>
-							<p><strong>Scope</strong> — Zoltar.forkUniverse, successful admission with supply S, threshold divisor D &gt; 1 and burn divisor B ≥ 5.</p>
+							<div class="invariant-property">The initiator gives up <code>T = ⌈S/D⌉ &gt; 0</code> parent REP units. Parent supply falls to S − T and migration credit starts at <code>T − ⌊T/B⌋</code>. The haircut is at most one fifth of T.</div>
+							<p><strong>Scope</strong> — <code>Zoltar.forkUniverse</code>, successful admission with supply S, threshold divisor D &gt; 1 and burn divisor B ≥ 5.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — With S = 1,000, D = 20 and B = 5, credit of 50 instead of 40 would restore the haircut.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -882,7 +882,7 @@
 						<summary><code>I-GENESIS-SUPPLY</code><span class="invariant-title">Live and frozen genesis supply</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Reported supply plus cumulative Zoltar burns equals the current external theoretical supply before the fork. At the fork Zoltar saves that gross supply. Later reads use the saved value even if external supply changes.</div>
-							<p><strong>Scope</strong> — Zoltar.getUniverseTheoreticalSupplyAttoRep, successful reads of universe 0. <a href="./security-model.html#a-bindings">A-BINDINGS</a> identifies REPv2. <a href="./security-model.html#a-retirement">A-RETIREMENT</a> applies only to economic retirement.</p>
+							<p><strong>Scope</strong> — <code>Zoltar.getUniverseTheoreticalSupplyAttoRep</code>, successful reads of universe 0. <a href="./security-model.html#a-bindings">A-BINDINGS</a> identifies REPv2. <a href="./security-model.html#a-retirement">A-RETIREMENT</a> applies only to economic retirement.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — An external increase of 10 after the fork adds 10 to the frozen baseline.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -904,7 +904,7 @@
 						<summary><code>I-CHILD-ID</code><span class="invariant-title">Deterministic child universe IDs</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The child ID is the full Keccak-256 hash of the ABI encoding of the parent ID and outcome. Repeating those inputs gives the same ID. Distinct relevant inputs require <a href="./security-model.html#a-names">A-NAMES</a> to avoid collisions.</div>
-							<p><strong>Scope</strong> — UniverseIds.child, for a uint256 parent ID and uint256 outcome.</p>
+							<p><strong>Scope</strong> — <code>UniverseIds.child</code>, for a uint256 parent ID and uint256 outcome.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Two calculations for the same parent and outcome disagree because one uses packed encoding.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -926,7 +926,7 @@
 						<summary><code>I-CHILD-OUTCOME</code><span class="invariant-title">Well-formed child outcomes</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A child receiving REP or being created belongs to a forked parent and has a well-formed answer to that parent’s recorded question. Invalid is an allowed answer. Malformed is excluded.</div>
-							<p><strong>Scope</strong> — Zoltar.ensureChild, splitMigrationRep and migrateRep, including reuse of a deployed child under <a href="./security-model.html#a-names">A-NAMES</a>.</p>
+							<p><strong>Scope</strong> — <code>Zoltar.ensureChild</code>, <code>splitMigrationRep</code> and <code>migrateRep</code>, including reuse of a deployed child under <a href="./security-model.html#a-names">A-NAMES</a>.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A question with two labels and one tick admits outcome 3.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -948,7 +948,7 @@
 						<summary><code>I-CHILD-READY</code><span class="invariant-title">Timely child deployment or reuse</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">By the last eligible second the call returns the expected child ID if the child already exists or the fork and outcome are valid and deployment can complete at inclusion. This also requires the implementation to return that ID under these conditions.</div>
-							<p><strong>Scope</strong> — Zoltar.ensureChild, one funded call with <a href="./security-model.html#a-submission">A-SUBMISSION</a>, <a href="./security-model.html#a-inclusion">A-INCLUSION</a>, <a href="./security-model.html#a-execution">A-EXECUTION</a>, <a href="./security-model.html#a-blockspace">A-BLOCKSPACE</a> and <a href="./security-model.html#a-names">A-NAMES</a>.</p>
+							<p><strong>Scope</strong> — <code>Zoltar.ensureChild</code>, one funded call with <a href="./security-model.html#a-submission">A-SUBMISSION</a>, <a href="./security-model.html#a-inclusion">A-INCLUSION</a>, <a href="./security-model.html#a-execution">A-EXECUTION</a>, <a href="./security-model.html#a-blockspace">A-BLOCKSPACE</a> and <a href="./security-model.html#a-names">A-NAMES</a>.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A valid, funded call executes within the window but returns no child ID.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -970,7 +970,7 @@
 						<summary><code>I-MIGRATION-CAP</code><span class="invariant-title">Per-child migration mint limit</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Cumulative REP minted to that owner through migration into that child never exceeds the owner’s credit in the parent.</div>
-							<p><strong>Scope</strong> — Zoltar.splitMigrationRep and migrateRep, per owner, parent and child.</p>
+							<p><strong>Scope</strong> — <code>Zoltar.splitMigrationRep</code> and <code>migrateRep</code>, per owner, parent and child.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Credit of 7 permits two mints of 4 into the same child.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -992,7 +992,7 @@
 						<summary><code>I-CHILD-REP</code><span class="invariant-title">Branch-specific child REP</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A request lists its outcomes in strictly increasing order. Each selected child gains the positive amount requested for it. Unselected children gain nothing. The parent balance decreases by the preparation amount only. The same credit can fund each sibling.</div>
-							<p><strong>Scope</strong> — Zoltar.splitMigrationRep and migrateRep, one successful call under <a href="./security-model.html#a-names">A-NAMES</a>.</p>
+							<p><strong>Scope</strong> — <code>Zoltar.splitMigrationRep</code> and <code>migrateRep</code>, one successful call under <a href="./security-model.html#a-names">A-NAMES</a>.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Minting 7 into each of two siblings consumes 14 units of parent REP despite a preparation amount of 7.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1014,7 +1014,7 @@
 						<summary><code>I-SUPPLY-SNAPSHOT</code><span class="invariant-title">Child theoretical supply snapshot</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Every child starts with the same theoretical cap. It equals the parent’s remaining supply immediately after admission plus the initiator’s migration credit at that instant. Later parent burns cannot lower it.</div>
-							<p><strong>Scope</strong> — Zoltar.forkUniverse and ensureChild, at admission and each later child initialization.</p>
+							<p><strong>Scope</strong> — <code>Zoltar.forkUniverse</code> and <code>ensureChild</code>, at admission and each later child initialization.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Two siblings created before and after a parent migration start with different caps.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1036,7 +1036,7 @@
 						<summary><code>I-CHILD-SUPPLY</code><span class="invariant-title">Outstanding and cumulative child REP</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Outstanding REP equals the sum of holder balances and cumulative issuance minus cumulative burns. Current theoretical supply equals the initial cap minus those burns. Cumulative issuance never exceeds the initial cap.</div>
-							<p><strong>Scope</strong> — ReputationToken after initialization and each mint, transfer or burn, separately for every child.</p>
+							<p><strong>Scope</strong> — <code>ReputationToken</code> after initialization and each mint, transfer or burn, separately for every child.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — After minting 4 and burning 1, balances still sum to 4 even though only 3 units remain outstanding.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1064,7 +1064,7 @@
 						<summary><code>I-QUESTION-REGISTRY</code><span class="invariant-title">Question identity and answer labels</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A creation appends one fresh ID, the Keccak-256 hash of the ABI-encoded question data and labels. Earlier records stay unchanged. For every registered question, an answer is malformed exactly when it exceeds the number of ways to split the question’s ticks among its labels. Answer zero is Invalid.</div>
-							<p><strong>Scope</strong> — ZoltarQuestionData.createQuestion and isMalformedAnswerOption, with <a href="./security-model.html#a-names">A-NAMES</a> for question IDs.</p>
+							<p><strong>Scope</strong> — <code>ZoltarQuestionData.createQuestion</code> and <code>isMalformedAnswerOption</code>, with <a href="./security-model.html#a-names">A-NAMES</a> for question IDs.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A later registration overwrites a label used to settle an earlier question.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1093,7 +1093,7 @@
 						<summary><code>I-POOL-AUTHORITY</code><span class="invariant-title">Security pool identity and question admission</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The factory registers a question ledger only under a root it deployed. The root must use the factory’s implementation, pinned modules and configured admission policy. That policy must approve the question.</div>
-							<p><strong>Scope</strong> — SecurityPoolFactory deployment and SecurityPool.addQuestion for an origin ledger. <a href="./security-model.html#a-bindings">A-BINDINGS</a> identifies the factory and modules.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolFactory</code> deployment and <code>SecurityPool.addQuestion</code> for an origin ledger. <a href="./security-model.html#a-bindings">A-BINDINGS</a> identifies the factory and modules.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A lookalike pool registers a ledger under another pool’s namespace.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1115,7 +1115,7 @@
 						<summary><code>I-POOL-CUSTODY</code><span class="invariant-title">Destinations of deposits and purchase funds</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A reporting deposit credits its REP to reporter escrow. A complete-set purchase sends its principal and its separate fee to collateral custody, which owes the fee to the underwriter ledger. Neither action alone grants the payer provider REP or a new commitment.</div>
-							<p><strong>Scope</strong> — SecurityPoolReporterLedger deposits and SecurityPoolCollateralCustody purchases. Count only the new funding and use <a href="./security-model.html#a-delta">A-DELTA</a> or <a href="./security-model.html#a-receipts">A-RECEIPTS</a> as applicable.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolReporterLedger</code> deposits and <code>SecurityPoolCollateralCustody</code> purchases. Count only the new funding and use <a href="./security-model.html#a-delta">A-DELTA</a> or <a href="./security-model.html#a-receipts">A-RECEIPTS</a> as applicable.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Depositing 10 REP for a report also creates a 10 REP underwriting position.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1136,8 +1136,8 @@
 					<details class="invariant-entry" id="i-solvency">
 						<summary><code>I-SOLVENCY</code><span class="invariant-title">Settlement assets and liabilities</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Collateral custody’s actual token balance covers active cash plus frozen cash, escrowed fees, unpaid capital fees and unassigned fork cash across all universes. Count each frozen reserve once. A sealed parent contributes its unassigned balance only, including cash that no branch carried. Donations may leave a surplus.</div>
-							<p><strong>Scope</strong> — SecurityPoolCollateralCustody at rest after each transaction, per custody contract and collateral token. <a href="./security-model.html#a-delta">A-DELTA</a>, <a href="./security-model.html#a-receipts">A-RECEIPTS</a> where unchecked and <a href="./security-model.html#a-buffer">A-BUFFER</a> cover external balance behavior.</p>
+							<div class="invariant-property">Collateral custody’s actual token balance covers active cash plus frozen cash, escrowed fees, unpaid capital fees and unassigned fork cash across all universes. Count each frozen reserve once. A sealed parent’s active cash counts only as its unassigned balance, including cash that no branch carried. Its frozen cash, escrowed fees and unpaid capital fees still count. Donations may leave a surplus.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolCollateralCustody</code> at rest after each transaction, per custody contract and collateral token. <a href="./security-model.html#a-delta">A-DELTA</a>, <a href="./security-model.html#a-receipts">A-RECEIPTS</a> where unchecked and <a href="./security-model.html#a-buffer">A-BUFFER</a> cover external balance behavior.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A parent still reports 10 unassigned after 7 of those same units fund a child, leaving 17 in claims against 10 in custody.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1159,7 +1159,7 @@
 						<summary><code>I-CAPACITY</code><span class="invariant-title">Shared purchase capacity</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Before each successful mint, reserved demand equals the latest aggregate demand plus the full cash deposit. It cannot exceed the commitment that stays fully backed if REP loses 20% of its value, less all queued reductions. All questions in that universe draw from the same remaining capacity.</div>
-							<p><strong>Scope</strong> — SecurityPoolCollateralCustody purchases and SecurityPoolUnderwriterLedger.setDemandForPurchase after checkpointing, before mint reconciliation. The last accepted conservative price applies even after it expires. Later price changes can reduce capacity.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolCollateralCustody</code> purchases and <code>SecurityPoolUnderwriterLedger.setDemandForPurchase</code> after checkpointing, before mint reconciliation. The last accepted conservative price applies even after it expires. Later price changes can reduce capacity.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Two questions each spend the same final unit of capacity because the second uses stale demand.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1181,7 +1181,7 @@
 						<summary><code>I-DEMAND-SYNC</code><span class="invariant-title">Demand after synchronization</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">After synchronization, underwriting demand equals active cash for that universe. Frozen claims, escrowed fees and unpaid capital fees do not count as active demand.</div>
-							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger._applySettlement for an active collateral state. Exclude temporary purchase reservations, sealed parents and unfinished imports.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolUnderwriterLedger._applySettlement</code> for an active collateral state. Exclude temporary purchase reservations, sealed parents and unfinished imports.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — After 3 units move from a basket of 10 into a frozen reserve, demand still reads 10 instead of 7.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1225,7 +1225,7 @@
 						<summary><code>I-CAPITAL-HEALTH</code><span class="invariant-title">Free REP after a winning claim</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Before a fork, a claim whose lots join the owner’s position adds all the owner’s free REP to it, unless the combined position is not fully backed. Lots kept in a separate bid position leave free REP alone. So does any claim after the fork. Only the bidder can claim fully backed lots, so nobody else can pledge its free REP. Collateral fees never count as REP.</div>
-							<p><strong>Scope</strong> — SecurityPoolUnderwriterOperationsDelegate.claimBid after joining lots. Evaluate backing at the latest conservative price.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolUnderwriterOperationsDelegate.claimBid</code> after joining lots. Evaluate backing at the latest conservative price.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A claim after the fork exports free REP that the source owner should still be able to withdraw.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1247,7 +1247,7 @@
 						<summary><code>I-CAPITAL-EXIT</code><span class="invariant-title">Principal withdrawal limits</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A principal withdrawal uses free REP first. Any withdrawal from a pledge requires an open universe, a fresh price and enough healthy commitment for demand. The remaining pledge must meet the owner’s health target. It must also still back the full live commitment if REP loses 20% of its value.</div>
-							<p><strong>Scope</strong> — SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal after settling the owner. Use the accepted conservative price and the pool multiplier.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal</code> after settling the owner. Use the accepted conservative price and the pool multiplier.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — With 3 free REP and exactly enough pledged REP to meet the target, an owner withdraws 4.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1269,7 +1269,7 @@
 						<summary><code>I-SHARE-BACKING</code><span class="invariant-title">Question shares and backing floor</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">An existing question can mint only when its pre-mint value per share meets the configured minimum. First round the question’s value down in billionths of a raw collateral unit. Multiply by 10⁹, divide by the outstanding attoshares and round down again to compare with the 10¹⁸-scaled minimum.</div>
-							<p><strong>Scope</strong> — SecurityPoolClaimLedger._quoteMint on a funded, open question with positive supply. First issuance has a separate rule.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolClaimLedger._quoteMint</code> on a funded, open question with positive supply. First issuance has a separate rule.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A question priced below its minimum admits new buyers because the quote rounds up.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1291,7 +1291,7 @@
 						<summary><code>I-REPORTER-CLAIMS</code><span class="invariant-title">Reporter liabilities and carried claims</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A continuation uses the original depositor, principal and reward interval from a game on its source chain. The origin game, outcome and deposit index identify the claim within that continuation. A consumed deposit cannot pay again. Settlement fixes the total payouts and burns. Claims cannot exceed either total.</div>
-							<p><strong>Scope</strong> — EscalationGame claims and settlement, in ordinary games and continuations. <a href="./security-model.html#a-names">A-NAMES</a> distinguishes deposit keys. Sibling continuations have separate consumption records.</p>
+							<p><strong>Scope</strong> — <code>EscalationGame</code> claims and settlement, in ordinary games and continuations. <a href="./security-model.html#a-names">A-NAMES</a> distinguishes deposit keys. Sibling continuations have separate consumption records.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A later continuation accepts a deposit from an unrelated game with the same index.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1313,7 +1313,7 @@
 						<summary><code>I-FORK-CHOICE</code><span class="invariant-title">Optional branch choice and fixed cutoff</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">An owner may abstain or record one choice per source universe strictly before the cutoff. The choice period starts at the later of fork time and activation. The recapitalization period follows it. Lazy preparation cannot extend either deadline.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator.getForkSchedule and choose for an active, forked source. Times are native block timestamps.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolForkCoordinator.getForkSchedule</code> and <code>choose</code> for an active, forked source. Times are native block timestamps.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Preparing a branch a day late gives owners an extra day to choose.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1335,7 +1335,7 @@
 						<summary><code>I-BRANCH-ISOLATION</code><span class="invariant-title">Independent sibling balances</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">An operation local to one child leaves every sibling’s allocated cash, claim liabilities, REP backing and commitments unchanged.</div>
-							<p><strong>Scope</strong> — SecurityPoolCollateralCustody and SecurityPoolForkCoordinator after allocation. Compare branch-specific balances, excluding shared clocks, inherited snapshots and unassigned parent funds.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolCollateralCustody</code> and <code>SecurityPoolForkCoordinator</code> after allocation. Compare branch-specific balances, excluding shared clocks, inherited snapshots and unassigned parent funds.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Redeeming 3 in one child debits another child’s allocated cash.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1357,7 +1357,7 @@
 						<summary><code>I-BRANCH-AUCTION</code><span class="invariant-title">Allocation of auction inventory</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Only pledged REP of owners who did not choose the branch can be sold. Reporter escrow is excluded. Sold plus leftover REP equals the unchosen REP, with or without an auction. Leftover REP goes to the owners who chose the branch and is burned only if nobody did. Each filled lot receives the same grid-aligned REP amount. Capital records the sold principal and filled commitments before individual claims.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator branch settlement and installation of the unclaimed auction position in SecurityPoolUnderwriterLedger. <a href="./security-model.html#a-delivery">A-DELIVERY</a> applies to required transfers.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolForkCoordinator</code> branch settlement and installation of the unclaimed auction position in <code>SecurityPoolUnderwriterLedger</code>. <a href="./security-model.html#a-delivery">A-DELIVERY</a> applies to required transfers.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A sale fills three lots but capital reserves principal for only the two winners who have claimed.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1378,8 +1378,8 @@
 					<details class="invariant-entry" id="i-leftover-rep">
 						<summary><code>I-LEFTOVER-REP</code><span class="invariant-title">Leftover REP shares</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A branch with chosen commitment K &gt; 0 shares G × ⌊L / G⌋ of its leftover L, where G is one step of the REP grid. Each position receives a whole number of steps. A position with commitment k gets less than one step per commitment tree level more or less than L × k / K. The rest, less than one step, stays in the ledger and backs nobody. Winning lots, later deposits and owners who did not choose the branch receive none.</div>
-							<p><strong>Scope</strong> — SecurityPoolCommitmentIndex.shareLeftoverRep at activation, before winning lots join the ledger. L is the unchosen attoREP that no auction sold.</p>
+							<div class="invariant-property">A branch with chosen commitment K &gt; 0 shares <code>G × ⌊L / G⌋</code> of its leftover L, where G is one step of the REP grid. Each position receives a whole number of steps. A position with commitment k gets less than one step per commitment tree level more or less than L × k / K. The rest, less than one step, stays in the ledger and backs nobody. Winning lots, later deposits and owners who did not choose the branch receive none.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolCommitmentIndex.shareLeftoverRep</code> at activation, before winning lots join the ledger. L is the unchosen attoREP that no auction sold.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Winning lots join before the leftover is shared and take part of it.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1401,7 +1401,7 @@
 						<summary><code>I-BID-REFUNDS</code><span class="invariant-title">Bid and refund ownership</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Only the bidder can withdraw unused collateral, once per bid, to a nonzero recipient. After closing, the refund equals unfilled lots times lot size. Before finalization, the bidder can recover the whole bid only after irreversible exclusion. Claiming a position and taking a refund are separate actions.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction.refundBid on a successful positive refund. <a href="./security-model.html#a-delta">A-DELTA</a> applies to the payout.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolRepairAuction.refundBid</code> on a successful positive refund. <a href="./security-model.html#a-delta">A-DELTA</a> applies to the payout.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A bidder takes the same refund before and after claiming its position.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1423,7 +1423,7 @@
 						<summary><code>I-PRICE-ACCEPTANCE</code><span class="invariant-title">Shared price acceptance and exposure</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A feed has at most one pending report. Accepting or rejecting it lets the next one open. An accepted report requires open reporting, a fresh observation, funded coverage and a positive liquidation price. Accepting it checkpoints operating capital at the previous price. Pending and rejected reports leave the accepted price’s expiry unchanged.</div>
-							<p><strong>Scope</strong> — SharedPoolPriceFeed report requests and completion, and SecurityPoolUnderwriterLedger.acceptPrice. Check the price update separately from any sponsor operations.</p>
+							<p><strong>Scope</strong> — <code>SharedPoolPriceFeed</code> report requests and completion, and <code>SecurityPoolUnderwriterLedger.acceptPrice</code>. Check the price update separately from any sponsor operations.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A rejected report extends the life of an expired price.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1445,7 +1445,7 @@
 						<summary><code>I-BOUNDED-WORK</code><span class="invariant-title">Tree traversal limits</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A single commitment-tree touch or preview traverses at most 192 ancestors. A single maturity-map lookup or update descends at most 24 branch levels. These limits apply per path and do not bound an entire transaction.</div>
-							<p><strong>Scope</strong> — SecurityPoolCommitmentTree uses uint96 position IDs. SecurityPoolMaturityMap uses two bits per level of a uint48 timestamp. Exclude caller batches and carried-deposit ancestry.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolCommitmentTree</code> uses uint96 position IDs. <code>SecurityPoolMaturityMap</code> uses two bits per level of a uint48 timestamp. Exclude caller batches and carried-deposit ancestry.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A 193rd ancestor would overrun the fixed commitment path array.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1467,7 +1467,7 @@
 						<summary><code>I-MODULE-AUTHORITY</code><span class="invariant-title">Authority over underwriter ledger updates</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Only the canonical feed can update capital prices, and the ledger delegates that update to its bound operations implementation in ledger storage. Only collateral custody can set purchase demand. Only the pool or its fork controller can export a choice.</div>
-							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger.acceptPrice, setDemandForPurchase and exportChoice for an initialized ledger. <a href="./security-model.html#a-bindings">A-BINDINGS</a> fixes the module addresses.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolUnderwriterLedger.acceptPrice</code>, <code>setDemandForPurchase</code> and <code>exportChoice</code> for an initialized ledger. <a href="./security-model.html#a-bindings">A-BINDINGS</a> fixes the module addresses.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A feed bound to a different universe changes this ledger’s price.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1515,8 +1515,8 @@
 					<details class="invariant-entry" id="i-healthy-price">
 						<summary><code>I-HEALTHY-PRICE</code><span class="invariant-title">Healthy price boundary</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">At price p, REP R covers commitment K exactly when p ≤ ⌊⌊⌊R × 10,000 / H⌋ × 10,000 / M⌋ × 10¹⁸ / K⌋. H is the target health and M is the security multiplier, both in basis points. The forward calculation rounds up at each of its three conversions.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalMath with K, M and p positive and H ≥ 10,000. Each required helper result must fit uint256. An overflowing inverse reverts.</p>
+							<div class="invariant-property">At price p, REP R covers commitment K exactly when <code>p ≤ ⌊⌊⌊R × 10,000 / H⌋ × 10,000 / M⌋ × 10¹⁸ / K⌋</code>. H is the target health and M is the security multiplier, both in basis points. The forward calculation rounds up at each of its three conversions.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolCapitalMath</code> with K, M and p positive and H ≥ 10,000. Each required helper result must fit uint256. An overflowing inverse reverts.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Rounding the inverse up admits a price that needs one more unit of REP.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1538,7 +1538,7 @@
 						<summary><code>I-REP-PER-LOT</code><span class="invariant-title">REP grid per lot</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">At the protocol health floor, one lot and any positive number of identical lots have the same maximum healthy price. REP per lot times 10,000 must be divisible by the multiplier, so the first division is exact.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalMath.maximumHealthyPriceOf with positive commitment and multiplier. Totals and helper results must fit. A higher personal target adds rounding.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolCapitalMath.maximumHealthyPriceOf</code> with positive commitment and multiplier. Totals and helper results must fit. A higher personal target adds rounding.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Two identical winning lots have a higher healthy price together than when claimed separately despite grid alignment.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1560,7 +1560,7 @@
 						<summary><code>I-KEPT-COMMITMENT</code><span class="invariant-title">Retained commitment</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A purchase can use only the healthy commitment that remains after subtracting every queued reduction, measured at the price after REP loses 20% of its value. A completed reduction cannot take backing that demand needs at that price.</div>
-							<p><strong>Scope</strong> — SecurityPoolCommitmentIndex.healthyCommitmentForNewDemand and previewReduction. Count queued reductions in full, even for positions that are not healthy.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolCommitmentIndex.healthyCommitmentForNewDemand</code> and <code>previewReduction</code>. Count queued reductions in full, even for positions that are not healthy.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — With 100 healthy commitment, 30 queued for reduction and 60 in demand, a purchase of 20 succeeds.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1582,7 +1582,7 @@
 						<summary><code>I-DISTRESS-AGE</code><span class="invariant-title">Distress age after a bid claim</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A new position split from winning lots that are not fully backed keeps the lots’ open liquidation. Merging lots into an existing position ends any liquidation of that position at the latest report. A later one can start only from a newer report.</div>
-							<p><strong>Scope</strong> — SecurityPoolCommitmentIndex.moveRepairAuctionShare. Before a fork, lots that are not fully backed join an existing position only when the bidder’s combined position meets its health target at a fresh price.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolCommitmentIndex.moveRepairAuctionShare</code>. Before a fork, lots that are not fully backed join an existing position only when the bidder’s combined position meets its health target at a fresh price.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Splitting lots whose liquidation has run for an hour gives the new position a fresh clock.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1604,7 +1604,7 @@
 						<summary><code>I-REDUCTION-MERGE</code><span class="invariant-title">Reduction request across an auction merge</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A queued position receiving winning lots adds their full commitment to both its current commitment and its retained target. Their difference, the requested reduction, stays fixed.</div>
-							<p><strong>Scope</strong> — SecurityPoolCommitmentIndex._mergeAuctionShare for a live receiver with a pending reduction request.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolCommitmentIndex._mergeAuctionShare</code> for a live receiver with a pending reduction request.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A request to reduce 100 to 70 turns into a request to reduce 120 to 70 after receiving 20.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1626,7 +1626,7 @@
 						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Liquidation clock and deposits</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">An open liquidation counts time from the later of the position’s first breach and the start of the pool’s shortage. A report that deepens the shortage can move the shortage start later but keeps past payouts. Every deposit to that position counts as pledged REP. If it fully backs the position at the last accepted conservative price, the liquidation ends, even after that price expires. A smaller deposit changes neither the clock nor past payouts.</div>
-							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger._deposit and SecurityPoolCommitmentIndex in an open universe, with the owner settled and <a href="./security-model.html#a-delivery">A-DELIVERY</a> for the REP transfer. A new pool shortage restarts the clock and the payout total. Only the last 32 reports are kept, so an older start can move later or lapse.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolUnderwriterLedger._deposit</code> and <code>SecurityPoolCommitmentIndex</code> in an open universe, with the owner settled and <a href="./security-model.html#a-delivery">A-DELIVERY</a> for the REP transfer. A new pool shortage restarts the clock and the payout total. Only the last 32 reports are kept, so an older start can move later or lapse.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — An owner resets the liquidation clock with a deposit one unit short of full backing.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1653,7 +1653,7 @@
 						<summary><code>I-FEE-UNIT-LIMIT</code><span class="invariant-title">Maximum removable fee units</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The fee budget is the largest claim-unit reduction that keeps the rounded-down question value at or above its minimum cash reserve, rounded up to raw units. It is zero if net cash or total units are zero or the reserve already exceeds the question’s value.</div>
-							<p><strong>Scope</strong> — SecurityPoolSettlementMath.feeBudget at a fixed net cash index. The reserve is the ceiling of supply times the minimum rate divided by 10¹⁸.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolSettlementMath.feeBudget</code> at a fixed net cash index. The reserve is the ceiling of supply times the minimum rate divided by 10¹⁸.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Removing the full quoted budget leaves 9 raw units against a reserve of 10.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1675,7 +1675,7 @@
 						<summary><code>I-MIN-CASH</code><span class="invariant-title">Minimum required cash</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The minimum raw cash c satisfies c × 10⁹ × d ≥ u × n + r × d. One less fails when c is positive. Here u is claim weight, n/d is the scaled target and r is the fee remainder.</div>
-							<p><strong>Scope</strong> — SecurityPoolSettlementMath.requiredCollateral with d positive and ⌈u × n / d⌉ + r fitting uint256.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolSettlementMath.requiredCollateral</code> with d positive and <code>⌈u × n / d⌉ + r</code> fitting uint256.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Ignoring the carried fee remainder admits one raw unit too little.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1696,8 +1696,8 @@
 					<details class="invariant-entry" id="i-incumbent-value">
 						<summary><code>I-INCUMBENT-VALUE</code><span class="invariant-title">Incumbent value on issuance</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For deposit D, pre-mint units U and positive net scaled cash N, purchased units are ⌊D × 10⁹ × U / N⌋. The residual is below N, so incumbent backing per unit cannot fall. When U is zero, issuance is D × 10⁹.</div>
-							<p><strong>Scope</strong> — SecurityPoolSettlementMath.mintUnits on a successful funded mint, before converting purchased units into credited claim units.</p>
+							<div class="invariant-property">For deposit D, pre-mint units U and positive net scaled cash N, purchased units are <code>⌊D × 10⁹ × U / N⌋</code>. The residual is below N, so incumbent backing per unit cannot fall. When U is zero, issuance is D × 10⁹.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolSettlementMath.mintUnits</code> on a successful funded mint, before converting purchased units into credited claim units.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Rounding a fractional purchase up dilutes the pre-existing claim units.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1719,7 +1719,7 @@
 						<summary><code>I-UNIT-REDEMPTION</code><span class="invariant-title">Immediate unit redemption</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Immediately redeeming the exact units just purchased returns the raw deposit or one raw unit less. An empty basket returns the full first deposit.</div>
-							<p><strong>Scope</strong> — SecurityPoolSettlementMath.mintUnits and cashForUnits after the precision guard, with no change in fee remainder or other claims. Exclude share conversion and transaction fees.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolSettlementMath.mintUnits</code> and <code>cashForUnits</code> after the precision guard, with no change in fee remainder or other claims. Exclude share conversion and transaction fees.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A deposit of 10 returns 8 from the two unit-conversion helpers.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1740,8 +1740,8 @@
 					<details class="invariant-entry" id="i-backing-floor">
 						<summary><code>I-BACKING-FLOOR</code><span class="invariant-title">Remaining backing after redemption</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For a partial burn of b out of U units, the raw payout is ⌊b × N / (U × 10⁹)⌋, with N the net scaled cash. The cross-product remainder is below U × 10⁹. This rounding preserves or increases remaining backing per unit. The final burn takes all raw cash.</div>
-							<p><strong>Scope</strong> — SecurityPoolSettlementMath.cashForUnits for a positive burn no greater than outstanding units, before any separate dust allocation.</p>
+							<div class="invariant-property">For a partial burn of b out of U units, the raw payout is <code>⌊b × N / (U × 10⁹)⌋</code>, with N the net scaled cash. The cross-product remainder is below U × 10⁹. This rounding preserves or increases remaining backing per unit. The final burn takes all raw cash.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolSettlementMath.cashForUnits</code> for a positive burn no greater than outstanding units, before any separate dust allocation.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — The final burn leaves a raw unit behind with no claim holder.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1762,8 +1762,8 @@
 					<details class="invariant-entry" id="i-share-rounding">
 						<summary><code>I-SHARE-ROUNDING</code><span class="invariant-title">Question attoshare value on issuance and redemption</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">With Q claim units and T outstanding attoshares, minting s shares credits ⌈s × Q / T⌉ units, at most the purchased amount. Redeeming s removes ⌊s × Q / T⌋ units. For either partial conversion, remaining units per share rise by less than one unit divided by the new supply. First issuance credits all purchased units.</div>
-							<p><strong>Scope</strong> — SecurityPoolClaimLedger._quoteMint and SecurityPoolSettlementMath.unitsForRedeemedShares. Any uncredited purchase value goes to fee carry.</p>
+							<div class="invariant-property">With Q claim units and T outstanding attoshares, minting s shares credits <code>⌈s × Q / T⌉</code> units, at most the purchased amount. Redeeming s removes <code>⌊s × Q / T⌋</code> units. For either partial conversion, remaining units per share rise by less than one unit divided by the new supply. First issuance credits all purchased units.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolClaimLedger._quoteMint</code> and <code>SecurityPoolSettlementMath.unitsForRedeemedShares</code>. Any uncredited purchase value goes to fee carry.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Rounding a partial burn up transfers extra claim units away from continuing holders.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1807,7 +1807,7 @@
 						<summary><code>I-VESTING-SPLIT</code><span class="invariant-title">Checkpoint frequency</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Splitting the same time interval into checkpoints releases exactly as much as checkpointing once. Total released cannot exceed total funding. Through the last expiry the full funded amount vests.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalFeeStreams for the same funded schedules from inception with the same eligibility. Compare aggregate releases in raw collateral units.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolCapitalFeeStreams</code> for the same funded schedules from inception with the same eligibility. Compare aggregate releases in raw collateral units.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Two checkpoints lose a unit that would vest at one checkpoint because a fraction was discarded.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1829,7 +1829,7 @@
 						<summary><code>I-RUNOFF-TARGET</code><span class="invariant-title">Funding target through runoff</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">An underfunded parent with live units passes its target ratio to the child unchanged. Claims finalized during runoff leave active cash and demand at the current rate and keep that rate in their own reserve. Within a universe, no call adds cash for existing claims. Only a fork’s child can be funded up to the inherited target.</div>
-							<p><strong>Scope</strong> — SecurityPoolClaimLedger child creation and freezing of matured claims at a checkpoint, with zero fee carry.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolClaimLedger</code> child creation and freezing of matured claims at a checkpoint, with zero fee carry.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A partly funded child lowers its target, so the next fork asks for less than the same claims were owed.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1850,8 +1850,8 @@
 					<details class="invariant-entry" id="i-purchase-fee">
 						<summary><code>I-PURCHASE-FEE</code><span class="invariant-title">Purchase fee</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The fee is the larger of the configured minimum and ⌈min(cash, principal) × annual fee in basis points × period in seconds / (10,000 × 31,536,000)⌉. Additional idle underwriting capacity does not change this price.</div>
-							<p><strong>Scope</strong> — SecurityPoolFeePolicy.purchase for the same checkpoint and principal quote. All amounts are raw collateral. The fee vests over the purchase period.</p>
+							<div class="invariant-property">The fee is the larger of the configured minimum and <code>⌈min(cash, principal) × annual fee in basis points × period in seconds / (10,000 × 31,536,000)⌉</code>. Additional idle underwriting capacity does not change this price.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolFeePolicy.purchase</code> for the same checkpoint and principal quote. All amounts are raw collateral. The fee vests over the purchase period.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — The same purchase costs less solely because another owner temporarily increased idle capacity.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1873,7 +1873,7 @@
 						<summary><code>I-DEFERRED-FEES</code><span class="invariant-title">Payment of unpaid fees</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Collateral custody holds all fee cash and records what it owes each universe. Only that universe’s own underwriter ledger can have it paid out. Each payout sends the requested amount, never more than is owed, and leaves other universes’ fees and claim reserves unchanged. A failed transfer reverts the payout.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalState._sendCollateral and SecurityPoolCollateralCustody.payCapitalFees, with <a href="./security-model.html#a-delta">A-DELTA</a> for the transfer. The unallocated remainder from <a href="#i-fees-per-lot">I-FEES-PER-LOT</a> stays in custody without an owner.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolCapitalState._sendCollateral</code> and <code>SecurityPoolCollateralCustody.payCapitalFees</code>, with <a href="./security-model.html#a-delta">A-DELTA</a> for the transfer. The unallocated remainder from <a href="#i-fees-per-lot">I-FEES-PER-LOT</a> stays in custody without an owner.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A ledger that is owed 5 is paid 7, partly from another universe’s fees.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1895,7 +1895,7 @@
 						<summary><code>I-PENDING-BURN</code><span class="invariant-title">Unassigned collateral awaiting transfer</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A successful flush clears the pending balance and sends the entire amount to the fixed burn address. A reverted flush pays nothing and leaves the full amount pending.</div>
-							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger.flushBurn, for collateral that one ledger marks for burning and custody holds. <a href="./security-model.html#a-delta">A-DELTA</a> covers the balance check. This transfer alone does not establish permanent retirement.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolUnderwriterLedger.flushBurn</code>, for collateral that one ledger marks for burning and custody holds. <a href="./security-model.html#a-delta">A-DELTA</a> covers the balance check. This transfer alone does not establish permanent retirement.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A failed transfer clears 7 pending units so the next flush can no longer deliver them.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1921,8 +1921,8 @@
 					<details class="invariant-entry" id="i-branch-cash">
 						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen REP</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A frozen source has cash C, pledged REP R and multiplier M as a ratio. S is the REP that chose any branch. A branch with chosen REP r &gt; 0 and chosen commitment k gets max(⌊C × r / R⌋, min(⌊C × r / S⌋, ⌊k × M × 0.6⌋)). With r = 0 it gets nothing. Reordering or splitting the same choices across owners cannot change that amount.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator._collateralFromParent once the choice period closes, before auction proceeds. Use one frozen source with positive pledged REP.</p>
+							<div class="invariant-property">A frozen source has cash C, pledged REP R and multiplier M as a ratio. S is the REP that chose any branch. A branch with chosen REP r &gt; 0 and chosen commitment k gets <code>max(⌊C × r / R⌋, min(⌊C × r / S⌋, ⌊k × M × 0.6⌋))</code>. With r = 0 it gets nothing. Reordering or splitting the same choices across owners cannot change that amount.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolForkCoordinator._collateralFromParent</code> once the choice period closes, before auction proceeds. Use one frozen source with positive pledged REP.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — With 3 cash and 2 pledged REP, rounding two choices of 1 separately assigns only 2 cash to the sole selected branch.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1944,7 +1944,7 @@
 						<summary><code>I-BRANCH-ROUNDING</code><span class="invariant-title">Rounding across fully chosen branches</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">With b nonempty branches, all allocations together leave between 0 and b − 1 raw units behind. If some pledged REP never chooses, a branch’s limit can leave more cash locked.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator when all pledged REP has chosen a branch, using <a href="#i-branch-cash">I-BRANCH-CASH</a>.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolForkCoordinator</code> when all pledged REP has chosen a branch, using <a href="#i-branch-cash">I-BRANCH-CASH</a>.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — With 100 cash and half the REP on one branch, a limit of 60 leaves 40 behind. The rounding bound alone cannot describe this balance.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1966,7 +1966,7 @@
 						<summary><code>I-LOCKED-FORK-CASH</code><span class="invariant-title">Collateral no branch carries stays locked</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Source cash that no branch carries stays in collateral custody. No operation pays it out or assigns it to a universe. If no pledged REP chose a branch, all of the cash stays.</div>
-							<p><strong>Scope</strong> — SecurityPoolCollateralCustody for a frozen source once the choice period closes. Branches that have not activated yet keep their own shares.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolCollateralCustody</code> for a frozen source once the choice period closes. Branches that have not activated yet keep their own shares.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A branch activates late and also receives 6 units that no branch carried.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1988,7 +1988,7 @@
 						<summary><code>I-BRANCH-CLOCK</code><span class="invariant-title">Branch clock conversion</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">For activation second a and inherited time h, native seconds before a map to h. At t ≥ a the logical time is h + 1 + (t − a), with inverse a − 1 + (logical time − h). The live settlement clock separately stops at a fork.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator.securityPoolTime and nativeTimeForSecurityPoolTime for an activated child, within the 48-bit timestamp range.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolForkCoordinator.securityPoolTime</code> and <code>nativeTimeForSecurityPoolTime</code> for an activated child, within the 48-bit timestamp range.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Mapping activation to h collapses the first running second onto the preparation interval.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2010,7 +2010,7 @@
 						<summary><code>I-FIRST-FIXING</code><span class="invariant-title">First inherited fixing</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The first branch that fixes an answer determines both the inherited outcome and its deadline. Descendants retain the pair even if the same question forks again. Invalid is a fixed answer distinct from absence. Siblings may differ.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator branch preparation for a given question along a single ancestry path. <a href="./security-model.html#a-names">A-NAMES</a> distinguishes questions and branches.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolForkCoordinator</code> branch preparation for a given question along a single ancestry path. <a href="./security-model.html#a-names">A-NAMES</a> distinguishes questions and branches.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Treating Invalid as absence lets a later fork replace it with Yes.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2032,7 +2032,7 @@
 						<summary><code>I-RESOLUTION-FEE</code><span class="invariant-title">One resolution fee</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The first positive request while funded sets the charge flag, even if the available budget is zero. Debit the lesser of the budget and the period fee rounded up in claim units. Add its floored scaled cash value to the shared carry, send whole raw units to fee escrow and retain the fraction. Runoff and zero requests leave the flag unchanged. A charged descendant cannot pay again.</div>
-							<p><strong>Scope</strong> — SecurityPoolClaimLedger.scheduleFinality at the fee checkpoint, for one question and its inherited charge flag.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolClaimLedger.scheduleFinality</code> at the fee checkpoint, for one question and its inherited charge flag.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A second schedule charges the same question again after a tie.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2053,8 +2053,8 @@
 					<details class="invariant-entry" id="i-fork-shortfall">
 						<summary><code>I-FORK-SHORTFALL</code><span class="invariant-title">Fork admission shortfall</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The payer contributes max(0, T − e) without acquiring a claim. After admission the triggering question retains max(e, T) − ⌊T / forkBurnDivisor⌋. Other questions pay nothing toward admission.</div>
-							<p><strong>Scope</strong> — SecurityPoolReporterLedger.triggerFork with positive escrow e and live threshold T. <a href="./security-model.html#a-delivery">A-DELIVERY</a> covers the REP transfer.</p>
+							<div class="invariant-property">The payer contributes <code>max(0, T − e)</code> without acquiring a claim. After admission the triggering question retains <code>max(e, T) − ⌊T / forkBurnDivisor⌋</code>. Other questions pay nothing toward admission.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolReporterLedger.triggerFork</code> with positive escrow e and live threshold T. <a href="./security-model.html#a-delivery">A-DELIVERY</a> covers the REP transfer.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — An 8 REP escrow at a 10 REP threshold consumes 2 REP from a sibling question instead of the payer.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2076,7 +2076,7 @@
 						<summary><code>I-CLAIM-BEFORE-FORK</code><span class="invariant-title">Unclaimed auction bids block fork choice</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Each submission adds one unclaimed bid. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s own position. It also removes one when it collects the last fees of a separate bid position that a takeover emptied. Lots held in a separate bid position stay counted. A settled bid cannot reduce the count again. Export requires a count of zero and transfers the position the owner holds at that moment. An intervening takeover can change that position.</div>
-							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger bid registration, claimRepairAuctionBids and exportChoice for one bidder. Before a fork, lots wait separately if the bidder’s position is not fully backed, or if the lots are not and the bidder already has a position. After a fork, the bidder’s own claim always merges. Anyone can claim a losing bid or lots that are not fully backed. Only the bidder can claim other lots.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolUnderwriterLedger</code> bid registration, <code>claimRepairAuctionBids</code> and <code>exportChoice</code> for one bidder. Before a fork, lots wait separately if the bidder’s position is not fully backed, or if the lots are not and the bidder already has a position. After a fork, the bidder’s own claim always merges. Anyone can claim a losing bid or lots that are not fully backed. Only the bidder can claim other lots.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Exporting before a winning claim lets its commitment appear after the owner has chosen a branch.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2102,8 +2102,8 @@
 					<details class="invariant-entry" id="i-winning-lots">
 						<summary><code>I-WINNING-LOTS</code><span class="invariant-title">Winning lots</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Rank lots by minimum REP, then submission ID. With T lots for sale and D lots bid, the first <code>min(T, D)</code> win. Each receives the highest winning minimum. No bid may ask for more than ⌊I / T⌋ of the inventory I per lot, so the inventory covers every winning lot.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction.submitBid and previewFinalization. All amounts are attoREP.</p>
+							<div class="invariant-property">Rank lots by minimum REP, then submission ID. With T lots for sale and D lots bid, the first <code>min(T, D)</code> win. Each receives the highest winning minimum. No bid may ask for more than <code>⌊I / T⌋</code> of the inventory I per lot, so the inventory covers every winning lot.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolRepairAuction.submitBid</code> and <code>previewFinalization</code>. All amounts are attoREP.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — With 300 REP for two lots, two bids of 200 per lot are accepted and both win.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2125,7 +2125,7 @@
 						<summary><code>I-NET-PROCEEDS</code><span class="invariant-title">Gross and net proceeds</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Gross collateral equals filled lots times lot size. Collateral custody receives the lesser of gross collateral and the original shortfall. The difference goes to the burn address. If the token refuses that transfer, the difference stays in the auction, where nobody can withdraw it.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction.finalize and the transfer into custody at activation. <a href="./security-model.html#a-delivery">A-DELIVERY</a> applies to the actual collateral transfers.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolRepairAuction.finalize</code> and the transfer into custody at activation. <a href="./security-model.html#a-delivery">A-DELIVERY</a> applies to the actual collateral transfers.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Two lots of 6 raise 12 against a shortfall of 10. Crediting all 12 to the child fails to burn the surplus of 2.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2147,7 +2147,7 @@
 						<summary><code>I-AUCTION-ROUNDING</code><span class="invariant-title">Lot count and rounding</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The highest allowed bid is an equal share of the inventory per lot, rounded down to the REP grid. With more than one lot, this rounding loses less than 1% of the share. A single lot can lose more.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction.initialize with a positive shortfall, minimum lot and grid.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolRepairAuction.initialize</code> with a positive shortfall, minimum lot and grid.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — On a grid of 21, splitting 300 attoREP into three lots limits each bid to 84 of its share of 100. The sale must offer one lot instead.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2169,7 +2169,7 @@
 						<summary><code>I-AUCTION-PRICE-INDEPENDENCE</code><span class="invariant-title">Auction price independence</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">An auction’s inventory, lots, bid limit, clearing and fills depend only on the recorded choices, pledged REP, commitments, collateral and bids. No price report can change them. A native fork of the child does not cancel the sale.</div>
-							<p><strong>Scope</strong> — SecurityPoolForkCoordinator and SecurityPoolRepairAuction from opening to finalization. A branch accepts no price report before it activates.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolForkCoordinator</code> and <code>SecurityPoolRepairAuction</code> from opening to finalization. A branch accepts no price report before it activates.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A price report during bidding changes how many lots win.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2191,7 +2191,7 @@
 						<summary><code>I-WINNER-CURSOR</code><span class="invariant-title">Winner cursor</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Return the first unclaimed bid with a positive fill strictly after the cursor, or zero when none remains. Claiming removes that bid from later results. Settling its refund alone does not. Bid IDs need not increase.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction.nextUnclaimedWinningBid on the finalized price and submission order, with zero as the start and end marker.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolRepairAuction.nextUnclaimedWinningBid</code> on the finalized price and submission order, with zero as the start and end marker.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Advancing by numeric ID skips an earlier submission with a higher minimum REP price.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2212,8 +2212,8 @@
 					<details class="invariant-entry" id="i-fees-per-lot">
 						<summary><code>I-FEES-PER-LOT</code><span class="invariant-title">Equal fee shares of claimed lots</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For a positive new award f and L remaining lots, divide f × 10¹⁸ plus the carry by L. Add the quotient to the rate and retain the remainder. With no award, keep both unchanged. A bid for n filled lots receives ⌊n × rate / 10¹⁸⌋. Its payment plus the new unallocated balance equals the old balance plus f. Final dust stays unallocated.</div>
-							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger and RepairAuctionFees before removing a winning bid’s lots from the unclaimed auction position. Rate and carry start at zero.</p>
+							<div class="invariant-property">For a positive new award f and L remaining lots, divide f × 10¹⁸ plus the carry by L. Add the quotient to the rate and retain the remainder. With no award, keep both unchanged. A bid for n filled lots receives <code>⌊n × rate / 10¹⁸⌋</code>. Its payment plus the new unallocated balance equals the old balance plus f. Final dust stays unallocated.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolUnderwriterLedger</code> and <code>RepairAuctionFees</code> before removing a winning bid’s lots from the unclaimed auction position. Rate and carry start at zero.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Reapplying the old remainder after the lot count falls changes the rate even though no new fees arrived.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2235,7 +2235,7 @@
 						<summary><code>I-BID-TREE</code><span class="invariant-title">Auction tree height and lot counts</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">At each node the height is one plus the larger child height. Child heights differ by at most one. Subtree lots equal the node’s own lots plus both child totals. In-order traversal increases by minimum REP then bid ID. Height is at most 137.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction after each tree mutation. Empty subtrees have height and totals zero. Bid IDs use at most 96 bits.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolRepairAuction</code> after each tree mutation. Empty subtrees have height and totals zero. Bid IDs use at most 96 bits.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A rotation leaves stale subtree lots, so a losing bid is treated as a winner.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2257,7 +2257,7 @@
 						<summary><code>I-EARLY-REFUND</code><span class="invariant-title">Exact early refund eligibility</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">A bid can recover its full deposit early exactly when the lots ranked ahead of it reach the number of lots for sale. Lots ranked ahead never decrease, so later bids cannot restore its chance to win.</div>
-							<p><strong>Scope</strong> — SecurityPoolRepairAuction.earlyRefundRawCollateral for an existing unsettled bid before finalization.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolRepairAuction.earlyRefundRawCollateral</code> for an existing unsettled bid before finalization.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Refunding a bid with one lot still among the winners leaves a winning lot unpaid.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2278,8 +2278,8 @@
 					<details class="invariant-entry" id="i-claim-order">
 						<summary><code>I-CLAIM-ORDER</code><span class="invariant-title">Order of bid claims</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each winning bid receives its preview of ⌊filled lots × rate / 10¹⁸⌋ regardless of claim order. Later fee accrual changes the eligible lots and starts a different comparison.</div>
-							<p><strong>Scope</strong> — SecurityPoolUnderwriterLedger and its preview for a fixed award already accrued to the unclaimed auction position, with no later fees. Uses <a href="#i-fees-per-lot">I-FEES-PER-LOT</a>.</p>
+							<div class="invariant-property">Each winning bid receives its preview of <code>⌊filled lots × rate / 10¹⁸⌋</code> regardless of claim order. Later fee accrual changes the eligible lots and starts a different comparison.</div>
+							<p><strong>Scope</strong> — <code>SecurityPoolUnderwriterLedger</code> and its preview for a fixed award already accrued to the unclaimed auction position, with no later fees. Uses <a href="#i-fees-per-lot">I-FEES-PER-LOT</a>.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Giving the final claimant all residual dust changes that bidder’s payout when the order reverses.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2306,7 +2306,7 @@
 						<summary><code>I-BINDING-CAPITAL</code><span class="invariant-title">Binding capital and provisional outcome</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Binding capital is the second-largest of the three stakes. Non-decision is reached exactly when binding capital reaches the threshold. Cost at or below binding capital gives no provisional outcome. Above it a strict leader wins, a top tie gives no outcome and an empty game gives Invalid.</div>
-							<p><strong>Scope</strong> — EscalationGameMath for a started ordinary game before any fixed outcome takes precedence.</p>
+							<p><strong>Scope</strong> — <code>EscalationGameMath</code> for a started ordinary game before any fixed outcome takes precedence.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — At stakes 2, 5 and 8 with cost 5, declaring the leader ignores the inclusive boundary at binding capital.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2328,7 +2328,7 @@
 						<summary><code>I-CURVE-CLOSE</code><span class="invariant-title">Last open curve second</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The last open second t satisfies cost(t) ≤ binding capital &lt; cost(t + 1). Holding the curve and binding capital fixed leaves the closing second unchanged even when the leader’s excess changes.</div>
-							<p><strong>Scope</strong> — EscalationGame on a nondecreasing ordinary cost curve with interior binding capital and a next second in range.</p>
+							<p><strong>Scope</strong> — <code>EscalationGame</code> on a nondecreasing ordinary cost curve with interior binding capital and a next second in range.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Closing when cost first equals binding capital discards an eligible second.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2350,7 +2350,7 @@
 						<summary><code>I-PAYOUT-SPLIT</code><span class="invariant-title">Partitioned winning payouts</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">For each curve F and endpoints a ≤ b ≤ c, the allocation F(c) − F(a) equals the sum of F(b) − F(a) and F(c) − F(b). Splitting a winning deposit preserves the total payout and assessed haircut even across a reward cap or rounding boundary. A claim burns its assessed haircut unless the fork already paid it.</div>
-							<p><strong>Scope</strong> — EscalationGameMath.computeWinningWithdrawal for local or carried deposits, over adjacent intervals on the same nondecreasing cumulative payout and haircut curves.</p>
+							<p><strong>Scope</strong> — <code>EscalationGameMath.computeWinningWithdrawal</code> for local or carried deposits, over adjacent intervals on the same nondecreasing cumulative payout and haircut curves.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Flooring each half separately can discard a reward unit that the whole deposit earns.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2371,8 +2371,8 @@
 					<details class="invariant-entry" id="i-price-bounds">
 						<summary><code>I-PRICE-BOUNDS</code><span class="invariant-title">Outward price bounds</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For uncertainty e below D, liquidation uses ⌊pD / (D + e)⌋. The conservative bound is ⌈pD / (D − e)⌉ and reverts if p exceeds ⌊M(D − e) / D⌋. Both helpers reject e ≥ D. Zero uncertainty gives p for both.</div>
-							<p><strong>Scope</strong> — OraclePriceMath on uint256 prices p. Let D = 10⁷ and M = 2²⁵⁶ − 1.</p>
+							<div class="invariant-property">For uncertainty e below D, liquidation uses <code>⌊pD / (D + e)⌋</code>. The conservative bound is <code>⌈pD / (D − e)⌉</code> and reverts if p exceeds <code>⌊M(D − e) / D⌋</code>. Both helpers reject e ≥ D. Zero uncertainty gives p for both.</div>
+							<p><strong>Scope</strong> — <code>OraclePriceMath</code> on uint256 prices p. Let D = 10⁷ and M = 2²⁵⁶ − 1.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Rounding the upper bound down can leave one raw unit of required backing uncovered.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2394,7 +2394,7 @@
 						<summary><code>I-PRICE-UPDATES</code><span class="invariant-title">Canonical observation updates</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Each accepted report replaces the price and timestamp together, increments the epoch and sets the exposure limit to 100 × (c − m) collateral. Its observation is strictly newer than the last one.</div>
-							<p><strong>Scope</strong> — SharedPoolPriceFeed._advanceCanonicalPrice for an accepted report. Use final challenged collateral c and minimum report collateral m.</p>
+							<p><strong>Scope</strong> — <code>SharedPoolPriceFeed._advanceCanonicalPrice</code> for an accepted report. Use final challenged collateral c and minimum report collateral m.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — An accepted report changes the price but leaves the exposure limit of the previous report in place.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2416,7 +2416,7 @@
 						<summary><code>I-REPORT-RECOVERY</code><span class="invariant-title">Deferred report recovery</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The observation time is the final report timestamp plus the challenge period. Recovery can accept that observation only before its original expiry. A completed recovery records a terminal result. It runs the sponsor batch once if the report is accepted and never if it is rejected.</div>
-							<p><strong>Scope</strong> — SharedPoolPriceFeed.recoverReport for an upstream settlement whose local report is still pending, with collateral whose transfers call no outside code (<a href="./security-model.html#a-effects">A-EFFECTS</a>).</p>
+							<p><strong>Scope</strong> — <code>SharedPoolPriceFeed.recoverReport</code> for an upstream settlement whose local report is still pending, with collateral whose transfers call no outside code (<a href="./security-model.html#a-effects">A-EFFECTS</a>).</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Using recovery time as the observation grants an expired report a fresh validity window.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2438,7 +2438,7 @@
 						<summary><code>I-SPONSOR-ORDER</code><span class="invariant-title">Sponsor operation order</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Each operation is attempted once in declaration order under the funding sponsor’s identity. An ordinary subcall failure does not skip later attempts. Past the batch deadline or outside its price bounds, each operation is recorded as failed without running. Insufficient outer gas reverts the entire batch.</div>
-							<p><strong>Scope</strong> — SharedPoolPriceFeed._executeReportOperations after acceptance, with sufficient gas for each promised attempt.</p>
+							<p><strong>Scope</strong> — <code>SharedPoolPriceFeed._executeReportOperations</code> after acceptance, with sufficient gas for each promised attempt.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A competing settler executes an owner withdrawal under the settler’s identity.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2460,7 +2460,7 @@
 						<summary><code>I-REPORT-FUNDING</code><span class="invariant-title">Two-asset report funding</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">The least collateral c satisfies c ≥ collateral minimum and c × proposed price ≥ REP minimum × 10¹⁸. The quote rejects zero price, zero rounded liquidation price and a REP-side requirement above uint256. The actual initial REP debit rounds up separately.</div>
-							<p><strong>Scope</strong> — SharedPoolPriceFeed.minimumToken1ReportRawCollateralForPrice for fixed collateral and REP minima. Submission also checks narrower amount bounds.</p>
+							<p><strong>Scope</strong> — <code>SharedPoolPriceFeed.minimumToken1ReportRawCollateralForPrice</code> for fixed collateral and REP minima. Submission also checks narrower amount bounds.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — At 1.5 REP per collateral unit, funding a 2 REP minimum with one raw collateral unit falls short.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2482,7 +2482,7 @@
 						<summary><code>I-ESCROW-DELIVERY</code><span class="invariant-title">Withdrawal of sponsor credits</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Only the sponsor can withdraw its released report credit, to itself or another nonzero recipient. The amount sent is the lesser of the request and the spendable balance, which excludes the one-unit sentinel. Withdrawing one token leaves all other credits unchanged. If one withdrawal reverts, its credit is preserved and the sponsor can still request the other token separately.</div>
-							<p><strong>Scope</strong> — OpenOracle.withdraw and withdrawTo, for one caller and token before any separate callback action. <a href="./security-model.html#a-delivery">A-DELIVERY</a> covers external receipt. Internal allowance transfers are separate.</p>
+							<p><strong>Scope</strong> — <code>OpenOracle.withdraw</code> and <code>withdrawTo</code>, for one caller and token before any separate callback action. <a href="./security-model.html#a-delivery">A-DELIVERY</a> covers external receipt. Internal allowance transfers are separate.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A third party calls withdrawTo and debits a sponsor’s balance instead of its own.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2509,7 +2509,7 @@
 						<summary><code>I-MINT-CAPACITY</code><span class="invariant-title">Unused child mint capacity</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Remaining mint capacity equals both current theoretical supply minus outstanding REP and initial cap minus cumulative issuance. Transfers and burns leave this difference unchanged.</div>
-							<p><strong>Scope</strong> — ReputationToken and Zoltar, for an initialized child satisfying <a href="#i-child-supply">I-CHILD-SUPPLY</a>.</p>
+							<p><strong>Scope</strong> — <code>ReputationToken</code> and Zoltar, for an initialized child satisfying <a href="#i-child-supply">I-CHILD-SUPPLY</a>.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Burning 1 after issuing the entire cap opens space to issue another unit.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2530,7 +2530,7 @@
 					<details class="invariant-entry" id="i-threshold-steps">
 						<summary><code>I-THRESHOLD-STEPS</code><span class="invariant-title">Threshold steps</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Use d = D for a fork and d = 2D for a non-decision. The threshold is ⌈S/d⌉. The smallest supply reduction that lowers it is 1 + ((S − 1) mod d). Every smaller reduction preserves it.</div>
+							<div class="invariant-property">Use d = D for a fork and d = 2D for a non-decision. The threshold is <code>⌈S/d⌉</code>. The smallest supply reduction that lowers it is 1 + ((S − 1) mod d). Every smaller reduction preserves it.</div>
 							<p><strong>Scope</strong> — Zoltar fork and non-decision thresholds for positive supply S and divisor D &gt; 1.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — With S = 100 and d = 20, removing 19 units lowers the threshold before it should.</p>
 							<dl class="invariant-metadata">
@@ -2553,7 +2553,7 @@
 						<summary><code>I-HISTORY-LOOKUP</code><span class="invariant-title">Adjacent historical checkpoints</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Floor returns the last record at or before the probe. Ceiling returns the first at or after it. Both return the exact record at a stored key and signal absence when no record qualifies.</div>
-							<p><strong>Scope</strong> — Persistent map and SecurityPoolFrozenHistory, for the same strictly ordered history.</p>
+							<p><strong>Scope</strong> — Persistent map and <code>SecurityPoolFrozenHistory</code>, for the same strictly ordered history.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — For timestamps 4 and 8, a ceiling query at 5 returns the record at 4.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2575,7 +2575,7 @@
 						<summary><code>I-MATURITY-ORDER</code><span class="invariant-title">Order of maturity updates</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">An update at t &gt; 0 adds its delta modulo 2²⁵⁶ to that point and all inclusive sums ending at or after t. Zero leaves the root unchanged. Old roots remain readable. Reordering additions or canceling a delta preserves the corresponding sums.</div>
-							<p><strong>Scope</strong> — SecurityPoolMaturityMap updates at uint48 timestamps. Units and corrections are separate uint256 residues.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolMaturityMap</code> updates at uint48 timestamps. Units and corrections are separate uint256 residues.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — An update at 5 changes the sum through 4 or changes a query on the old root.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2597,7 +2597,7 @@
 						<summary><code>I-DEPLOYMENT-MASK</code><span class="invariant-title">Deployment mask</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Bit i is set exactly when the address in slot i has runtime code. Unused bits are zero and repeated addresses have equal bits. The mask does not establish code identity.</div>
-							<p><strong>Scope</strong> — DeploymentStatusReader.getDeploymentMask, up to 256 ordered slots at the time of the read.</p>
+							<p><strong>Scope</strong> — <code>DeploymentStatusReader.getDeploymentMask</code>, up to 256 ordered slots at the time of the read.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Code exists at the address in slot 255 but the high bit is zero.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2619,7 +2619,7 @@
 						<summary><code>I-SCALAR-LABELS</code><span class="invariant-title">Scalar label uniqueness</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Different ticks have different labels even when their displayed numbers coincide. The numeric values never decrease and the endpoints equal the configured minimum and maximum.</div>
-							<p><strong>Scope</strong> — <a href="https://github.com/AugurProject/statoblast/blob/main/shared/zoltar/ts/questions/scalarOutcome.ts">formatScalarOutcomeLabel</a>, the shared app code that names scalar answers, for ticks 0 through the question’s positive tick count. No contract returns these names.</p>
+							<p><strong>Scope</strong> — <a href="https://github.com/AugurProject/statoblast/blob/main/shared/zoltar/ts/questions/scalarOutcome.ts"><code>formatScalarOutcomeLabel</code></a>, the shared app code that names scalar answers, for ticks 0 through the question’s positive tick count. No contract returns these names.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Adjacent ticks both display the number 1 and have identical labels.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2641,7 +2641,7 @@
 						<summary><code>I-HISTORY-NODES</code><span class="invariant-title">Frozen history allocation</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">One new node is allocated. The new history consists of the strictly newer record followed by the chosen history. Every previous head still returns its original sequence.</div>
-							<p><strong>Scope</strong> — SecurityPoolFrozenHistory.append, on a successful append to any prior head.</p>
+							<p><strong>Scope</strong> — <code>SecurityPoolFrozenHistory.append</code>, on a successful append to any prior head.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Appending to a child changes a checkpoint still visible through its parent head.</p>
 							<dl class="invariant-metadata">
 								<div>
