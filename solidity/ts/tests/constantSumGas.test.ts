@@ -7,9 +7,7 @@ import { createWriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts, sortStringArrayByKeccak } from '../testSupport/simulator/utils/utilities'
 import { ensureZoltarDeployed } from '../testSupport/simulator/utils/contracts/zoltar'
-import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
-import { createQuestion, makeQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
-import { ZoltarQuestionData_ZoltarQuestionData } from '../types/contractArtifact'
+import { createQuestion, ensureAnswerReaderDeployed, getAnswerReader, makeQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 
 const { getAnvilWindowEthereum } = useIsolatedAnvilNode()
 
@@ -20,7 +18,8 @@ test('benchmarks cold constant-sum individual outcome weight reads', async () =>
 	await setupTestAccounts(node)
 	const client = createWriteClient(node, TEST_ADDRESSES[0])
 	await ensureZoltarDeployed(client)
-	const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
+	await ensureAnswerReaderDeployed(client)
+	const contract = getAnswerReader()
 	async function measure(data: Hex) {
 		const hash = await client.sendTransaction({ to: contract.address, data, gas: 16_000_000n })
 		const receipt = await client.waitForTransactionReceipt({ hash })

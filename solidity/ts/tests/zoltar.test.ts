@@ -28,7 +28,7 @@ import {
 	splitMigrationRep,
 	getZoltarNonDecisionThreshold,
 } from '../testSupport/simulator/utils/contracts/zoltar'
-import { createQuestion, getScalarValue, makeQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
+import { createQuestion, ensureAnswerReaderDeployed, getScalarValue, makeQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { ensureDefined, strictEqualTypeSafe } from '../testSupport/simulator/utils/testUtils'
 import { ReputationToken_ReputationToken, test_RepV2GenesisMock_RepV2GenesisMock, test_statoblast_FalseReturningERC20_FalseReturningERC20, Zoltar_Zoltar } from '../types/contractArtifact'
@@ -1162,6 +1162,7 @@ describe('Contract Test Suite', () => {
 	})
 
 	test('scalar slider values match the contract', async () => {
+		await ensureAnswerReaderDeployed(client)
 		const questionData = {
 			title: 'scalar slider preview',
 			description: '',

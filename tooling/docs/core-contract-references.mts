@@ -3,18 +3,16 @@ import { SECURITY_POOL_BINDING_WORDS } from '@zoltar/statoblast-shared/statoblas
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const coreContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: '1f8e41114a47b0f809afe414811e78974f531b1f0d879b64caa2a26f5b86c6d4',
+		compiledAbiFingerprint: '2606daee587db9167cc86f8e7a4218581efe29930f49749e18c44ebad94c46ba',
 		name: 'ZoltarQuestionData',
-		purpose: 'Registers immutable, content-addressed questions and maps constant-sum outcome weights to uint256 answers.',
+		purpose: 'Registers immutable, content-addressed questions and decides which uint256 answers are valid for each.',
 		readAbiFingerprint: '57f5170cb9b54a79f5c0e2e42e6a8909ec1199fe1f0cacf6554eb50f13b089dc',
 		readSurface:
-			'Use `getQuestionId` before submission. Use `getQuestionCount` and `getQuestions` to page through IDs. Read one record with `questions` or pass an array to `getQuestionsByIds` for one result per ID, in input order, including duplicates. Each result contains `exists`, the creation timestamp `createdAt`, the ordinary `outcomeCount` and the `QuestionData` record in `question`. An unknown ID returns `exists = false` with zero or empty fields at that index. Other results are unaffected. Use `questionCreatedTimestamp` for the creation time or `getQuestionEndDate` to read just the end time. The `QuestionData` tuple uses uint48 for both times and uint256 for numTicks. Read `getQuestionShape` for the ordinary outcome count N, tick count T, inclusive maximum answer and display-range flag. For an unknown question, `maxAnswer` returns zero and the shape, end date, label, answer and encoding functions revert. For a registered question, `isMalformedAnswerOption` rejects answers above C(T + N − 1, N − 1) by returning true. Each integer from 1 through that bound identifies one split. Zero assigns all ticks to Invalid. `encodeAnswer` accepts weights summing to T, with Invalid first (zero or T), followed by ordinary outcomes in stored order. `getOutcomeLabel` and `getOutcomeWeight` use index zero for Invalid and indices 1 through N for ordinary outcomes. For multiple labels, batch indexed reads or use the ordered labels emitted in `QuestionCreated`. With one tick, the answer is the winning index. Weight lookups use direct arithmetic for up to three labels or up to two ticks. Other splits can require several steps, so decode full distributions off-chain. For a scalar, the answer is the Upper weight plus one. `getScalarValue` returns a signed 18-decimal value rounded down and reverts for Invalid, malformed answers and questions without a display range. Clients format units and can show the tick index when rounding would give distinct answers the same label.',
+			'Use `getQuestionId` before submission. Use `getQuestionCount` and `getQuestions` to page through IDs. Read one record with `questions` or pass an array to `getQuestionsByIds` for one result per ID, in input order, including duplicates. Each result contains `exists`, the creation timestamp `createdAt`, the ordinary `outcomeCount` and the `QuestionData` record in `question`. An unknown ID returns `exists = false` with zero or empty fields at that index. Other results are unaffected. Use `questionCreatedTimestamp` for the creation time or `getQuestionEndDate` to read just the end time. The `QuestionData` tuple uses uint48 for both times and uint256 for numTicks. Read `getQuestionShape` for the ordinary outcome count N, tick count T, inclusive maximum answer and display-range flag. For an unknown question, `maxAnswer` returns zero and the shape, end date, label and answer check functions revert. For a registered question, `isMalformedAnswerOption` rejects answers above C(T + N − 1, N − 1) by returning true. Each integer from 1 through that bound identifies one split. Zero assigns all ticks to Invalid. `getOutcomeLabel` uses index zero for Invalid and indices 1 through N for ordinary outcomes. For multiple labels, batch indexed reads or use the ordered labels emitted in `QuestionCreated`. A separate contract, the [answer reader](#answer-reader), provides `encodeAnswer`, `getOutcomeWeight` and `getScalarValue`.',
 		readDeclarations: [
 			{ name: 'getQuestionsByIds' },
 			{ name: 'getQuestionShape' },
-			{ name: 'encodeAnswer' },
 			{ name: 'getOutcomeLabel' },
-			{ name: 'getOutcomeWeight' },
 			{
 				name: 'getQuestionId',
 			},
@@ -30,9 +28,9 @@ export const coreContractReferences: ContractReference[] = [
 			{
 				name: 'isMalformedAnswerOption',
 			},
-			{
-				name: 'getScalarValue',
-			},
+			{ name: 'encodeAnswer', sourcePath: 'solidity/contracts/ZoltarAnswerReader.sol' },
+			{ name: 'getOutcomeWeight', sourcePath: 'solidity/contracts/ZoltarAnswerReader.sol' },
+			{ name: 'getScalarValue', sourcePath: 'solidity/contracts/ZoltarAnswerReader.sol' },
 		],
 		readStorageDeclarations: [
 			{ name: 'maxAnswer' },
@@ -41,6 +39,17 @@ export const coreContractReferences: ContractReference[] = [
 			},
 			{
 				name: 'questions',
+			},
+		],
+		moduleSections: [
+			{
+				title: 'Answer reader',
+				paragraphs: [
+					'[ZoltarAnswerReader](solidity/contracts/ZoltarAnswerReader.sol) converts between answer numbers and outcome weights for contracts that need this on chain. It reads one question contract, fixed at construction and returned by its `questionData` getter. It has no permissions, holds no assets and never changes state, and no other protocol contract calls it. All three functions revert for an unknown question.',
+					'`encodeAnswer(questionId, weights)` accepts weights in ticks that sum to T, with Invalid first (zero or T), followed by ordinary outcomes in stored order. `getOutcomeWeight(questionId, answer, outcomeIndex)` uses the same indices as `getOutcomeLabel`. With one tick, the answer is the winning index. Weight lookups use direct arithmetic for up to three labels or up to two ticks. Other splits can require several steps, so decode full distributions off-chain.',
+					'For a scalar, the answer is the Upper weight plus one. `getScalarValue(questionId, answer)` returns a signed 18-decimal value rounded down and reverts for Invalid, malformed answers and questions without a display range. Its gas cost grows with the length of the question’s title, description and unit. Clients format units and can show the tick index when rounding would give distinct answers the same label.',
+					'The app deployment flow, the testnet deployer and the deployment manifests do not include the reader. To use it on chain, deploy it with the address of the question contract as its constructor argument.',
+				],
 			},
 		],
 		sourcePath: 'solidity/contracts/ZoltarQuestionData.sol',

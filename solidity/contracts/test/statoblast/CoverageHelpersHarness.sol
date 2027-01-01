@@ -103,10 +103,6 @@ contract CoverageHelpersHarness {
 		return TokenId.getTokenId(universeId, outcome);
 	}
 
-	function intToDecimalString(int256 value, uint256 decimals) external pure returns (string memory) {
-		return DecimalStrings.intToDecimalString(value, decimals);
-	}
-
 	function uintToString(uint256 value) external pure returns (string memory) {
 		return DecimalStrings.toString(value);
 	}
