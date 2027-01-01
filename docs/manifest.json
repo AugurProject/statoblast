@@ -374,7 +374,7 @@
 		{
 			"path": "reference/trading/contracts.html",
 			"title": "Trading contracts",
-			"summary": "Factory, pair, math library, and predeployment sink constructors, entrypoints, and revert conditions.",
+			"summary": "Factory, pair, and math library constructors, entrypoints, and revert conditions.",
 			"section": "reference",
 			"topic": "Trading",
 			"keywords": ["Trading", "factory", "pair", "tradingStatus", "CREATE2"]

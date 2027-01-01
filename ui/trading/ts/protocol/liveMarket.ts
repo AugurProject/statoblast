@@ -86,6 +86,14 @@ type ShareBalanceScope = Readonly<{ pool: Address; shareToken: Address; invalidT
  */
 export type LiveBalances = Readonly<{ scope: ShareBalanceScope; yes: bigint; no: bigint; invalid: bigint; lp: bigint; sourceLocks?: Readonly<{ invalid: boolean; yes: boolean; no: boolean }>; migrated?: Readonly<{ invalid: bigint; yes: bigint; no: bigint }> | undefined }>
 
+/**
+ * The reserves a market shows and prices from. Anyone can send shares to a pair before its first liquidity. Nobody can
+ * trade against them yet, so they count as no reserves until liquidity units exist.
+ */
+export function fundedReserves([yesReserve, noReserve]: readonly [bigint, bigint], lpTotalSupply: bigint) {
+	return lpTotalSupply === 0n ? { yesReserve: 0n, noReserve: 0n } : { yesReserve, noReserve }
+}
+
 /** The outcome share balances, in display order. */
 export const OUTCOME_BALANCE_KEYS = ['yes', 'no', 'invalid'] as const
 

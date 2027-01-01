@@ -13,8 +13,8 @@ import { TwoWayConstantProductMath } from './TwoWayConstantProductMath.sol';
 import { TokenId } from '../statoblast/tokens/TokenId.sol';
 
 /// @notice Exchanges YES and NO shares and issues LP tokens against both reserves.
-/// @dev Reserves are the pair's share balances. Construction quarantines predeployment shares.
-/// Receiver hooks reject INVALID. Lifecycle checks gate new liquidity and swaps.
+/// @dev Reserves are the pair's share balances. YES and NO sent before the first liquidity join them, which can move
+/// the opening price but only adds value for the first provider. Lifecycle checks gate new liquidity and swaps.
 contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 	string private constant NAME = 'Zoltar Two-Way LP';
 
@@ -38,7 +38,6 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 	event LiquidityRemoved(address indexed provider, address indexed recipient, uint256 yesAmount, uint256 noAmount, uint256 liquidity);
 	event Swap(address indexed sender, address indexed recipient, bool yesForNo, bool exactOutput, uint256 amountIn, uint256 amountOut, uint16 feeBps, uint256 resultingYesReserve, uint256 resultingNoReserve);
 	event Sync(uint256 yesReserve, uint256 noReserve);
-	event PredeploymentSharesQuarantined(uint256 invalidAmount, uint256 yesAmount, uint256 noAmount);
 
 	modifier nonReentrant() {
 		require(!entered, 'Reentrant call');
@@ -52,7 +51,7 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		_;
 	}
 
-	constructor(IQuestionLedger _questionLedger, uint256 _feeBps, address predeploymentShareSink) ERC20(NAME, 'Z2LP') {
+	constructor(IQuestionLedger _questionLedger, uint256 _feeBps) ERC20(NAME, 'Z2LP') {
 		factory = msg.sender;
 		questionLedger = _questionLedger;
 		shareToken = ITradingShareToken(address(_questionLedger.shareToken()));
@@ -62,26 +61,9 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		yesTokenId = TokenId.getTokenId(universeId, BinaryOutcomes.BinaryOutcome.Yes);
 		noTokenId = TokenId.getTokenId(universeId, BinaryOutcomes.BinaryOutcome.No);
 		feeBps = _feeBps;
-		_quarantinePredeploymentShares(predeploymentShareSink);
 	}
 
-	function _quarantinePredeploymentShares(address sink) private {
-		uint256 invalidAmount = shareToken.balanceOf(address(this), invalidTokenId);
-		(uint256 yesAmount, uint256 noAmount) = getReserves();
-		if (invalidAmount == 0 && yesAmount == 0 && noAmount == 0) return;
-		uint256[] memory ids = new uint256[](3);
-		uint256[] memory amounts = new uint256[](3);
-		ids[0] = invalidTokenId;
-		ids[1] = yesTokenId;
-		ids[2] = noTokenId;
-		amounts[0] = invalidAmount;
-		amounts[1] = yesAmount;
-		amounts[2] = noAmount;
-		shareToken.safeBatchTransferFrom(address(this), sink, ids, amounts, '');
-		emit PredeploymentSharesQuarantined(invalidAmount, yesAmount, noAmount);
-	}
-
-	/// @dev Both ERC1155 receiver hooks reject INVALID, so the full YES and NO balances are the effective reserves.
+	/// @dev Both ERC1155 receiver hooks reject INVALID. INVALID sent before deployment stays in the pair and is never counted.
 	function getReserves() public view returns (uint256, uint256) {
 		return (shareToken.balanceOf(address(this), yesTokenId), shareToken.balanceOf(address(this), noTokenId));
 	}
@@ -213,14 +195,14 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 
 	// Share receipt checks
 
-	function onERC1155Received(address operator, address, uint256 id, uint256, bytes calldata) external view returns (bytes4) {
-		_validateReceivedShare(operator, id);
+	function onERC1155Received(address, address, uint256 id, uint256, bytes calldata) external view returns (bytes4) {
+		_validateReceivedShare(id);
 		return IERC1155Receiver.onERC1155Received.selector;
 	}
 
-	function onERC1155BatchReceived(address operator, address, uint256[] calldata ids, uint256[] calldata, bytes calldata) external view returns (bytes4) {
+	function onERC1155BatchReceived(address, address, uint256[] calldata ids, uint256[] calldata, bytes calldata) external view returns (bytes4) {
 		require(ids.length > 0, 'Empty share batch');
-		for (uint256 index = 0; index < ids.length; index++) _validateReceivedShare(operator, ids[index]);
+		for (uint256 index = 0; index < ids.length; index++) _validateReceivedShare(ids[index]);
 		return IERC1155Receiver.onERC1155BatchReceived.selector;
 	}
 
@@ -228,10 +210,9 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		return interfaceId == type(IERC1155Receiver).interfaceId || interfaceId == type(IERC165).interfaceId;
 	}
 
-	function _validateReceivedShare(address operator, uint256 id) private view {
+	function _validateReceivedShare(uint256 id) private view {
 		require(msg.sender == address(shareToken), 'Wrong share token');
 		require(id == yesTokenId || id == noTokenId, 'Unsupported share id');
-		require(totalSupply() > 0 || operator == address(this), 'Uninitialized donation');
 	}
 
 	function _requireLifecycleOpen(bool requireInitialized) private view {
