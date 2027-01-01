@@ -57,8 +57,9 @@ interface ISecurityPoolReporterIdentity {
 /// The index never has token custody.
 ///
 /// Fork: ForkCoordinator freezes capital, settlement and reporters. A choice imports
-/// a position, not tokens. Starting a child splits REP and auctions or burns excess.
-/// Activation funds the child collateral state and finishes capital imports before marking it ready.
+/// a position, not tokens. Starting a child splits REP and can auction REP of owners who did not choose it.
+/// Activation gives what stays unsold to the owners who chose the branch, or burns it if there are none.
+/// It funds the child collateral state and finishes capital imports before marking the child ready.
 ///
 /// Cash, demand and commitments are raw collateral token amounts. Priority fees use
 /// attoETH per gas. REP uses attoREP and share supply uses attoShares.

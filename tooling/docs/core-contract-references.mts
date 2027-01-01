@@ -66,7 +66,7 @@ export const coreContractReferences: ContractReference[] = [
 		purpose: 'Registers universe forks, charges the [fork haircut](./glossary.html#fork-haircut), and mints branch-specific [child REP](./glossary.html#child-rep).',
 		readAbiFingerprint: 'd490afe7c8d31bade7f1cd0074e5e389d1d9145aa806f65063de620e89850d59',
 		readSurface:
-			'For an unforked universe with positive supply, `previewFork` quotes the threshold, permanent haircut, initiator credit and fixed supply cap for each child. Check question timing and wallet funding separately. For a valid answer after a fork, `previewMigration(migrator, universeId, answer)` returns the child ID, REP address (zero until deployment), cumulative amount minted and remaining credit before preparation. `getSupplyAccounting` reports raw ERC-20 supply, theoretical supply, aggregate migration credit, permanent burns including the fork haircut, the haircut itself and the child supply cap. Genesis transfers to the burn address leave raw token supply unchanged. Credit counts each conversion once regardless of how many children receive REP. The cap and haircut are zero before the fork. Use `universes`, `forkThresholdDivisor`, `forkBurnDivisor`, `zoltarQuestionData`, `genesisReputationToken`, `childReputationTokenCount`, `getForkTime`, `getRepToken`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getChildUniverseId`, `getDeployedChildUniverses`, `getMigrationRepBalanceAttoRep`, and `getChildMigrationRepAmountsAttoRep` to reconstruct universe and migration state. `getDeployedChildUniverses` returns the child IDs and their universe records in deployment order. Read the parent answer from each record’s `forkingOutcomeIndex`. A universe’s `forkQuestionId` is the question it forked on and stays zero until it forks; the question that created a child universe is its parent’s `forkQuestionId`. A child universe can fork as soon as it exists. For an undeployed universe, `getRepToken` returns the zero address. For that same ID, `getForkTime`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getDeployedChildUniverses` and `forkUniverse` revert with `Unknown universe`. Statoblast owner-choice and recapitalization deadlines are not Zoltar state. The child migration getter accepts an array of child universe IDs and returns cumulative amounts in the same order, with zero for unused IDs. Before the first genesis fork, theoretical supply follows the external REP token minus Zoltar burns. The external token’s gross theoretical supply must remain at least the cumulative Zoltar genesis burns and at most 11,000,000 REP (18 decimals). Outside that range, the supply getter and dependent genesis fork and burn calls revert, even if the net supply would fit. At the first genesis fork the net value is frozen; that fork freezes the child admission caps. Later external supply changes do not enlarge them. The fork threshold is the live universe theoretical supply divided by `forkThresholdDivisor`, rounded up, so every nonzero-supply universe has a positive fork cost. `UniverseInitialized` contains the genesis supply snapshot. Read the current supply from `getUniverseTheoreticalSupplyAttoRep` and discover children and their REP tokens through `DeployChild`. The [constructor](solidity/contracts/Zoltar.sol) enforces the genesis REP supply and divisor bounds. Genesis REP uses ordinary ERC-20 approvals because the configured mainnet genesis tokens, Augur V2’s REP Yes and REP No fork child tokens, do not implement ERC-2612 or ERC-3009. [Mainnet genesis tokens](../explanation/zoltar.html#mainnet-genesis-tokens) explains their supply growth and the low REP No fork threshold.',
+			'For an unforked universe with positive supply, `previewFork` quotes the threshold, permanent haircut, initiator credit and fixed supply cap for each child. Check question timing and wallet funding separately. For a valid answer after a fork, `previewMigration(migrator, universeId, answer)` returns the child ID, REP address (zero until deployment), cumulative amount minted and remaining credit before preparation. `getSupplyAccounting` reports raw ERC-20 supply, theoretical supply, aggregate migration credit, permanent burns including the fork haircut, the haircut itself and the child supply cap. Genesis transfers to the burn address leave raw token supply unchanged. Credit counts each conversion once regardless of how many children receive REP. The cap and haircut are zero before the fork. Use `universes`, `forkThresholdDivisor`, `forkBurnDivisor`, `zoltarQuestionData`, `genesisReputationToken`, `childReputationTokenCount`, `getForkTime`, `getRepToken`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getChildUniverseId`, `getDeployedChildUniverses`, `getMigrationRepBalanceAttoRep`, and `getChildMigrationRepAmountsAttoRep` to reconstruct universe and migration state. `getDeployedChildUniverses` returns the child IDs and their universe records in deployment order. Read the parent answer from each record’s `forkingOutcomeIndex`. A universe’s `forkQuestionId` is the question it forked on and stays zero until it forks; the question that created a child universe is its parent’s `forkQuestionId`. A child universe can fork as soon as it exists. For an undeployed universe, `getRepToken` returns the zero address. For that same ID, `getForkTime`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getDeployedChildUniverses` and `forkUniverse` revert with `Unknown universe`. Statoblast owner-choice and recapitalization deadlines are not Zoltar state. The child migration getter accepts an array of child universe IDs and returns cumulative amounts in the same order, with zero for unused IDs. Before the first genesis fork, theoretical supply follows the external REP token minus Zoltar burns. The external token’s gross theoretical supply must remain at least the cumulative Zoltar genesis burns and at most 11,000,000 REP (18 decimals). Outside that range, the supply getter and dependent genesis fork and burn calls revert, even if the net supply would fit. At the first genesis fork the net value is frozen; that fork freezes the child admission caps. Later external supply changes do not enlarge them. The fork threshold is the live universe theoretical supply divided by `forkThresholdDivisor`, rounded up, so every nonzero-supply universe has a positive fork cost. `UniverseInitialized` contains the genesis supply snapshot. Read the current supply from `getUniverseTheoreticalSupplyAttoRep` and discover children and their REP tokens through `DeployChild`. The [constructor](solidity/contracts/Zoltar.sol) enforces the genesis REP supply and divisor bounds. [Mainnet genesis tokens](../explanation/zoltar.html#mainnet-genesis-tokens) explains the supply growth of Augur V2’s REP Yes and REP No fork child tokens and the low REP No fork threshold.',
 		securityBoundary: 'Fork eligibility follows the onchain question and time checks. Interpreting an outcome requires [A-UNIQUE-ANSWER](./security-model.html#a-unique-answer). Assess threshold reachability with the [configuration check](./security-model.html#configuration-check).',
 		readDeclarations: [
 			{ name: 'previewFork' },
@@ -192,12 +192,11 @@ export const coreContractReferences: ContractReference[] = [
 		],
 	},
 	{
-		compiledAbiFingerprint: '812b85224ee097a62e08bc4f8d05e567b5c9812ff6e19fc266319e0e45e0a440',
+		compiledAbiFingerprint: 'e7799fb38176756ce351f14c4381da319caf2a0ec757aa5a236ff2f69f995dea',
 		name: 'ReputationToken',
-		purpose: 'Implements universe-specific ERC-20 REP, ERC-2612 permits, and ERC-3009 transfers while enforcing the supply ceiling maintained by Zoltar.',
-		readAbiFingerprint: '61b89df4fb81c7faff5bc51f04593d33d577925e23cfdf22c44b3cd9b3e1cf5d',
-		readSurface:
-			'Use `getTotalTheoreticalSupply`, `zoltar`, `universeId`, and `repNumber` to identify the token and its supply ceiling; the standard ERC-20 reads `name`, `symbol`, `decimals`, `totalSupply`, `balanceOf`, and `allowance` for balances; and `nonces`, `DOMAIN_SEPARATOR`, and `authorizationState` to build and check ERC-2612 and ERC-3009 signatures.',
+		purpose: 'Implements universe-specific ERC-20 REP while enforcing the supply ceiling maintained by Zoltar.',
+		readAbiFingerprint: 'fbae829271f2da29f9cb4b7b9738a3efc8c9cb2077e4d6de78a02ef69a754335',
+		readSurface: 'Use `getTotalTheoreticalSupply`, `zoltar`, `universeId`, and `repNumber` to identify the token and its supply ceiling, and the standard ERC-20 reads `name`, `symbol`, `decimals`, `totalSupply`, `balanceOf`, and `allowance` for balances and allowances.',
 		readDeclarations: [
 			{
 				name: 'getTotalTheoreticalSupply',
@@ -225,18 +224,6 @@ export const coreContractReferences: ContractReference[] = [
 			{
 				name: 'allowance',
 				sourcePath: 'solidity/contracts/ERC20.sol',
-			},
-			{
-				name: 'nonces',
-				sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-			},
-			{
-				name: 'DOMAIN_SEPARATOR',
-				sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-			},
-			{
-				name: 'authorizationState',
-				sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
 			},
 		],
 		readStorageDeclarations: [
@@ -326,58 +313,6 @@ export const coreContractReferences: ContractReference[] = [
 				],
 				preconditions: 'Source and destination are nonzero; source has sufficient balance; caller has sufficient allowance, including when caller equals source.',
 				signals: '`Transfer` only',
-			},
-			{
-				call: '`permit(owner, spender, value, deadline, v, r, s)`',
-				caller: "Anyone presenting the owner's valid ERC-2612 signature",
-				effect: "Sets the signed allowance and advances the owner's permit nonce.",
-				declarations: [
-					{
-						name: 'permit',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'Deadline has not passed; signature matches the current chain, token domain, owner, spender, value, and nonce.',
-				signals: '`Approval`',
-			},
-			{
-				call: '`transferWithAuthorization(from, to, value, validAfter, validBefore, nonce, v, r, s)`',
-				caller: "Anyone presenting the source's valid ERC-3009 signature",
-				effect: 'Consumes the authorization nonce and transfers the exact signed amount to the signed recipient.',
-				declarations: [
-					{
-						name: 'transferWithAuthorization',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'The strict validity window is open; the nonce is unused; signature fields and source balance are valid.',
-				signals: '`AuthorizationUsed` and `Transfer`',
-			},
-			{
-				call: '`receiveWithAuthorization(from, to, value, validAfter, validBefore, nonce, v, r, s)`',
-				caller: "The signed recipient presenting the source's valid ERC-3009 signature",
-				effect: 'Consumes the authorization nonce and transfers the exact signed amount to the caller-bound recipient.',
-				declarations: [
-					{
-						name: 'receiveWithAuthorization',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'Caller equals the signed recipient; the strict validity window is open; the nonce is unused; signature fields and source balance are valid.',
-				signals: '`AuthorizationUsed` and `Transfer`',
-			},
-			{
-				call: '`cancelAuthorization(authorizer, nonce, v, r, s)`',
-				caller: "Anyone presenting the authorizer's valid ERC-3009 cancellation signature",
-				effect: 'Marks the authorization nonce as consumed without transferring tokens.',
-				declarations: [
-					{
-						name: 'cancelAuthorization',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'The nonce is unused and the cancellation signature matches the authorizer.',
-				signals: '`AuthorizationCanceled`',
 			},
 		],
 	},
