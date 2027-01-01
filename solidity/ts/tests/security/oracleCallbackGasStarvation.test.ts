@@ -11,7 +11,7 @@ import {
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { loadOpenOracleEventState, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
-import { reportTakeover } from '../../testSupport/simulator/utils/contracts/takeover'
+import { reportTakeovers } from '../../testSupport/simulator/utils/contracts/takeover'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple, type OpenOracleGame } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
@@ -41,8 +41,8 @@ describe('an under-gassed settlement cannot void a shared-feed report', () => {
 		const requestWithTakeover = async (gasLimit: bigint) => {
 			const bounty = 5n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 			const deadline = (await sponsor.getBlock()).timestamp + 1_000n
-			const takeover = reportTakeover({ positionId, commitment: 100n * unit, minimumPrice: price, maximumPrice: price, deadline }, { gasLimit })
-			return sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeover', args: [price, 10n * unit, bounty, MAX_UINT256, takeover], value: bounty })
+			const takeover = reportTakeovers({ positionId, commitment: 100n * unit, minimumPrice: price, maximumPrice: price, deadline }, { gasLimit })
+			return sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeovers', args: [price, 10n * unit, bounty, MAX_UINT256, takeover], value: bounty })
 		}
 		const takenOver = async () => (await readOwnerCollateral(sponsor, capital().address, sponsor.account.address)).commitment > 0n
 		return { sponsor, feed, requestWithTakeover, takenOver }

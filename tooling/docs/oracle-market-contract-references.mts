@@ -1,10 +1,10 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const oracleMarketContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: '0f3ed80f6c92e5962850da4bc0adb5f0acccf764bb29e24d7f71e7e7704eff29',
+		compiledAbiFingerprint: '2e2eabd197a3e9f794b5ed5842a9caba3a4f5c2d0b3e56a49368923b08406183',
 		name: 'SharedPoolPriceFeed',
 		purpose: 'Canonical REP/collateral reporting and price source for every question in one security pool and universe.',
-		readAbiFingerprint: 'c0ebbc2444ef2f5c00695ba3d480e15c84f2be7aa49ad1d1081658a0cf5ff931',
+		readAbiFingerprint: '9f1a3da16e2812950a3bfdee8ea9732c745cfccae536e28e417a7c43ce58ffcd',
 		readSurface:
 			'Accepted price and freshness: `lastPrice`, `lastSettlementTimestamp`, `priceValidUntil` and `isPriceValid`. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. `reportCandidates` also returns the bounty the feed still holds, and `settlementPayment` previews what completing the report would pay now. Every report names `reportCallback` as its OpenOracle callback. Configuration, exposure and report getters: `reportCandidates`, `settlementPayment`, `reportOutcome`, `universeId`, `reputationToken`, `aggregateExposureRawCollateral`, `validateExposure`, `conservativePrice`, `liquidationPrice`, `minimumToken1ReportRawCollateral`, `minimumToken2ReportAttoRep`, `minimumToken1ReportRawCollateralForPrice`, `getSettlementCallbackGasLimit`, `getRequestPriceCostAttoEth`, `priceValidityWindowSeconds`, `timeType`, `trackDisputes`, `OPEN_INTEREST_DIVIDER`, `REPORT_OPERATION_GAS_OVERHEAD`, `FEED_SETTLEMENT_GAS_OVERHEAD`, `securityPool`, `openOracle`, `collateralToken`, `minimumReportCollateral`, `weth`, `initialReportPriorityFeeAttoEthPerGas`, `maximumReportPriorityFeeAttoEthPerGas`, `targetPriceErrorForDispute`, `settlementTime`, `disputeDelay`, `protocolFee`, `feePercentage`, `multiplier`, `protocolFeeRecipient`, `escalationHaltMultiplierBps`, `maxSettlementBaseFeeMultiplierBps`, `pendingReportId`, `acceptedExposureLimitRawCollateral`, `acceptedEpoch`, `sponsorOperationReport`.',
 		sourcePath: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
@@ -70,12 +70,12 @@ export const oracleMarketContractReferences: ContractReference[] = [
 				declarations: [{ name: 'requestSecurityPoolPrice' }],
 			},
 			{
-				call: '`requestSecurityPoolPriceWithTakeover(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, takeover)`',
+				call: '`requestSecurityPoolPriceWithTakeovers(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, attached)`',
 				caller: 'Anyone',
-				effect: 'Opens a report with one [attached takeover](./open-oracle.html#sponsor-takeover), which runs for the caller if the price is accepted.',
-				preconditions: 'Same funding, inclusion and pending-report checks. The takeover names a claimed position, accepted price bounds, a deadline that allows time for settlement and a gas limit of at most 5,900,000.',
+				effect: 'Opens a report with [attached takeovers](./open-oracle.html#sponsor-takeover), which run in order for the caller if the price is accepted.',
+				preconditions: 'Same funding, inclusion and pending-report checks. The list is not empty and shares accepted price bounds and a deadline that allows time for settlement. Each takeover names a claimed position and its own gas limit. With 100,000 gas added per takeover, the limits total at most 6,000,000.',
 				signals: '`PriceRequested`, `ReportFundingAssigned`, `ReportOperationAttempted`',
-				declarations: [{ name: 'requestSecurityPoolPriceWithTakeover' }],
+				declarations: [{ name: 'requestSecurityPoolPriceWithTakeovers' }],
 			},
 			{
 				call: '`settle(reportId, game, helper)`',
@@ -88,7 +88,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 			{
 				call: '`settleReport(reportId, amount1, amount2)`',
 				caller: 'This feed’s `reportCallback` only, for a report this feed created',
-				effect: 'Validates report economics, freshness, base-fee ceiling and exposure. An acceptance records the price before an attached takeover uses it.',
+				effect: 'Validates report economics, freshness, base-fee ceiling and exposure. An acceptance records the price before attached takeovers use it.',
 				preconditions: 'The pending report; relayed by `SharedPoolReportCallback` after its settlement gas check.',
 				signals: '`PriceReported`, `PriceReportRejected`, `PriceReportDeferred`, `ReportOperationAttempted`, `SettlementBountyPaid`',
 				declarations: [{ name: 'settleReport' }],

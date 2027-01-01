@@ -38,8 +38,8 @@ test('a reverted price report expires only when its deadline, size or reporting 
 	if (account.signTransaction === undefined) throw new Error('Test signer unavailable')
 	const explain = async (overrides: Record<string, unknown> = {}, inclusionDeadline = 7_300n) => {
 		const request = { commitment: 1n, minimumReward: 0n, maximumOwnAttoRep: 1n, bounds: { maximumOwnerPrincipal: 1n, maximumOwnerCommitment: 1n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n } }
-		const takeover = { positionId: 7n, gasLimit: 3_500_000, deadline: 9_000, minimumPrice: 3n, maximumPrice: 5n, request }
-		const data = encodeFunctionData({ abi: sharedPoolPriceFeedAbi, functionName: 'requestSecurityPoolPriceWithTakeover', args: [4n, 100n, 1n, inclusionDeadline, takeover] })
+		const attached = { deadline: 9_000, minimumPrice: 3n, maximumPrice: 5n, takeovers: [{ positionId: 7n, gasLimit: 3_500_000, request }] }
+		const data = encodeFunctionData({ abi: sharedPoolPriceFeedAbi, functionName: 'requestSecurityPoolPriceWithTakeovers', args: [4n, 100n, 1n, inclusionDeadline, attached] })
 		const serializedTransaction = await account.signTransaction?.({ chainId: 1, data, gas: 1_000_000n, maxFeePerGas: 2n, maxPriorityFeePerGas: 1n, nonce: 0n, to: getAddress('0x0000000000000000000000000000000000000011'), value: 1n })
 		if (serializedTransaction === undefined) throw new Error('Report signature missing')
 		const { client, observation } = securityPoolClient({ isPriceReportingOpen: true, minimumToken1ReportRawCollateralForPrice: 100n, ...overrides })
@@ -269,8 +269,8 @@ test('rejects receipt hash, sender, or target mismatches before consuming an int
 		expect(() => validateReceiptExpectation(changed, intent.receiptExpectation, intent)).toThrow('does not match signed intent')
 })
 
-for (const result of [true, false, undefined]) {
-	test(`persists the sponsored takeover outcome after restart: ${result}`, async () => {
+for (const results of [[true, true], [false, true], [false, false], []]) {
+	test(`persists sponsored takeover outcomes after restart: ${JSON.stringify(results)}`, async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'report-receipt-'))
 		try {
 			const path = join(directory, 'state.json')
@@ -278,14 +278,14 @@ for (const result of [true, false, undefined]) {
 			const feed = getAddress('0x0000000000000000000000000000000000000040')
 			intent.reportOperations = { feed, reportId: 7n }
 			intent.label = 'Settle sponsored takeover report'
-			const log = (success: boolean, reportId = 7n, sponsor = intent.sender, address = feed) => ({
+			const log = (success: boolean, operationIndex: bigint, reportId = 7n, sponsor = intent.sender, address = feed) => ({
 				address,
 				blockHash: receipt.blockHash,
 				blockNumber: receipt.blockNumber,
-				topics: encodeEventTopics({ abi: sharedPoolPriceFeedAbi, eventName: 'ReportOperationAttempted', args: { reportId, sponsor } }).filter(topic => topic !== null),
+				topics: encodeEventTopics({ abi: sharedPoolPriceFeedAbi, eventName: 'ReportOperationAttempted', args: { reportId, sponsor, operationIndex } }).filter(topic => topic !== null),
 				data: encodeAbiParameters([{ type: 'bool' }], [success]),
 			})
-			receipt.logs = [...(result === undefined ? [] : [log(result)]), log(true, 8n), log(true, 7n, feed), log(true, 7n, intent.sender, intent.sender)]
+			receipt.logs = [...results.map((success, index) => log(success, BigInt(index))), log(true, 0n, 8n), log(true, 0n, 7n, feed), log(true, 0n, 7n, intent.sender, intent.sender)]
 			const state = initialRuntimeState(false, intent.sender, 1)
 			state.pendingTransactions.push(intent)
 			await saveDurableState(path, state)
@@ -297,8 +297,12 @@ for (const result of [true, false, undefined]) {
 			const saved = await loadDurableState(path, 1)
 			expect(saved.activities).toHaveLength(1)
 			const activity = saved.activities[0]
-			expect(activity?.message).toContain(result === undefined ? 'no takeover outcome reported' : `takeover ${result ? 'succeeded' : 'failed'}`)
-			expect(activity?.status).toBe(result === true ? 'confirmed' : 'failed')
+			if (results.length === 0) expect(activity?.message).toContain('no takeover outcomes reported')
+			else {
+				expect(activity?.message).toContain(`${results.filter(Boolean).length} succeeded, ${results.filter(result => !result).length} failed`)
+				for (const [index, success] of results.entries()) expect(activity?.message).toContain(`${index + 1} ${success ? 'succeeded' : 'failed'}`)
+			}
+			expect(activity?.status).toBe(results.length === 0 || results.includes(false) ? 'failed' : 'confirmed')
 		} finally {
 			await rm(directory, { recursive: true, force: true })
 		}

@@ -149,7 +149,7 @@ export const liquidationSummary = (item: Readonly<Record<string, unknown>>, { un
 			parts = [owner(data['positionId'], item['source_owner']), `${amount(data['removedCommitment'], collateral.decimals, collateral.symbol)} commitment removed`]
 			break
 		case 'ReportOperationAttempted':
-			parts = [`report ${integer(data['reportId']) ?? '—'}`, `sponsor ${account(data['sponsor']) ?? 'unknown'}`, data['success'] === true ? 'succeeded' : 'failed']
+			parts = [`report ${integer(data['reportId']) ?? '—'} take-over ${integer(data['operationIndex']) ?? '—'}`, `sponsor ${account(data['sponsor']) ?? 'unknown'}`, data['success'] === true ? 'succeeded' : 'failed']
 			break
 		default:
 			parts = []

@@ -21,8 +21,8 @@
 				<p>Timely settlement needs <a href="../security-model.html#a-submission">A-SUBMISSION</a>, <a href="../security-model.html#a-inclusion">A-INCLUSION</a> and a <a href="../security-model.html#a-dispute-limit">round without another dispute</a>. Assess <a href="../security-model.html#correction-test">correction capability and price accuracy</a> separately.</p>
 				<h2 id="interactions">State-changing interactions</h2>
 				<p>The <a href="../contracts.html#table-columns">contract index</a> defines the columns.</p>
-				<!-- Validated read ABI fingerprint: c0ebbc2444ef2f5c00695ba3d480e15c84f2be7aa49ad1d1081658a0cf5ff931 -->
-				<!-- Validated complete compiled ABI fingerprint: 0f3ed80f6c92e5962850da4bc0adb5f0acccf764bb29e24d7f71e7e7704eff29 -->
+				<!-- Validated read ABI fingerprint: 9f1a3da16e2812950a3bfdee8ea9732c745cfccae536e28e417a7c43ce58ffcd -->
+				<!-- Validated complete compiled ABI fingerprint: 2e2eabd197a3e9f794b5ed5842a9caba3a4f5c2d0b3e56a49368923b08406183 -->
 				<table>
 					<thead>
 						<tr>
@@ -42,10 +42,10 @@
 							<td><code>PriceRequested</code>, <code>ReportFundingAssigned</code></td>
 						</tr>
 						<tr>
-							<td><code>requestSecurityPoolPriceWithTakeover(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, takeover)</code><wbr /></td>
+							<td><code>requestSecurityPoolPriceWithTakeovers(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, attached)</code><wbr /></td>
 							<td>Anyone</td>
-							<td>Same funding, inclusion and pending-report checks. The takeover names a claimed position, accepted price bounds, a deadline that allows time for settlement and a gas limit of at most 5,900,000.</td>
-							<td>Opens a report with one <a href="../open-oracle.html#sponsor-takeover">attached takeover</a>, which runs for the caller if the price is accepted.</td>
+							<td>Same funding, inclusion and pending-report checks. The list is not empty and shares accepted price bounds and a deadline that allows time for settlement. Each takeover names a claimed position and its own gas limit. With 100,000 gas added per takeover, the limits total at most 6,000,000.</td>
+							<td>Opens a report with <a href="../open-oracle.html#sponsor-takeover">attached takeovers</a>, which run in order for the caller if the price is accepted.</td>
 							<td><code>PriceRequested</code>, <code>ReportFundingAssigned</code>, <code>ReportOperationAttempted</code></td>
 						</tr>
 						<tr>
@@ -59,7 +59,7 @@
 							<td><code>settleReport(reportId, amount1, amount2)</code><wbr /></td>
 							<td>This feed’s <code>reportCallback</code> only, for a report this feed created</td>
 							<td>The pending report; relayed by <code>SharedPoolReportCallback</code> after its settlement gas check.</td>
-							<td>Validates report economics, freshness, base-fee ceiling and exposure. An acceptance records the price before an attached takeover uses it.</td>
+							<td>Validates report economics, freshness, base-fee ceiling and exposure. An acceptance records the price before attached takeovers use it.</td>
 							<td><code>PriceReported</code>, <code>PriceReportRejected</code>, <code>PriceReportDeferred</code>, <code>ReportOperationAttempted</code>, <code>SettlementBountyPaid</code></td>
 						</tr>
 						<tr>

@@ -4,7 +4,7 @@ import { decodeEventLog, parseAbiItem, toEventSelector } from '@zoltar/core-shar
 import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, ReputationToken_ReputationToken as repArtifact } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { fundCoordinatorInitialReport, getRequestPriceCostAttoEth } from '../../testSupport/simulator/utils/contracts/statoblast'
-import { reportTakeover } from '../../testSupport/simulator/utils/contracts/takeover'
+import { reportTakeovers } from '../../testSupport/simulator/utils/contracts/takeover'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 const fixture = useSecurityPoolFixture()
@@ -27,11 +27,11 @@ test.each(['plain', 'takeover'] as const)('I-REPORT-FUNDING %s request transfers
 
 	const bounty = 3n * (await getRequestPriceCostAttoEth(sponsor, address))
 	const deadline = (await sponsor.getBlock()).timestamp + 5_000n
-	const takeover = reportTakeover({ positionId: 1n, commitment: unit, minimumPrice: unit, maximumPrice: 2n * unit, deadline })
+	const takeover = reportTakeovers({ positionId: 1n, commitment: unit, minimumPrice: unit, maximumPrice: 2n * unit, deadline })
 	const hash = await writeContractAndWait(sponsor, () =>
 		route === 'plain'
 			? sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [price, supplied, bounty, MAX_UINT256], value: bounty })
-			: sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeover', args: [price, supplied, bounty, MAX_UINT256, takeover], value: bounty }),
+			: sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeovers', args: [price, supplied, bounty, MAX_UINT256, takeover], value: bounty }),
 	)
 	const receipt = await sponsor.getTransactionReceipt({ hash })
 	expect(receipt.status).toBe('success')

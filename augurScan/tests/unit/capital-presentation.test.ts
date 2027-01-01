@@ -47,10 +47,10 @@ test('attributes take-overs, removals of unbacked commitment and report take-ove
 	// An id whose owner no event or ledger read has supplied is stated as unresolved, never guessed.
 	expect(liquidationSummary({ ...takeover, receiver_owner: null })).toContain('position 2 (owner unresolved)')
 	expect(liquidationSummary({ event_name: 'UnbackedCommitmentRemoved', event_data: { positionId: '1', removedCommitment: '10000000' }, source_owner: alice, universe_id: '0', collateral: usdc })).toBe('position 1 (0xaaaaaa…aaaaaa) · 10 USDC commitment removed · universe 0')
-	const operation = { event_name: 'ReportOperationAttempted', event_data: { reportId: '7', sponsor: bob, success: true }, universe_id: '0' }
+	const operation = { event_name: 'ReportOperationAttempted', event_data: { reportId: '7', sponsor: bob, operationIndex: '0', success: true }, universe_id: '0' }
 	expect(liquidationTitle(operation)).toBe('Report take-over')
-	expect(liquidationSummary(operation)).toBe('report 7 · sponsor 0xbbbbbb…bbbbbb · succeeded · universe 0')
-	expect(liquidationSummary({ ...operation, event_data: { ...operation.event_data, success: false }, universe_id: null })).toBe('report 7 · sponsor 0xbbbbbb…bbbbbb · failed')
+	expect(liquidationSummary(operation)).toBe('report 7 take-over 0 · sponsor 0xbbbbbb…bbbbbb · succeeded · universe 0')
+	expect(liquidationSummary({ ...operation, event_data: { ...operation.event_data, success: false }, universe_id: null })).toBe('report 7 take-over 0 · sponsor 0xbbbbbb…bbbbbb · failed')
 	// A ledger that has not been read yet has no collateral metadata or universe.
 	expect(liquidationSummary({ event_name: 'UnbackedCommitmentRemoved', event_data: { positionId: '5', removedCommitment: '1' } })).toBe('position 5 (owner unresolved) · 1 collateral units commitment removed')
 	expect(liquidationSummary({ event_name: 'Unknown' })).toBe('Capital evidence unavailable')

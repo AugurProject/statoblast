@@ -26,7 +26,7 @@ for (const viewport of qaViewports) {
 				expect(feed).toContain('attributed to universe and owner, not to a question pool')
 				expect(feed).toContain('position 7 (0x000000…579bde) → position 12 (0xcccccc…cccccc) · 40 USDC commitment · 300 REP takeover reward · universe 0')
 				expect(feed).toContain('position 7 (0x000000…579bde) · 10 USDC commitment removed')
-				expect(feed).toContain('report 1842 · sponsor 0xcccccc…cccccc · succeeded')
+				expect(feed).toContain('report 1842 take-over 0 · sponsor 0xcccccc…cccccc · succeeded')
 				// A feed row opens the position it concerns.
 				expect(await evaluate(`${panel('Liquidation feed')}.querySelector('a')?.getAttribute('href')`)).toBe(`/capital/${ledger}/${owner}?chainId=1&demo=1`)
 				// A report take-over opens its sponsor's address: a sponsor need not hold a position.

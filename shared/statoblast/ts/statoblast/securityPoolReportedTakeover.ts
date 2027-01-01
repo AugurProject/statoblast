@@ -9,9 +9,9 @@ const BPS = 10_000n
 const ORACLE_PERCENTAGE_PRECISION = 10_000_000n
 
 const abi = parseAbi([
-	'function requestSecurityPoolPriceWithTakeover(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint96 positionId,uint32 gasLimit,uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request) takeover) payable returns (uint256)',
+	'function requestSecurityPoolPriceWithTakeovers(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint96 positionId,uint32 gasLimit,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request)[] takeovers) attached) payable returns (uint256)',
 ])
-/** Callback gas the feed adds to the attached takeover's own limit. */
+/** Callback gas the feed adds to each attached takeover's own limit. */
 const TAKEOVER_DISPATCH_GAS = 100_000n
 /** Callback gas that an attached takeover adds to a report. The takeover gas regression measures it at 512 owners. */
 export const SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS = 3_500_000n + TAKEOVER_DISPATCH_GAS
@@ -70,14 +70,12 @@ export function buildSecurityPoolPriceTakeoverRequest(snapshot: SecurityPoolPric
 	if (snapshot.ethBalanceAttoEth < funding.bounty) throw new Error('Insufficient ETH for the settlement bounty.')
 	const [positionId, terms] = encodeTakeoverLeg(takeover)
 	const attached = [
-		positionId,
-		SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS - TAKEOVER_DISPATCH_GAS,
 		snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS + observation.settlementSeconds + observation.validitySeconds,
 		// Disputes can move the final price. Outside the dispute tolerance the decision is no longer the one evaluated here.
 		(funding.price * (ORACLE_PERCENTAGE_PRECISION - uncertainty)) / ORACLE_PERCENTAGE_PRECISION,
 		ceilDiv(funding.price * (ORACLE_PERCENTAGE_PRECISION + uncertainty), ORACLE_PERCENTAGE_PRECISION),
-		terms,
+		[[positionId, SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS - TAKEOVER_DISPATCH_GAS, terms]],
 	] as const
 	const args = [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS, attached] as const
-	return { ...request, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPriceWithTakeover', args }) }
+	return { ...request, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPriceWithTakeovers', args }) }
 }

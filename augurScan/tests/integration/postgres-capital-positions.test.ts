@@ -99,7 +99,7 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 			// Bob takes over part of Alice's position. The split creates position 2, which no event ties to an owner.
 			event(2, 0, ledger, 'CommitmentTakenOver', { sourceId: '1', receiverId: '2', commitment: '40', takeoverRewardAttoRep: '25' }),
 			event(2, 1, ledger, 'UnbackedCommitmentRemoved', { positionId: '1', removedCommitment: '10' }),
-			event(2, 2, feed, 'ReportOperationAttempted', { reportId: '7', sponsor: bob, success: true }),
+			event(2, 2, feed, 'ReportOperationAttempted', { reportId: '7', sponsor: bob, operationIndex: '0', success: true }),
 			// Position 5 of the other ledger is unresolved and must not be attributed across ledgers.
 			event(3, 0, otherLedger, 'UnbackedCommitmentRemoved', { positionId: '5', removedCommitment: '1' }),
 			event(3, 1, ledger, 'EarningsClaimed', { owner: alice, amountRawCollateral: '3' }),

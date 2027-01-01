@@ -80,22 +80,28 @@
 				<p id="settlement-incentive">Call the feed’s <code>settle(reportId, game, helper)</code> to earn from the bounty. It takes the same arguments as <code>OpenOracle.settle</code>. The payment is zero when the report becomes eligible and grows with the square of the elapsed time to the whole bounty after five minutes. The sponsor gets the rest back. For example, settling after one minute pays 4% of the bounty and returns 96%. <code>settlementPayment(reportId)</code> previews the payment, and <code>SettlementBountyPaid</code> records the split. Rejected reports pay the same way.</p>
 				<p><code>settle</code> reverts with <code>Base fee too high</code> above the <a href="#settlement-base-fee-cap">report’s cap</a>. Anyone can still settle in OpenOracle directly, but that pays the caller nothing. If the feed completes the report, the sponsor gets the whole bounty back. If a deferral or a failed callback leaves the report unprocessed, the feed keeps the bounty and <code>recoverReport</code> pays its caller by the same schedule, counted from the original eligibility time.</p>
 				<p>The minimum bounty encourages independent settlement. Otherwise sponsors could wait to settle only when an older price favors their withdrawal or takeover.</p>
-				<p>The minimum bounty is the callback gas budget, plus its EIP-150 forwarding allowance and <code>310,000 gas</code> for settlement overhead and reward collection, padded by 20% plus 20,000 gas for the two transaction margins, multiplied by the configured settlement fee allowance, plus <code>101 attoETH</code>. The fee allowance uses the request block's base fee plus the configured priority fee, multiplied by the settlement base-fee multiplier. The ordinary callback budget is <code>4,000,000 gas</code>; an attached takeover adds its own gas limit plus 100,000 gas. Sponsors can offer more. A rising inclusion-time base fee can require a new quote; the contract rejects an insufficient bounty instead of charging more silently.</p>
+				<p>The minimum bounty is the callback gas budget, plus its EIP-150 forwarding allowance and <code>310,000 gas</code> for settlement overhead and reward collection, padded by 20% plus 20,000 gas for the two transaction margins, multiplied by the configured settlement fee allowance, plus <code>101 attoETH</code>. The fee allowance uses the request block's base fee plus the configured priority fee, multiplied by the settlement base-fee multiplier. The ordinary callback budget is <code>4,000,000 gas</code>; each attached takeover adds its own gas limit plus 100,000 gas. Sponsors can offer more. A rising inclusion-time base fee can require a new quote; the contract rejects an insufficient bounty instead of charging more silently.</p>
 				<p><code>requestSecurityPoolPrice</code> takes the signed collateral amount and corresponding REP from the sponsor. Pool settlement funds stay untouched.</p>
 				<p>Both request methods accept a sponsor-signed <code>inclusionDeadline</code>. The feed opens a report only if the block timestamp is at or before that deadline. The shared request builders set it to 120 seconds after the snapshot block timestamp. Time spent signing counts toward those 120 seconds.</p>
-				<p id="refund-callback">Both shared-feed request methods hold the specified bounty and refund excess native ETH to the caller after storing the report and any attached takeover. Rejecting that refund reverts the whole request.</p>
-				<h3 id="sponsor-takeover">Takeover attached to a report</h3>
-				<p>A report can carry one <a href="../explanation/liquidations.html">takeover</a> of a position that already has an ID. Nothing else can be attached. Deposits, withdrawals, commitment changes and claims are separate transactions, and so is taking over an unclaimed winning auction bid with <code>takeOverRepairAuctionBid</code>.</p>
-				<p><code>requestSecurityPoolPriceWithTakeover(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, takeover)</code> funds the report and stores the takeover. If the report is accepted, settlement runs the takeover for the sponsor who funded it, whoever settles. <code>takeover</code> contains:</p>
+				<p id="refund-callback">Both shared-feed request methods hold the specified bounty and refund excess native ETH to the caller after storing the report and any attached takeovers. Rejecting that refund reverts the whole request.</p>
+				<h3 id="sponsor-takeover">Takeovers attached to a report</h3>
+				<p>A report can carry several <a href="../explanation/liquidations.html">takeovers</a>, each of a position that already has an ID. Nothing else can be attached. Deposits, withdrawals, commitment changes and claims are separate transactions, and so is taking over an unclaimed winning auction bid with <code>takeOverRepairAuctionBid</code>. The app and the liquidator bot attach one takeover.</p>
+				<p><code>requestSecurityPoolPriceWithTakeovers(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, attached)</code> funds the report and stores the takeovers. If the report is accepted, settlement runs them in order for the sponsor who funded it, whoever settles. <code>attached</code> contains:</p>
+				<ul>
+					<li><code>deadline</code>, the last time the takeovers can run. It must leave at least <code>settlementTime</code> after the request.</li>
+					<li><code>minimumPrice</code> and <code>maximumPrice</code>, the accepted prices at which they run.</li>
+					<li><code>takeovers</code>, the list. It cannot be empty.</li>
+				</ul>
+				<p>Each takeover in the list contains:</p>
 				<ul>
 					<li><code>positionId</code>, the position to take over.</li>
-					<li><code>gasLimit</code>, the gas for the takeover alone. This limit, 100,000 gas and the ordinary 4,000,000 gas callback together must fit 10,000,000 gas, so the highest limit is 5,900,000. A higher limit reverts with <code>Callback gas exceeds limit</code>. See <a href="#callback-gas">callback gas</a> for underfunded settlements.</li>
-					<li><code>deadline</code>, the last time the takeover can run. It must leave at least <code>settlementTime</code> after the request.</li>
-					<li><code>minimumPrice</code> and <code>maximumPrice</code>, the accepted prices at which it runs.</li>
+					<li><code>gasLimit</code>, the gas for this takeover alone.</li>
 					<li><code>request</code>, the same commitment, reward and REP limits as a direct <code>takeOverWithBounds</code> call. In its <code>bounds</code>, <code>expectedTargetHealthFactorBps</code> must equal the sponsor’s health target at settlement. <code>expectedAcceptedPriceEpoch</code> may be zero to accept the epoch the settlement creates; a direct takeover must name the exact epoch.</li>
 				</ul>
-				<p>The takeover must pass every <a href="./contracts/securitypoolfactory.html#liquidation-bounds">check of a direct takeover</a>. The sponsor must have deposited any free REP it needs before settlement. If the takeover fails, runs out of its own gas, is late or falls outside the price range, the accepted price still stands. Check <code>ReportOperationAttempted(reportId, sponsor, success)</code> for the result.</p>
-				<p>Settlement grants no priority or reservation. A report that starts a liquidation during a shortage can earn its sponsor a share of the takeover payout, the <a href="../explanation/liquidations.html#reporter-fee">liquidation reporter fee</a>. <code>sponsorOperationReport(sponsor)</code> identifies the sponsor’s latest report with a takeover. Its terms are in the request transaction.</p>
+				<p>Only gas limits the length of the list. The ordinary 4,000,000 gas callback, every <code>gasLimit</code> and another 100,000 gas per takeover together must fit 10,000,000 gas, or the request reverts with <code>Callback gas exceeds limit</code>. One takeover can therefore get at most 5,900,000 gas. See <a href="#callback-gas">callback gas</a> for underfunded settlements.</p>
+				<p>Each takeover must pass every <a href="./contracts/securitypoolfactory.html#liquidation-bounds">check of a direct takeover</a> in the state the earlier ones left. All of them draw on the same free REP, which the sponsor must have deposited before settlement. A takeover pledges free REP up to its <code>maximumOwnAttoRep</code>, so an earlier one can leave too little for a later one.</p>
+				<p>A takeover that fails or runs out of its own gas undoes only itself. The accepted price stands and the later takeovers are still attempted. Past the deadline or outside the price range, none of them runs. Check <code>ReportOperationAttempted(reportId, sponsor, operationIndex, success)</code> for each result. <code>operationIndex</code> is the place in the list, starting at zero.</p>
+				<p>Settlement grants no priority or reservation. A report that starts a liquidation during a shortage can earn its sponsor a share of the takeover payout, the <a href="../explanation/liquidations.html#reporter-fee">liquidation reporter fee</a>. One limit per report covers the fees of all positions together, so an early takeover can leave less for a later one. <code>sponsorOperationReport(sponsor)</code> identifies the sponsor’s latest report with takeovers. Their terms are in the request transaction.</p>
 				<h3 id="rolling-dispute-exclusivity">One pending report</h3>
 				<p>Each feed handles one report at a time. While <code>pendingReportId</code> is nonzero, both request methods revert with <code>Price report already pending</code>. Anyone can open the next report once the feed accepts or rejects this one, even if the accepted price is still fresh. OpenOracle records the funding caller as the reporter. A dispute replaces the reporter and restarts the settlement clock.</p>
 				<p>A report also stays pending after a <a href="#settlement-base-fee-cap">deferral</a>, a <a href="#callback-rejection-and-recovery">failed callback</a> or its own expiry. Anyone can complete it by settling or recovering it. An expired report is rejected at any base fee.</p>
@@ -105,7 +111,7 @@
 				<ul>
 					<li>New REP price drops start no liquidations, and recoveries end none.</li>
 					<li>After the accepted price expires, commitment increases, exits and withdrawals of pledged REP wait. Commitment growth beyond the accepted exposure limit waits even earlier.</li>
-					<li>A takeover attached to the pending report waits, and its deadline can pass.</li>
+					<li>Takeovers attached to the pending report wait, and their deadline can pass.</li>
 				</ul>
 				<p>Purchases and ongoing liquidations continue at the last accepted price. Other pools and universes have their own feeds.</p>
 			</section>
@@ -225,17 +231,17 @@
 					<li>the integer REP/collateral price, reduced by the dispute price error, is zero, including when the settled REP amount is zero: 6, <code>ZeroLiquidationPrice</code>, “Oracle liquidation price is zero”.</li>
 				</ul>
 
-				<p id="settlement-base-fee-cap">The cap is <code>(request block.basefee + initialReportPriorityFeeAttoEthPerGas) × maxSettlementBaseFeeMultiplierBps / 10000</code>. Above it, a valid price triggers <code>PriceReportDeferred(reportId, baseFee, maxSettlementBaseFee)</code>. OpenOracle settles and credits funding, but the feed leaves the report pending without applying a price or running a takeover. High base fees alone never reject a report.</p>
+				<p id="settlement-base-fee-cap">The cap is <code>(request block.basefee + initialReportPriorityFeeAttoEthPerGas) × maxSettlementBaseFeeMultiplierBps / 10000</code>. Above it, a valid price triggers <code>PriceReportDeferred(reportId, baseFee, maxSettlementBaseFee)</code>. OpenOracle settles and credits funding, but the feed leaves the report pending without applying a price or running takeovers. High base fees alone never reject a report.</p>
 
 				<p><code>PriceReported</code> gives the accepted price used for signed bounds.</p>
 
 				<h3 id="rejected-price-cleanup">Rejected-price cleanup</h3>
 
-				<p>A rejected report does not run its attached takeover, even while an earlier accepted price is still fresh. The sponsor can send the takeover directly or attach it to a new report. A commitment or demand increase before settlement can raise the collateral minimum, so fund a report with an attached takeover <a href="#report-headroom">above its minimum</a>. Rejected reports grant no growth authority.</p>
+				<p>A rejected report does not run its attached takeovers, even while an earlier accepted price is still fresh. The sponsor can send them directly or attach them to a new report. A commitment or demand increase before settlement can raise the collateral minimum, so fund a report with attached takeovers <a href="#report-headroom">above its minimum</a>. Rejected reports grant no growth authority.</p>
 
 				<h3>Recovering a settled report after callback failure or deferral</h3>
 
-				<p>Anyone can retry an unprocessed settlement with <code>recoverReport(reportId)</code> using the request or deferral ID. Until someone does, no other report can open. Recovery rechecks stored amounts and original eligibility time against current conditions. Recovery preserves the original expiry. If it accepts the price, it also runs the attached takeover. Sponsors must <a href="#report-funding-withdrawal">withdraw released report funding</a> separately from OpenOracle.</p>
+				<p>Anyone can retry an unprocessed settlement with <code>recoverReport(reportId)</code> using the request or deferral ID. Until someone does, no other report can open. Recovery rechecks stored amounts and original eligibility time against current conditions. Recovery preserves the original expiry. If it accepts the price, it also runs the attached takeovers. Sponsors must <a href="#report-funding-withdrawal">withdraw released report funding</a> separately from OpenOracle.</p>
 				<p>Above the cap, recovery reverts with <code>Base fee too high</code> if the price qualifies. An invalid report can retire at any base fee.</p>
 
 				<h3 id="report-funding-withdrawal">Withdrawing released report funding</h3>
@@ -305,7 +311,7 @@
 						</tr>
 						<tr>
 							<td><code>callbackGasLimit</code></td>
-							<td><code>4,000,000 gas</code> for ordinary reports. An <a href="#sponsor-takeover">attached takeover</a> adds its gas limit plus <code>100,000 gas</code>, up to <code>10,000,000 gas</code> in total.</td>
+							<td><code>4,000,000 gas</code> for ordinary reports. Each <a href="#sponsor-takeover">attached takeover</a> adds its gas limit plus <code>100,000 gas</code>, up to <code>10,000,000 gas</code> in total.</td>
 							<td>Gas forwarded to the settlement callback. Settlement also needs enough surrounding gas to satisfy OpenOracle's callback headroom check.</td>
 						</tr>
 
@@ -342,7 +348,7 @@
 						<tr>
 							<td><code>callbackContract</code></td>
 							<td>The feed’s <code>reportCallback</code> relay, a <code>SharedPoolReportCallback</code> shared by every feed clone of one implementation.<br />Set when the report is created</td>
-							<td>The relay checks settlement gas, then submits the settled price to the feed that created the report, which also runs any <a href="#sponsor-takeover">attached takeover</a>.</td>
+							<td>The relay checks settlement gas, then submits the settled price to the feed that created the report, which also runs <a href="#sponsor-takeover">attached takeovers</a>.</td>
 						</tr>
 						<tr>
 							<td><code>PRICE_VALID_FOR_SECONDS</code> / <code>SEPOLIA_PRICE_VALID_FOR_SECONDS</code></td>

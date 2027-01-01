@@ -91,25 +91,23 @@ describe('security pool branch price SDK', () => {
 		const snapshot = await load(fixture().client)
 		const request = buildSecurityPoolPriceTakeoverRequest(snapshot, unit, 2n * unit, 500_000n, takeover)
 		const takeoverAbi = parseAbi([
-			'function requestSecurityPoolPriceWithTakeover(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint96 positionId,uint32 gasLimit,uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request) takeover) payable returns (uint256)',
+			'function requestSecurityPoolPriceWithTakeovers(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint96 positionId,uint32 gasLimit,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request)[] takeovers) attached) payable returns (uint256)',
 		])
 		const observation = snapshot.observation
 		if (observation === undefined) throw new Error('Expected feed')
 		const { minimumTakeoverReward, positionId, ...terms } = takeover
 		expect(decodeFunctionData({ abi: takeoverAbi, data: request.data })).toEqual({
-			functionName: 'requestSecurityPoolPriceWithTakeover',
+			functionName: 'requestSecurityPoolPriceWithTakeovers',
 			args: [
 				unit,
 				2n * unit,
 				request.value,
 				1_120n,
 				{
-					positionId,
-					gasLimit: 3_500_000n,
 					deadline: 1_120n + observation.settlementSeconds + observation.validitySeconds,
 					minimumPrice: (unit * 95n) / 100n,
 					maximumPrice: (unit * 105n) / 100n,
-					request: { ...terms, minimumReward: minimumTakeoverReward },
+					takeovers: [{ positionId, gasLimit: 3_500_000n, request: { ...terms, minimumReward: minimumTakeoverReward } }],
 				},
 			],
 		})

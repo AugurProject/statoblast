@@ -7,7 +7,7 @@ import {
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { openOracleSettle, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
-import { reportTakeover, takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
+import { reportTakeovers, takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
@@ -197,10 +197,10 @@ describe('Statoblast: a negligible shortage does not age the reward for a later 
 		await wrapWeth(keeper, 10n * unit)
 		await approveToken(keeper, await keeper.readContract({ ...feed, functionName: 'weth' }), feed.address)
 		await approveToken(keeper, await keeper.readContract({ ...feed, functionName: 'reputationToken' }), feed.address)
-		const takeover = reportTakeover({ positionId, commitment: 100n * unit, minimumPrice: 0n, maximumPrice: 10n * unit, deadline: (await keeper.getBlock()).timestamp + 2_000n })
+		const takeover = reportTakeovers({ positionId, commitment: 100n * unit, minimumPrice: 0n, maximumPrice: 10n * unit, deadline: (await keeper.getBlock()).timestamp + 2_000n })
 		const bounty = 3n * (await keeper.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const before = await principal()
-		await writeContractAndWait(keeper, () => keeper.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeover', args: [(1_719n * unit) / 1_000n, 10n * unit, bounty, 2n ** 256n - 1n, takeover], value: bounty }))
+		await writeContractAndWait(keeper, () => keeper.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeovers', args: [(1_719n * unit) / 1_000n, 10n * unit, bounty, 2n ** 256n - 1n, takeover], value: bounty }))
 		const report = await keeper.readContract({ ...feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, report)

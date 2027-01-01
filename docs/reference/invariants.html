@@ -627,7 +627,7 @@
 							<td>
 								<a href="#i-sponsor-order"><code>I-SPONSOR-ORDER</code></a>
 							</td>
-							<td>Attached takeover</td>
+							<td>Attached takeovers</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -2181,7 +2181,7 @@
 					<details class="invariant-entry" id="i-report-recovery">
 						<summary><code>I-REPORT-RECOVERY</code><span class="invariant-title">Deferred report recovery</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Recovery of a deferred report uses its original settlement time. Running recovery later cannot buy another validity window. An upstream settlement and a terminal local result are distinct states. Once terminal, the report cannot run its attached takeover a second time.</div>
+							<div class="invariant-property">Recovery of a deferred report uses its original settlement time. Running recovery later cannot buy another validity window. An upstream settlement and a terminal local result are distinct states. Once terminal, the report cannot run its attached takeovers a second time.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2201,9 +2201,9 @@
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-sponsor-order">
-						<summary><code>I-SPONSOR-ORDER</code><span class="invariant-title">Attached takeover</span></summary>
+						<summary><code>I-SPONSOR-ORDER</code><span class="invariant-title">Attached takeovers</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A failed attached takeover does not undo the accepted price. The takeover uses only the account of the sponsor who funded the report, whoever settles it.</div>
+							<div class="invariant-property">Attached takeovers run in the order given. A failed one undoes neither the accepted price nor the other takeovers. They use only the account of the sponsor who funded the report, whoever settles it.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

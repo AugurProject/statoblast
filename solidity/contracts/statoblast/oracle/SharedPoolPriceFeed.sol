@@ -26,10 +26,10 @@ contract SharedPoolPriceFeed {
 	bool public constant timeType = true;
 	bool public constant trackDisputes = true;
 	uint256 public constant OPEN_INTEREST_DIVIDER = REPORT_EXPOSURE_DIVISOR;
-	/// @dev Callback gas for reading the attached takeover, calling the ledger and completing the report.
+	/// @dev Callback gas reserved per attached takeover for reading it, calling the ledger and logging the attempt.
 	uint32 public constant REPORT_OPERATION_GAS_OVERHEAD = 100_000;
 	uint256 public constant FEED_SETTLEMENT_GAS_OVERHEAD = FEED_SETTLEMENT_CALLBACK_GAS;
-	/// @dev Upper bound on callback gas, including the sponsor's takeover, so every
+	/// @dev Upper bound on callback gas, including the sponsor's takeovers, so every
 	/// report this feed creates stays settleable within one transaction.
 	uint256 private constant MAXIMUM_REPORT_CALLBACK_GAS = 10_000_000;
 	/// @dev Every feed is a clone of one implementation, which holds the oracle configuration
@@ -77,22 +77,25 @@ contract SharedPoolPriceFeed {
 		uint96 bountyAttoEth;
 		uint160 maxSettlementBaseFee;
 	}
-	/// @notice One takeover of a claimed position that runs for the sponsor when its report is accepted.
-	/// @dev It runs only until `deadline` and only when the accepted price is within the range.
 	struct ReportTakeover {
 		uint96 positionId;
 		uint32 gasLimit;
+		SecurityPoolCapitalState.TakeoverRequest request;
+	}
+	/// @notice Takeovers of claimed positions that run in order for the sponsor when its report is accepted.
+	/// @dev They run only until `deadline` and only when the accepted price is within the range.
+	struct ReportTakeovers {
 		uint48 deadline;
 		uint256 minimumPrice;
 		uint256 maximumPrice;
-		SecurityPoolCapitalState.TakeoverRequest request;
+		ReportTakeover[] takeovers;
 	}
 	/// @dev Caller of `settle` while OpenOracle calls back, or zero for a direct OpenOracle settlement.
 	address private transient settler;
 	mapping(uint256 => ReportCandidate) private reports;
-	mapping(uint256 => ReportTakeover) private reportTakeovers;
+	mapping(uint256 => ReportTakeovers) private reportTakeovers;
 	mapping(address => uint256) public sponsorOperationReport;
-	event ReportOperationAttempted(uint256 indexed reportId, address indexed sponsor, bool success);
+	event ReportOperationAttempted(uint256 indexed reportId, address indexed sponsor, uint256 indexed operationIndex, bool success);
 	uint256 public lastPrice;
 	uint256 public lastSettlementTimestamp;
 	/// @notice The report's sponsor, base-fee ceiling and the bounty still held for its settlement.
@@ -230,17 +233,22 @@ contract SharedPoolPriceFeed {
 		_refundExcessBounty(bountyAttoEth);
 	}
 
-	/// @notice Anyone may settle, but the attached takeover runs for the funding sponsor.
+	/// @notice Anyone may settle, but the attached takeovers run for the funding sponsor.
 	/// Returned funding follows `requestSecurityPoolPrice`, including its sponsor contract requirement.
-	/// The inclusion deadline bounds opening the report. The takeover's deadline bounds running it after settlement.
-	function requestSecurityPoolPriceWithTakeover(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, uint256 inclusionDeadline, ReportTakeover calldata takeover) external payable returns (uint256 reportId) {
-		require(takeover.deadline >= block.timestamp + settlementTime, 'Takeover expires before settlement');
-		require(takeover.maximumPrice >= takeover.minimumPrice && takeover.maximumPrice != 0, 'Invalid takeover price bounds');
-		require(takeover.gasLimit != 0, 'Takeover gas zero');
-		uint256 callbackGas = uint256(getSettlementCallbackGasLimit()) + takeover.gasLimit + REPORT_OPERATION_GAS_OVERHEAD;
+	/// The inclusion deadline bounds opening the report. The takeover deadline bounds running them after settlement.
+	/// Only the callback gas limit bounds their number.
+	function requestSecurityPoolPriceWithTakeovers(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, uint256 inclusionDeadline, ReportTakeovers calldata attached) external payable returns (uint256 reportId) {
+		require(attached.deadline >= block.timestamp + settlementTime, 'Takeovers expire before settlement');
+		require(attached.maximumPrice >= attached.minimumPrice && attached.maximumPrice != 0, 'Invalid takeover price bounds');
+		require(attached.takeovers.length != 0, 'No report takeovers');
+		uint256 callbackGas = getSettlementCallbackGasLimit();
+		for (uint256 index = 0; index < attached.takeovers.length; index++) {
+			require(attached.takeovers[index].gasLimit != 0, 'Takeover gas zero');
+			callbackGas += uint256(attached.takeovers[index].gasLimit) + REPORT_OPERATION_GAS_OVERHEAD;
+		}
 		require(callbackGas <= MAXIMUM_REPORT_CALLBACK_GAS, 'Callback gas exceeds limit');
 		reportId = _requestPrice(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, uint32(callbackGas));
-		reportTakeovers[reportId] = takeover;
+		reportTakeovers[reportId] = attached;
 		sponsorOperationReport[msg.sender] = reportId;
 		_refundExcessBounty(bountyAttoEth);
 	}
@@ -384,7 +392,7 @@ contract SharedPoolPriceFeed {
 			reports[reportId].outcome = REPORT_ACCEPTED;
 			_advanceCanonicalPrice(amount1, priceTimestamp, price, candidate.sponsor);
 			emit PriceReported(reportId, price, priceTimestamp);
-			_executeReportTakeover(reportId, candidate.sponsor);
+			_executeReportTakeovers(reportId, candidate.sponsor);
 		} else {
 			reports[reportId].outcome = REPORT_REJECTED;
 			emit PriceReportRejected(reportId, reason, lastPrice, lastSettlementTimestamp);
@@ -408,28 +416,34 @@ contract SharedPoolPriceFeed {
 		securityPool().underwriterLedger(universeId()).acceptPrice(candidatePrice, uint48(priceTimestamp + validForSeconds), sponsor, reporterBudgetAttoRep);
 	}
 
-	/// @dev A failing takeover consumes only its own gas allowance and does not reject the price.
-	function _executeReportTakeover(uint256 reportId, address sponsor) private {
-		if (reportTakeovers[reportId].gasLimit == 0) return;
-		ReportTakeover memory takeover = reportTakeovers[reportId];
-		bool success;
-		if (block.timestamp <= takeover.deadline && lastPrice >= takeover.minimumPrice && lastPrice <= takeover.maximumPrice) {
-			SecurityPoolUnderwriterLedger ledger = securityPool().underwriterLedger(universeId());
-			bytes memory data = abi.encodeCall(ledger.executeReportTakeover, (sponsor, takeover.positionId, takeover.request));
-			uint256 takeoverGas = takeover.gasLimit;
-			// Starving the promised takeover rolls back the accepted price.
-			require(gasleft() > takeoverGas + Math.ceilDiv(takeoverGas, 63) + REPORT_OPERATION_GAS_OVERHEAD, 'Takeover gas too low');
-			(success, ) = address(ledger).call{ gas: takeoverGas }(data);
+	/// @dev A failing takeover consumes only its own gas allowance and rolls back only itself.
+	/// Later takeovers are still attempted in order.
+	function _executeReportTakeovers(uint256 reportId, address sponsor) private {
+		ReportTakeovers storage attached = reportTakeovers[reportId];
+		uint256 count = attached.takeovers.length;
+		if (count == 0) return;
+		bool eligible = block.timestamp <= attached.deadline && lastPrice >= attached.minimumPrice && lastPrice <= attached.maximumPrice;
+		SecurityPoolUnderwriterLedger ledger = securityPool().underwriterLedger(universeId());
+		for (uint256 index = 0; index < count; index++) {
+			bool success;
+			if (eligible) {
+				ReportTakeover memory takeover = attached.takeovers[index];
+				bytes memory data = abi.encodeCall(ledger.executeReportTakeover, (sponsor, takeover.positionId, takeover.request));
+				uint256 takeoverGas = takeover.gasLimit;
+				// Starving any promised takeover rolls back the accepted price and earlier takeovers.
+				require(gasleft() > takeoverGas + Math.ceilDiv(takeoverGas, 63) + REPORT_OPERATION_GAS_OVERHEAD, 'Takeover gas too low');
+				(success, ) = address(ledger).call{ gas: takeoverGas }(data);
+			}
+			emit ReportOperationAttempted(reportId, sponsor, index, success);
 		}
-		emit ReportOperationAttempted(reportId, sponsor, success);
 	}
 
 	/// @notice Complete a settled report whose callback failed or whose settlement block
 	/// exceeded its base-fee ceiling, using the amounts and observation timestamp OpenOracle stored.
 	/// The caller earns the report's settlement payment as in `settle`.
 	/// Funding remains withdrawable by the sponsor from its OpenOracle internal balance.
-	/// Expired observations retire normally. A rejected report runs no takeover. Fresh reports retain
-	/// their original sponsor takeover and cannot be killed by callback starvation
+	/// Expired observations retire normally. A rejected report runs no takeovers. Fresh reports retain
+	/// their original sponsor takeovers and cannot be killed by callback starvation
 	/// or by a third party settling them in a high-base-fee block. These guarantees assume
 	/// well-behaved collateral: transfers must not invoke external callbacks or recipient
 	/// hooks. Hook-invoking collateral is unsupported (security model A-EXACT-TRANSFERS).

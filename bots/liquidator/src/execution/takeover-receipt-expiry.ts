@@ -8,7 +8,7 @@ import type { PendingTransactionIntent } from '#state/operator-state'
 
 const REPORT_SELECTOR = toFunctionSelector(
 	parseAbiItem(
-		'function requestSecurityPoolPriceWithTakeover(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint96 positionId,uint32 gasLimit,uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request) takeover) payable returns (uint256)',
+		'function requestSecurityPoolPriceWithTakeovers(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint96 positionId,uint32 gasLimit,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request)[] takeovers) attached) payable returns (uint256)',
 	),
 )
 const reportingAbi = [parseAbiItem('function forkController() view returns (address)'), parseAbiItem('function isPriceReportingOpen(uint256 universeId) view returns (bool)')] as const
@@ -33,7 +33,7 @@ async function explainSettlement({ feed, reportId }: { feed: Address; reportId: 
 /** A reverted report spends only gas. Its funding and bounty stay in the wallet. */
 async function explainReport(feed: Address, data: Hex, receipt: TransactionReceipt, readers: readonly { client: ReadClient; endpoint: string }[], quorum: RpcQuorumRequirement) {
 	const call = decodeFunctionData({ abi: sharedPoolPriceFeedAbi, data })
-	if (call.functionName !== 'requestSecurityPoolPriceWithTakeover') return undefined
+	if (call.functionName !== 'requestSecurityPoolPriceWithTakeovers') return undefined
 	const [price, amountRawCollateral, , inclusionDeadline] = call.args
 	return settledQuorumValue(
 		'finalized price report evidence',

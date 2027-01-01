@@ -21,7 +21,7 @@ import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { createE2E, YES } from '../forkLifecycleHarness'
 import { backedAsk, prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
-import { reportTakeover } from '../../testSupport/simulator/utils/contracts/takeover'
+import { reportTakeovers } from '../../testSupport/simulator/utils/contracts/takeover'
 import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 const removedDonationAbi = parseAbi(['function topUp(uint256 universeId,uint256 maximumCash) returns (uint256)'])
@@ -272,7 +272,7 @@ describe('Statoblast: demand excludes matured claims', () => {
 					await approveToken(keeper, await keeper.readContract({ ...feed, functionName: 'weth' }), context.feed)
 					const bounty = 3n * (await keeper.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 					const deadline = (await keeper.getBlock()).timestamp + 1_000n
-					await writeContractAndWait(keeper, () => keeper.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeover', args: [price, 10n * unit, bounty, MAX_UINT256, reportTakeover({ positionId, commitment: 3n * unit, minimumPrice: price, maximumPrice: price, deadline })], value: bounty }))
+					await writeContractAndWait(keeper, () => keeper.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeovers', args: [price, 10n * unit, bounty, MAX_UINT256, reportTakeovers({ positionId, commitment: 3n * unit, minimumPrice: price, maximumPrice: price, deadline })], value: bounty }))
 					const reportId = await keeper.readContract({ ...feed, functionName: 'pendingReportId' })
 					await context.mock.advanceTime(481n)
 					await openOracleSettle(other, reportId)

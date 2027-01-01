@@ -31,17 +31,18 @@ export async function takeoverRequest(client: WriteClient, underwriterLedger: Ad
 	})
 }
 
-type ReportTakeoverTerms = { positionId: bigint; commitment: bigint; minimumPrice: bigint; maximumPrice: bigint; deadline: bigint }
+type ReportTakeoverOverrides = { gasLimit?: bigint; minimumReward?: bigint; maximumOwnAttoRep?: bigint; maximumOwnerPrincipal?: bigint; maximumOwnerCommitment?: bigint; expectedTargetHealthFactorBps?: bigint }
 
-/** A takeover to attach to a price report. Tests of consent limits override the open bounds. Epoch zero accepts the price that the report creates. */
-export function reportTakeover(
-	terms: ReportTakeoverTerms,
-	{ gasLimit = 3_000_000n, minimumReward = 0n, maximumOwnAttoRep = MAX_UINT256, ...bounds }: { gasLimit?: bigint; minimumReward?: bigint; maximumOwnAttoRep?: bigint; maximumOwnerPrincipal?: bigint; maximumOwnerCommitment?: bigint; expectedTargetHealthFactorBps?: bigint } = {},
-) {
-	const { commitment, ...attached } = terms
+/** One entry of a report's takeover list. Tests of consent limits override the open bounds. Epoch zero accepts the price that the report creates. */
+export function reportTakeover(positionId: bigint, commitment: bigint, { gasLimit = 3_000_000n, minimumReward = 0n, maximumOwnAttoRep = MAX_UINT256, ...bounds }: ReportTakeoverOverrides = {}) {
 	return {
-		...attached,
+		positionId,
 		gasLimit,
 		request: { commitment, minimumReward, maximumOwnAttoRep, bounds: { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, ...bounds, expectedAcceptedPriceEpoch: 0n } },
 	}
+}
+
+/** A takeover list with a single entry, as the app and the liquidator bot attach it. */
+export function reportTakeovers({ positionId, commitment, ...terms }: { positionId: bigint; commitment: bigint; minimumPrice: bigint; maximumPrice: bigint; deadline: bigint }, overrides?: ReportTakeoverOverrides) {
+	return { ...terms, takeovers: [reportTakeover(positionId, commitment, overrides)] }
 }

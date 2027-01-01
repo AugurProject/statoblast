@@ -62,7 +62,7 @@
 		"reportOutcome": "view",
 		"reputationToken": "view",
 		"requestSecurityPoolPrice": "payable",
-		"requestSecurityPoolPriceWithTakeover": "payable",
+		"requestSecurityPoolPriceWithTakeovers": "payable",
 		"securityPool": "view",
 		"settle": "nonpayable",
 		"settleReport": "nonpayable",
@@ -114,7 +114,7 @@
 		"reportOutcome": "reportOutcome(uint256)",
 		"reputationToken": "reputationToken()",
 		"requestSecurityPoolPrice": "requestSecurityPoolPrice(uint256,uint256,uint256,uint256)",
-		"requestSecurityPoolPriceWithTakeover": "requestSecurityPoolPriceWithTakeover(uint256,uint256,uint256,uint256,tuple)",
+		"requestSecurityPoolPriceWithTakeovers": "requestSecurityPoolPriceWithTakeovers(uint256,uint256,uint256,uint256,tuple)",
 		"securityPool": "securityPool()",
 		"settle": "settle(uint256,tuple,tuple)",
 		"settleReport": "settleReport(uint256,uint256,uint256)",
@@ -136,7 +136,7 @@
 		"PriceReported": "PriceReported(uint256 indexed reportId, uint256 price, uint256 lastSettlementTimestamp)",
 		"PriceRequested": "PriceRequested(uint256 indexed reportId, uint256 pendingReportMaxSettlementBaseFeeAttoEthPerGas)",
 		"ReportFundingAssigned": "ReportFundingAssigned(uint256 indexed reportId, address indexed sponsor)",
-		"ReportOperationAttempted": "ReportOperationAttempted(uint256 indexed reportId, address indexed sponsor, bool success)",
+		"ReportOperationAttempted": "ReportOperationAttempted(uint256 indexed reportId, address indexed sponsor, uint256 indexed operationIndex, bool success)",
 		"SettlementBountyPaid": "SettlementBountyPaid(uint256 indexed reportId, address indexed settler, uint256 paidAttoEth, uint256 refundedAttoEth)"
 	},
 	"enumValues": {

@@ -12,7 +12,7 @@ import {
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { openOracleSettleWithGasPrice, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
-import { reportTakeover } from '../../testSupport/simulator/utils/contracts/takeover'
+import { reportTakeovers } from '../../testSupport/simulator/utils/contracts/takeover'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 const attoEthPerNanoEth = 10n ** 9n
@@ -23,7 +23,7 @@ const REPORT_ACCEPTED = 1n
 const REPORT_REJECTED = 2n
 
 type Log = { address: string; topics: readonly Hex[]; data: Hex }
-const feedTopics = new Set([keccak256('PriceReportRejected(uint256,uint8,uint256,uint256)'), keccak256('PriceReportDeferred(uint256,uint256,uint256)'), keccak256('PriceReported(uint256,uint256,uint256)'), keccak256('ReportOperationAttempted(uint256,address,bool)')])
+const feedTopics = new Set([keccak256('PriceReportRejected(uint256,uint8,uint256,uint256)'), keccak256('PriceReportDeferred(uint256,uint256,uint256)'), keccak256('PriceReported(uint256,uint256,uint256)'), keccak256('ReportOperationAttempted(uint256,address,uint256,bool)')])
 
 const feedEvents = (logs: readonly Log[], address: string) =>
 	logs
@@ -61,13 +61,13 @@ describe('Statoblast: shared price feed defers settlements above the report base
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await sponsor.getBlock()).timestamp
 		const { positionId } = await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [settler.account.address] })
-		const takeover = reportTakeover({ positionId, commitment: 100n * unit, minimumPrice: price, maximumPrice: price, deadline: timestamp + 5_000n })
+		const takeover = reportTakeovers({ positionId, commitment: 100n * unit, minimumPrice: price, maximumPrice: price, deadline: timestamp + 5_000n })
 		// Requested at a 1 nanoETH per gas base fee with the default 10 nanoETH per gas report priority fee: a 33 nanoETH per gas ceiling.
 		await setNextBlockBaseFee(1n * attoEthPerNanoEth)
 		await writeContractAndWait(sponsor, () =>
 			sponsor.writeContract({
 				...feed,
-				functionName: 'requestSecurityPoolPriceWithTakeover',
+				functionName: 'requestSecurityPoolPriceWithTakeovers',
 				args: [price, reportWeth, bounty, MAX_UINT256, takeover],
 				value: bounty,
 				gasPrice: 2n * attoEthPerNanoEth,

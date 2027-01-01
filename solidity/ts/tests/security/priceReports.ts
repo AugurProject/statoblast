@@ -4,7 +4,7 @@ import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifa
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { openOracleSettle, openOracleSettleWithGasPrice, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
-import { reportTakeover } from '../../testSupport/simulator/utils/contracts/takeover'
+import { reportTakeovers } from '../../testSupport/simulator/utils/contracts/takeover'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { unit, type useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 
@@ -42,8 +42,8 @@ export function createPriceReports(fixture: ReturnType<typeof useSecurityPoolFix
 		if (withTakeover) {
 			const deadline = (await sponsor.getBlock()).timestamp + 2_000n
 			const { positionId } = await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [fixture.owner().account.address] })
-			const takeover = reportTakeover({ positionId, commitment: 100n * unit, minimumPrice: 0n, maximumPrice: MAX_UINT256, deadline })
-			await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeover', args: [candidatePrice, funding, bounty, MAX_UINT256, takeover], value: bounty }))
+			const takeover = reportTakeovers({ positionId, commitment: 100n * unit, minimumPrice: 0n, maximumPrice: MAX_UINT256, deadline })
+			await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeovers', args: [candidatePrice, funding, bounty, MAX_UINT256, takeover], value: bounty }))
 		} else await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [candidatePrice, funding, bounty, MAX_UINT256], value: bounty }))
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 
@@ -52,7 +52,7 @@ export function createPriceReports(fixture: ReturnType<typeof useSecurityPoolFix
 			const receipt = await sponsor.waitForTransactionReceipt({ hash })
 			const feedEvents = (signature: string) => receipt.logs.filter(log => log.address.toLowerCase() === feed.address.toLowerCase() && log.topics[0] === keccak256(signature)).map(log => decodeEventLog({ abi: feedArtifact.abi, topics: log.topics, data: log.data }))
 			const rejections = feedEvents('PriceReportRejected(uint256,uint8,uint256,uint256)').map(event => (event.eventName === 'PriceReportRejected' ? priceReportRejectionReason(event.args.reason) : undefined))
-			const attempts = feedEvents('ReportOperationAttempted(uint256,address,bool)').map(event => (event.eventName === 'ReportOperationAttempted' ? event.args.success : undefined))
+			const attempts = feedEvents('ReportOperationAttempted(uint256,address,uint256,bool)').map(event => (event.eventName === 'ReportOperationAttempted' ? event.args.success : undefined))
 			return { rejections, attempts, outcome: await outcome(), gasUsed: receipt.gasUsed }
 		}
 		const settle = async () => {

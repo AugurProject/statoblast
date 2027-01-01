@@ -75,17 +75,19 @@ const operationAttemptedEvent = {
 	inputs: [
 		{ type: 'uint256', name: 'reportId', indexed: true },
 		{ type: 'address', name: 'sponsor', indexed: true },
+		{ type: 'uint256', name: 'operationIndex', indexed: true },
 		{ type: 'bool', name: 'success' },
 	],
 } as const
 const operationAttemptedTopic = toEventSelector(operationAttemptedEvent)
 
-/** Whether the takeover attached to this report ran, or `undefined` when this receipt attempted none. */
+/** Whether every takeover attached to this report succeeded, or `undefined` when this receipt attempted none. */
 export function reportTakeoverSucceeded(receipt: Pick<TransactionReceipt, 'logs'>, feed: Address, reportId: bigint) {
+	let succeeded: boolean | undefined
 	for (const log of receipt.logs) {
 		if (log.removed || getAddress(log.address) !== getAddress(feed) || log.topics[0] !== operationAttemptedTopic) continue
 		const { args } = decodeEventLog({ abi: [operationAttemptedEvent] as const, data: log.data, topics: log.topics })
-		if (args.reportId === reportId) return args.success
+		if (args.reportId === reportId) succeeded = succeeded !== false && args.success
 	}
-	return undefined
+	return succeeded
 }

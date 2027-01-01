@@ -22,7 +22,7 @@ import { deployContract } from '../../../../solidity/ts/testSupport/deployContra
 import { createWriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { getInfraContractAddresses } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/deployStatoblast'
 import { getPendingReportId, loadOpenOracleEventState, requestPriceWithValue, wrapWeth } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/statoblast'
-import { reportTakeover } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/takeover'
+import { reportTakeovers } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/takeover'
 import { getRepTokenAddress } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../../../../solidity/ts/testSupport/simulator/utils/utilities'
 import { useSecurityPoolFixture } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
@@ -100,8 +100,8 @@ test.each([{ gasLimit: 500_000n }, { gasLimit: 5_900_000n }])('#2035: the bot co
 			sponsor.writeContract({
 				abi: sharedPoolPriceFeedAbi,
 				address: priceFeed,
-				functionName: 'requestSecurityPoolPriceWithTakeover',
-				args: [(3n * unit) / 2n, unit, bounty, inclusionDeadline, reportTakeover({ positionId: 1n, commitment: unit, minimumPrice: 1n, maximumPrice: 2n ** 200n, deadline }, { gasLimit })],
+				functionName: 'requestSecurityPoolPriceWithTakeovers',
+				args: [(3n * unit) / 2n, unit, bounty, inclusionDeadline, reportTakeovers({ positionId: 1n, commitment: unit, minimumPrice: 1n, maximumPrice: 2n ** 200n, deadline }, { gasLimit })],
 				value: bounty,
 				gas: 9_000_000n,
 			}),
