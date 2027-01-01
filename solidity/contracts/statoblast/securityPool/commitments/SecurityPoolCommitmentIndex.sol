@@ -107,7 +107,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// A nonzero order queues the position at its place in the source's reduction order.
 	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice, uint256 targetCommitment, uint64 order) external onlyUnderwriterLedger returns (uint96) {
 		require(targetCommitment < commitment && (order != 0 || targetCommitment == 0), 'Invalid imported reduction target');
-		return _create(owner, order != 0, rep, commitment, maxHealthyPrice, targetCommitment, order);
+		return _create(owner, rep, commitment, maxHealthyPrice, targetCommitment, order);
 	}
 
 	/// @notice Share the fork's leftover REP among the imported positions by commitment, once, before auction winners join them.
@@ -126,7 +126,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev New commitments always start active. The controller limits the live
 	/// slots per owner and checks collateral and desired health.
 	function create(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) external onlyUnderwriterLedger returns (uint96) {
-		return _create({ owner: owner, queued: false, rep: rep, commitment: commitment, price: maxHealthyPrice, targetCommitment: 0, order: 0 });
+		return _create({ owner: owner, rep: rep, commitment: commitment, price: maxHealthyPrice, targetCommitment: 0, order: 0 });
 	}
 
 	/// @dev A queued position may shrink or gain collateral, never gain commitment, preserving reduction priority.
@@ -164,7 +164,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		from.commitment -= commitment;
 		_reinsert(id, from.lowestMaxHealthyPrice);
 		if (receiverId == 0) {
-			receiverId = _create({ owner: owner, queued: false, rep: rep, commitment: commitment, price: from.lowestMaxHealthyPrice, targetCommitment: 0, order: 0 });
+			receiverId = _create({ owner: owner, rep: rep, commitment: commitment, price: from.lowestMaxHealthyPrice, targetCommitment: 0, order: 0 });
 			// Short lots keep the liquidation that the unclaimed position is in.
 			if (isShort(receiverId)) positions[receiverId].lastResolvedEpoch = source.lastResolvedEpoch;
 		} else {
@@ -230,7 +230,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		source.pinnedEpoch = fill.epoch;
 		_reinsert(fill.sourceId, previousPrice);
 		_recordPayout(fill);
-		if (receiverId == 0) return _create({ owner: fill.receiver, queued: false, rep: fill.receiverPrincipalAttoRep, commitment: fill.commitment, price: fill.receiverMaxPrice, targetCommitment: 0, order: 0 });
+		if (receiverId == 0) return _create({ owner: fill.receiver, rep: fill.receiverPrincipalAttoRep, commitment: fill.commitment, price: fill.receiverMaxPrice, targetCommitment: 0, order: 0 });
 		require(!positions[receiverId].queued, 'Receiver reduction pending');
 		updatePosition(receiverId, fill.receiverPrincipalAttoRep, nodes[receiverId].commitment + fill.commitment, fill.receiverMaxPrice);
 	}
@@ -537,13 +537,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	// at the original order until the position exits or explicitly requeues.
 	/// @dev Imports preserve the source order. Fresh requests follow every
 	/// imported order, even when imports arrive out of sequence.
-	function _registerReduction(uint96 id, uint64 order, uint256 reduction) private {
-		if (order == 0) {
-			_assignReductionOrder(id);
-		} else {
-			reductionOrder[id] = order;
-			if (lastReductionOrder < order) lastReductionOrder = order;
-		}
+	function _importReduction(uint96 id, uint64 order, uint256 reduction) private {
+		reductionOrder[id] = order;
+		if (lastReductionOrder < order) lastReductionOrder = order;
 		_syncReservation(id, reduction);
 	}
 
@@ -596,9 +592,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return _claim(id);
 	}
 
-	/// @dev A position queued for reduction takes `order` when it is nonzero, which keeps an imported
-	/// position's place in the reduction queue, and the next order otherwise.
-	function _create(address owner, bool queued, uint256 rep, uint256 commitment, uint256 price, uint256 targetCommitment, uint64 order) private returns (uint96 id) {
+	/// @dev A nonzero `order` queues the position for reduction, which keeps an imported position's place in
+	/// the reduction queue.
+	function _create(address owner, uint256 rep, uint256 commitment, uint256 price, uint256 targetCommitment, uint64 order) private returns (uint96 id) {
 		require(owner != address(0) && commitment != 0, 'Invalid commitment position');
 		require(lastPositionId != type(uint96).max, 'Commitment IDs exhausted');
 		id = ++lastPositionId;
@@ -608,9 +604,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		leaf.lowestMaxHealthyPrice = price;
 		leaf.targetCommitment = targetCommitment;
 		_refreshBacking(leaf);
+		bool queued = order != 0;
 		positions[id] = Position({ owner: owner, queued: queued, lastResolvedEpoch: latestObservationEpoch, pinnedEpoch: 0, lastChangeEpoch: 0, startThreshold: 0 });
 		_insert(id);
-		if (queued) _registerReduction(id, order, commitment - targetCommitment);
+		if (queued) _importReduction(id, order, commitment - targetCommitment);
 	}
 
 	/// @dev The leaf must be detached before changing its health key or amounts. Every change to a live position ends here:

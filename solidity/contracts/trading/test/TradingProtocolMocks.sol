@@ -219,7 +219,7 @@ contract TradingMockQuestionLedger {
 	TradingMockZoltar public immutable zoltar;
 	TradingMockQuestionData public immutable questionData;
 	TradingMockForker public immutable questionForker;
-	SystemState public systemState = SystemState.Operational;
+	SystemState public constant systemState = SystemState.Operational;
 	TradingMockWeth public immutable collateralToken;
 	function collateralCustody() external view returns (address) {
 		return address(this);
