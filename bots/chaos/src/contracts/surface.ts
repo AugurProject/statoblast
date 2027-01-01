@@ -117,7 +117,6 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 
 	entry('TwoWayConstantProductFactory', 'createPair', 'selectable', 'trading.pair.create'),
 	entry('TwoWayConstantProductPair', 'approve', 'excluded-dangerous', undefined, 'Direct liquidity removal burns wallet LP without an allowance; raw LP approvals grant unused spending authority.'),
-	entry('TwoWayConstantProductPair', 'permit', 'excluded-dangerous', undefined, 'Chaos does not originate durable LP permit signatures.'),
 	entry('TwoWayConstantProductPair', 'transfer', 'excluded-dangerous', undefined, 'Raw LP transfers have no ecosystem postcondition.'),
 	entry('TwoWayConstantProductPair', 'transferFrom', 'excluded-dangerous', undefined, 'Delegated raw LP transfers are not chaos workflows.'),
 	entry('TwoWayConstantProductPair', 'initialize', 'selectable', 'trading.pair.initialize-shares'),
@@ -130,7 +129,6 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('TwoWayConstantProductRouter', 'enterPosition', 'selectable', 'trading.position.enter'),
 	entry('TwoWayConstantProductRouter', 'provideLiquidity', 'selectable', 'trading.pair.create-and-initialize'),
 	entry('TwoWayConstantProductRouter', 'onERC1155BatchReceived', 'role-restricted', undefined, 'Only the canonical ShareToken invokes the router callback after an owner-initiated batch transfer.'),
-	entry('TwoWayConstantProductRouter', 'removeLiquidityWithPermit', 'excluded-dangerous', undefined, 'Chaos removes liquidity directly and does not originate durable LP permit signatures.'),
 	entry('TwoWayConstantProductRouter', 'receive', 'role-restricted', undefined, 'Only the active callback pool may return ETH during a router workflow.', undefined, 'receive'),
 	entry('SecurityPoolCapitalFeeStreams', 'addStream', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolCapitalFeeStreams', 'checkpoint', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
