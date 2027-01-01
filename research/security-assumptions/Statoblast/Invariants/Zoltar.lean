@@ -92,21 +92,22 @@ theorem child_service {a : Progress.Call (Option Nat)} {child : Nat}
 def «I-MIGRATION-CAP» (credit : Nat) (minted : Nat → Nat) :=
   ∀ c, minted c ≤ credit
 
+/-- Strictly increasing answers select distinct children. `amount` gives the
+mint requested for each one. -/
 def «I-CHILD-REP» (before after : Nat → Nat) (selected : List Nat)
-    (amount parentBefore parentAfter prepared : Nat) :=
-  0 < amount ∧ selected ≠ [] ∧ parentAfter + prepared = parentBefore ∧
-  ∀ c, after c = before c + selected.count c * amount
+    (amount : Nat → Nat) (parentBefore parentAfter prepared : Nat) :=
+  (∀ c ∈ selected, 0 < amount c) ∧ selected ≠ [] ∧ selected.Nodup ∧
+  parentAfter + prepared = parentBefore ∧
+  ∀ c, after c = before c + if c ∈ selected then amount c else 0
 
 theorem sibling_credit :
-    let m := fun c : Nat => [1,2].count c * 7
-    «I-CHILD-REP» (fun _ => 0) m [1,2] 7 0 0 0 ∧ «I-MIGRATION-CAP» 7 m ∧ m 1 + m 2 > 7 := by
-  refine ⟨⟨by decide, by decide, rfl, fun c => (Nat.zero_add _).symm⟩, ?_, by decide⟩
+    let m := fun c : Nat => if c ∈ [1,2] then 7 else 0
+    «I-CHILD-REP» (fun _ => 0) m [1,2] (fun _ => 7) 7 0 7 ∧
+      «I-MIGRATION-CAP» 7 m ∧ m 1 + m 2 > 7 := by
+  refine ⟨⟨by decide, by decide, by decide, rfl, fun c => (Nat.zero_add _).symm⟩, ?_, by decide⟩
   intro c
-  by_cases a : c = 1
-  · subst c; decide
-  by_cases b : c = 2
-  · subst c; decide
-  simp [List.count_cons, Ne.symm a, Ne.symm b]
+  dsimp only
+  split <;> decide
 
 structure Supply where
   initial : Nat

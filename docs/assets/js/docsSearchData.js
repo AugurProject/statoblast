@@ -484,7 +484,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-child-outcome",
     "heading": "I-CHILD-OUTCOME Well-formed child outcomes",
     "path": "reference/invariants.html",
-    "text": "A child receiving REP or being created belongs to a forked parent and has a well-formed answer to that parent’s recorded question. Invalid is an allowed answer. Malformed is excluded. Scope — Zoltar.ensureChild and splitMigrationRep, including reuse of a deployed child under A-NAMES . Failure example — A question with two labels and one tick admits outcome 3. Type Transition Enforcement status Contract guard Primary evidence Lean definition · Test suite"
+    "text": "A child receiving REP or being created belongs to a forked parent and has a well-formed answer to that parent’s recorded question. Invalid is an allowed answer. Malformed is excluded. Scope — Zoltar.ensureChild, splitMigrationRep and migrateRep, including reuse of a deployed child under A-NAMES . Failure example — A question with two labels and one tick admits outcome 3. Type Transition Enforcement status Contract guard Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-child-ready",
@@ -496,13 +496,13 @@ window.statoblastDocsSearch = [
     "fragment": "i-migration-cap",
     "heading": "I-MIGRATION-CAP Per-child migration mint limit",
     "path": "reference/invariants.html",
-    "text": "Cumulative REP minted to that owner through migration into that child never exceeds the owner’s credit in the parent. Repeating an outcome in the same call uses the same limit. Scope — Zoltar.splitMigrationRep, per owner, parent and child. Failure example — Credit of 7 permits two mints of 4 into the same child. Type State Enforcement status Contract guard Primary evidence Lean definition · Test suite"
+    "text": "Cumulative REP minted to that owner through migration into that child never exceeds the owner’s credit in the parent. Scope — Zoltar.splitMigrationRep and migrateRep, per owner, parent and child. Failure example — Credit of 7 permits two mints of 4 into the same child. Type State Enforcement status Contract guard Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-child-rep",
     "heading": "I-CHILD-REP Branch-specific child REP",
     "path": "reference/invariants.html",
-    "text": "Each selected child gains the positive mint amount times its number of occurrences in the request. Unselected children gain nothing. The parent balance decreases by the preparation amount only. The same credit can fund each sibling. Scope — Zoltar.splitMigrationRep, one successful split under A-NAMES . Failure example — Minting 7 into each of two siblings consumes 14 units of parent REP despite a preparation amount of 7. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Model result · Test suite"
+    "text": "A request lists its outcomes in strictly increasing order. Each selected child gains the positive amount requested for it. Unselected children gain nothing. The parent balance decreases by the preparation amount only. The same credit can fund each sibling. Scope — Zoltar.splitMigrationRep and migrateRep, one successful call under A-NAMES . Failure example — Minting 7 into each of two siblings consumes 14 units of parent REP despite a preparation amount of 7. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-supply-snapshot",
@@ -688,7 +688,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-liquidation-lock",
     "heading": "I-LIQUIDATION-LOCK Liquidation clock and deposits",
     "path": "reference/invariants.html",
-    "text": "An open liquidation counts time from the later of the position’s first breach and the start of the pool’s shortage. A report that deepens the shortage can move the shortage start later but keeps past payouts. Every deposit counts as pledged REP. If it fully backs the position at the last accepted conservative price, the liquidation ends, even after that price expires. A smaller deposit changes neither the clock nor past payouts. Scope — SecurityPoolUnderwriterLedger._deposit and SecurityPoolCommitmentIndex in an open universe, with the owner settled and A-DELIVERY for the REP transfer. A new pool shortage restarts the clock and the payout total. Only the last 32 reports are kept, so an older start can move later or lapse. Failure example — An owner resets the liquidation clock with a deposit one unit short of full backing. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite · Shortage clock · Fuzz suite"
+    "text": "An open liquidation counts time from the later of the position’s first breach and the start of the pool’s shortage. A report that deepens the shortage can move the shortage start later but keeps past payouts. Every deposit to that position counts as pledged REP. If it fully backs the position at the last accepted conservative price, the liquidation ends, even after that price expires. A smaller deposit changes neither the clock nor past payouts. Scope — SecurityPoolUnderwriterLedger._deposit and SecurityPoolCommitmentIndex in an open universe, with the owner settled and A-DELIVERY for the REP transfer. A new pool shortage restarts the clock and the payout total. Only the last 32 reports are kept, so an older start can move later or lapse. Failure example — An owner resets the liquidation clock with a deposit one unit short of full backing. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite · Shortage clock · Fuzz suite"
   },
   {
     "fragment": "settlement-units-and-fees",
@@ -820,7 +820,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-claim-before-fork",
     "heading": "I-CLAIM-BEFORE-FORK Unclaimed auction bids block fork choice",
     "path": "reference/invariants.html",
-    "text": "Each submission adds one unclaimed bid. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s own position. Lots held in a separate bid position stay counted. A settled bid cannot reduce the count again. Export requires a count of zero and transfers the position the owner holds at that moment. An intervening takeover can change that position. Scope — SecurityPoolUnderwriterLedger bid registration, claimRepairAuctionBids and exportChoice for one bidder. Before a fork, lots wait separately if the bidder’s position is not fully backed, or if the lots are not and the bidder already has a position. After a fork, the bidder’s own claim always merges. Anyone can claim a losing bid or lots that are not fully backed. Only the bidder can claim other lots. Failure example — Exporting before a winning claim lets its commitment appear after the owner has chosen a branch. Type Transition Enforcement status Contract guard Primary evidence Lean definition · Test suite"
+    "text": "Each submission adds one unclaimed bid. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s own position. It also removes one when it collects the last fees of a separate bid position that a takeover emptied. Lots held in a separate bid position stay counted. A settled bid cannot reduce the count again. Export requires a count of zero and transfers the position the owner holds at that moment. An intervening takeover can change that position. Scope — SecurityPoolUnderwriterLedger bid registration, claimRepairAuctionBids and exportChoice for one bidder. Before a fork, lots wait separately if the bidder’s position is not fully backed, or if the lots are not and the bidder already has a position. After a fork, the bidder’s own claim always merges. Anyone can claim a losing bid or lots that are not fully backed. Only the bidder can claim other lots. Failure example — Exporting before a winning claim lets its commitment appear after the owner has chosen a branch. Type Transition Enforcement status Contract guard Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "auction-clearing-and-ownership",
@@ -922,7 +922,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-report-recovery",
     "heading": "I-REPORT-RECOVERY Deferred report recovery",
     "path": "reference/invariants.html",
-    "text": "The observation time is the final report timestamp plus the challenge period. Recovery can accept that observation only before its original expiry. A completed recovery records a terminal result. It runs the sponsor batch once if the report is accepted and never if it is rejected. Scope — SharedPoolPriceFeed.recoverReport for an upstream settlement whose local report is still pending. Failure example — Using recovery time as the observation grants an expired report a fresh validity window. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
+    "text": "The observation time is the final report timestamp plus the challenge period. Recovery can accept that observation only before its original expiry. A completed recovery records a terminal result. It runs the sponsor batch once if the report is accepted and never if it is rejected. Scope — SharedPoolPriceFeed.recoverReport for an upstream settlement whose local report is still pending, with collateral whose transfers call no outside code ( A-EFFECTS ). Failure example — Using recovery time as the observation grants an expired report a fresh validity window. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-sponsor-order",
@@ -1114,7 +1114,7 @@ window.statoblastDocsSearch = [
     "fragment": "assets",
     "heading": "Collateral accounting",
     "path": "reference/security-model.html",
-    "text": "An ERC-20 interface alone cannot establish what moved. The baseline uses measured changes and limits on external effects. Successful payment and credits without a balance check require additional conditions ."
+    "text": "An ERC-20 interface alone cannot establish what moved. The baseline uses measured changes and limits on external effects. Successful payment and credits without a balance check require additional conditions . Collateral whose transfers call outside code is unsupported. The shared feed’s report recovery does not cover it."
   },
   {
     "fragment": "a-delta",
