@@ -711,14 +711,6 @@
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
-						<tr>
-							<td>
-								<a href="#i-nonce-scope"><code>I-NONCE-SCOPE</code></a>
-							</td>
-							<td>Authorization namespaces</td>
-							<td>Safety</td>
-							<td>Tested property</td>
-						</tr>
 					</tbody>
 				</table>
 			</section>
@@ -1875,7 +1867,7 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol"><code>SecurityPoolUnderwriterLedger.claimRepairAuctionBids</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol"><code>SecurityPoolUnderwriterOperationsDelegate.exportChoice</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol"><code>SecurityPoolUnderwriterLedger.exportChoice</code></a
 										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 									</dd>
 								</div>
@@ -2297,7 +2289,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/reputationAuthorization.test.ts"><code>reputationAuthorization.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/reputationToken.test.ts"><code>reputationToken.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2458,28 +2450,6 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="i-nonce-scope">
-						<summary><code>I-NONCE-SCOPE</code><span class="invariant-title">Authorization namespaces</span></summary>
-						<div class="invariant-details">
-							<div class="invariant-property">The ERC-3009 authorization key is local to the token and authorizer. Transfer, receive and cancellation consume that key. Its consumption leaves the ERC-2612 permit counter unchanged. Two holders may independently use the same bytes32 ID. The permit deadline is inclusive and both ends of the authorization time window are exclusive.</div>
-							<dl class="invariant-metadata">
-								<div>
-									<dt>Type</dt>
-									<dd>Safety</dd>
-								</div>
-								<div>
-									<dt>Enforcement status</dt>
-									<dd>Tested property</dd>
-								</div>
-								<div>
-									<dt>Primary evidence</dt>
-									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/reputationAuthorization.test.ts"><code>reputationAuthorization.test.ts</code></a>
-									</dd>
-								</div>
-							</dl>
-						</div>
-					</details>
 				</div>
 			</section>
 			<section id="test-evidence">
@@ -2531,7 +2501,7 @@
 					<dt>Spending authority</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/erc1155.test.ts"><code>erc1155.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/reputationAuthorization.test.ts"><code>reputationAuthorization.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/reputationToken.test.ts"><code>reputationToken.test.ts</code></a>
 					</dd>
 					<dt>Atomicity</dt>
 					<dd>

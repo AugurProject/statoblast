@@ -1,14 +1,12 @@
 import { statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as lensArtifact } from '../../types/contractArtifact'
-import { liquidationEpochOf, liquidationProgress, takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
+import { liquidationProgress, takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { encodeFunctionData, parseAbi } from '@zoltar/core-shared/evm/ethereum'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
-const boundedAbi = parseAbi([
-	'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint64 liquidationEpoch) bounds) returns(uint96)',
-])
+const boundedAbi = parseAbi(['function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) returns(uint96)'])
 
 describe('Statoblast: takeover owner consent bounds', () => {
 	const fixture = useCapitalTestFixture((3n * E) / 5n)
@@ -24,7 +22,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		const epoch = await readLedgerPrice(fixture.client(), fixture.capital.address, 'epoch')
 		return {
 			source,
-			bounds: { maximumOwnerPrincipal: (5525n * E) / 10n, maximumOwnerCommitment: receiverCommitment + 50n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch: await liquidationEpochOf(fixture.client(), fixture.capital.address, source) },
+			bounds: { maximumOwnerPrincipal: (5525n * E) / 10n, maximumOwnerCommitment: receiverCommitment + 50n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch },
 		}
 	}
 	// Half the reward has vested after an hour, so half the pledged REP remains to back the source.

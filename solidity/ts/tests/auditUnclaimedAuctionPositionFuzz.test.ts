@@ -272,17 +272,15 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					keeperDeposit += deposit
 					const { positionId: holderId, targetHealthFactorBps: target } = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })
 					const isolatedId = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'isolatedBidPosition', args: [bid.id] })
-					// Name the start of the leaf that holds the bid now: its own, its owner's once claimed, or the shared one.
+					// The position that holds the bid now: its own, its owner's once claimed, or the shared one.
 					let source = auctionPositionId
 					if (isolatedId !== 0n) source = isolatedId
 					else if (bid.claimed) source = holderId
-					const liquidationEpoch = (await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'liquidationTerms', args: [source] }))[7]
 					const bounds = {
 						maximumOwnerPrincipal: keeperDeposit + totalLots * repPerLot + principal,
 						maximumOwnerCommitment: totalLots * LOT,
 						expectedTargetHealthFactorBps: 10_000n,
 						expectedAcceptedPriceEpoch: await readLedgerPrice(caller, capital, 'epoch'),
-						liquidationEpoch,
 					}
 					expect(target === 0n || target === 10_000n).toBe(true)
 					let takeoverHash: Hex | undefined

@@ -16,7 +16,7 @@ describe('Bounded takeover bundles', () => {
 		await f.price(2n * E)
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
 		const epoch = await readLedgerPrice(f.client(), f.capital.address, 'epoch')
-		const bounds = { maximumOwnerPrincipal: 650n * E, maximumOwnerCommitment: 200n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch: 0n }
+		const bounds = { maximumOwnerPrincipal: 650n * E, maximumOwnerCommitment: 200n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch }
 		const legs = ids.map(positionId => ({ positionId, commitment: 100n * E, minimumTakeoverReward: 1n, maximumOwnAttoRep: 400n * E, bounds }))
 		return { owner: f.client(2).account.address, underwriterLedger: f.capital.address, legs }
 	}
@@ -50,7 +50,7 @@ describe('Bounded takeover bundles', () => {
 		if (!smaller) throw new Error('Expected a smaller repair')
 		const sender = f.client(1)
 		const epoch = await readLedgerPrice(sender, f.capital.address, 'epoch')
-		const bounds = { maximumOwnerPrincipal: 60n * minimum, maximumOwnerCommitment: 25n * minimum, expectedTargetHealthFactorBps: 10000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch: 0n }
+		const bounds = { maximumOwnerPrincipal: 60n * minimum, maximumOwnerCommitment: 25n * minimum, expectedTargetHealthFactorBps: 10000n, expectedAcceptedPriceEpoch: epoch }
 		const account = { owner: sender.account.address, underwriterLedger: f.capital.address }
 		// The first repair changes the rounded allowance for the second source.
 		// Only the batch needs a small margin below the standalone quote.
@@ -86,6 +86,17 @@ describe('Bounded takeover bundles', () => {
 		await expect(execute({ ...parameters, legs })).rejects.toThrow('Takeover owner commitment exceeds limit')
 		expect(await f.owner(2)).toEqual(before)
 		for (const leg of legs) expect((await f.position(leg.positionId)).commitment).toBe(100n * E)
+	})
+	test('#2121 fees earned before a takeover stay with the owners who lost the positions', async () => {
+		const parameters = await prepare()
+		// No position is fully backed at this price, so both owners share the fees equally.
+		await f.fundFees(100n * E)
+		await f.getAnvilWindowEthereum().advanceTime(86_401n)
+		for (const { positionId } of parameters.legs) expect((await f.position(positionId)).feesRawCollateral).toBe(0n)
+		await execute(parameters)
+		await f.checkpoint(0)
+		for (const { positionId } of parameters.legs) expect((await f.position(positionId)).feesRawCollateral).toBe(50n * E)
+		expect((await f.position((await f.owner(2)).positionId)).feesRawCollateral).toBe(0n)
 	})
 	test('one checkpoint costs less than two individual transactions with identical final exposure', async () => {
 		const parameters = await prepare()

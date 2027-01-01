@@ -88,7 +88,7 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 		)
 	}
 
-	async function explainLeg(target: bigint, bounds: { expectedAcceptedPriceEpoch: bigint; liquidationEpoch: bigint }, auction: boolean) {
+	async function explainLeg(target: bigint, bounds: { expectedAcceptedPriceEpoch: bigint }, auction: boolean) {
 		const state = await settledQuorumValue(
 			'finalized takeover evidence',
 			readers.map(async ({ client, endpoint }) => {
@@ -113,13 +113,12 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 				const positionId = !auction ? target : await claimedBidPositionId(client, atReceipt, target)
 				const position = positionId === 0n ? undefined : await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [positionId], blockNumber })
 				// A competing free cut or funded takeover may have completed the auction.
-				const [liquidationStarted, priorLiquidationStarted, quote] =
+				const [liquidationStarted, priorLiquidationStarted] =
 					positionId === 0n
-						? [undefined, undefined, undefined]
+						? [undefined, undefined]
 						: await Promise.all([
 								client.readContract({ address: ledger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'liquidationStarted', args: [positionId], blockNumber }),
 								client.readContract({ address: ledger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'liquidationStarted', args: [positionId], blockNumber: intent.submissionBlock }),
-								client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'repairSource', args: [positionId, bounds.liquidationEpoch], blockNumber }),
 							])
 				const priorPosition = !auction ? await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [target], blockNumber: intent.submissionBlock }) : undefined
 				const [receiptCheck, submissionCheck] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
@@ -127,7 +126,7 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 				// Another provider can restore pool backing without changing demand or the target.
 				const covered = oldTotals[2] < oldDemand && totals[2] >= demand
 				const inactive = importing || frozen || forkTime !== 0n
-				return { endpoint, value: { epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, startEpoch: quote?.epoch, inactive, covered, submissionHash: submission.hash } }
+				return { endpoint, value: { epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, covered, submissionHash: submission.hash } }
 			}),
 			quorum,
 		)
@@ -138,8 +137,6 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 		if (state.position !== undefined && state.position.commitment === 0n) return 'Target position is no longer live'
 		// Only a liquidation that was running when the takeover was signed and ended before it landed is an expiry.
 		if (state.position !== undefined && state.priorLiquidationStarted !== 0n && state.priorLiquidationStarted !== undefined && state.liquidationStarted === 0n) return 'Target position is no longer liquidating'
-		// A deposit or cut can move the report from which the position was short.
-		if (state.priorLiquidationStarted !== 0n && state.priorLiquidationStarted !== undefined && state.startEpoch === 0n) return 'Target liquidation start changed'
 		if (state.position !== undefined && state.priorPosition !== undefined && (state.position.owner !== state.priorPosition.owner || state.position.commitment !== state.priorPosition.commitment)) return 'Target position changed'
 		return undefined
 	}

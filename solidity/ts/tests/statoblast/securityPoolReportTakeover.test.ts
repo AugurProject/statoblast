@@ -16,32 +16,17 @@ import { ReputationToken_ReputationToken as tokenArtifact } from '../../types/co
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { loadOpenOracleEventState, openOracleSettle, withdrawSettledReportFunding, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
-import { liquidationEpochOf } from '../../testSupport/simulator/utils/contracts/takeover'
 import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 const requestAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
-function operationBatch(intent: {
-	positionId: bigint
-	bidId: bigint
-	commitment: bigint
-	minimumTakeoverReward: bigint
-	maximumOwnAttoRep: bigint
-	maximumOwnerPrincipal: bigint
-	maximumOwnerCommitment: bigint
-	expectedTargetHealthFactorBps: bigint
-	liquidationEpoch: bigint
-	minimumPrice: bigint
-	maximumPrice: bigint
-	deadline: bigint
-}) {
+function operationBatch(intent: { positionId: bigint; bidId: bigint; commitment: bigint; minimumTakeoverReward: bigint; maximumOwnAttoRep: bigint; maximumOwnerPrincipal: bigint; maximumOwnerCommitment: bigint; expectedTargetHealthFactorBps: bigint; minimumPrice: bigint; maximumPrice: bigint; deadline: bigint }) {
 	const bounds = {
 		maximumOwnerPrincipal: intent.maximumOwnerPrincipal,
 		maximumOwnerCommitment: intent.maximumOwnerCommitment,
 		expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps,
 		expectedAcceptedPriceEpoch: 0n,
-		liquidationEpoch: intent.liquidationEpoch,
 	}
 	const data =
 		intent.bidId === 0n
@@ -81,7 +66,6 @@ describe('Statoblast: report sponsor takeover priority', () => {
 				maximumOwnerPrincipal: 4_000n * unit,
 				maximumOwnerCommitment: 100n * unit,
 				expectedTargetHealthFactorBps: 10_000n,
-				liquidationEpoch: await liquidationEpochOf(sponsor, fixture.underwriterLedger, owner.positionId),
 				minimumPrice: 4n * unit,
 				maximumPrice: 4n * unit,
 				deadline: timestamp + 1000n,
@@ -154,11 +138,10 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		// The price alone restores the repaired vault, yet it stays above what the vault could bear before the repair.
 		expect(await isShort()).toBe(false)
 		expect(await readLedgerPrice(sponsor, capital().address, 'liquidation')).toBeGreaterThan(firstHealthPrice)
-		expect(await liquidationEpochOf(sponsor, fixture.underwriterLedger, positionId)).toBe(0n)
 		await fixture.base.mockWindow.advanceTime(7201n)
 		const deadline = (await sponsor.getBlock()).timestamp + 1000n
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-		const batch = operationBatch({ ...intent, liquidationEpoch: 0n, deadline })
+		const batch = operationBatch({ ...intent, deadline })
 		await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: requestAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [4n * unit, 10n * unit, bounty, MAX_UINT256, batch], value: bounty }))
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
@@ -235,7 +218,6 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			maximumOwnerCommitment: intent.maximumOwnerCommitment,
 			expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps,
 			expectedAcceptedPriceEpoch: 0n,
-			liquidationEpoch: intent.liquidationEpoch,
 		}
 		const args = [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, bounds] as const
 		await expect(sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args })).rejects.toThrow('Takeover price epoch changed')
@@ -293,7 +275,6 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			maximumOwnerPrincipal: 20_000n * unit,
 			maximumOwnerCommitment: 10n * unit,
 			expectedTargetHealthFactorBps: 10_000n,
-			liquidationEpoch: await liquidationEpochOf(sponsor, ledger.address, await sponsor.readContract({ ...ledger, functionName: 'unclaimedAuctionPosition' }).then(position => position.positionId)),
 			minimumPrice: 5n * unit,
 			maximumPrice: 5n * unit,
 			deadline: timestamp + 1000n,

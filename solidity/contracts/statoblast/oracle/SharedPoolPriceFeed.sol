@@ -111,7 +111,8 @@ contract SharedPoolPriceFeed {
 	constructor(IWeth9 _weth, OpenOracle _openOracle, uint256 _targetPriceErrorForDispute, uint48 _settlementTime, uint24 _disputeDelay, uint24 _protocolFee, uint24 _feePercentage, uint16 _multiplier, address _protocolFeeRecipient, uint256 _escalationHaltMultiplierBps, uint256 _maxSettlementBaseFeeMultiplierBps) {
 		OraclePriceMath.maximumPriorityFee(_targetPriceErrorForDispute, _protocolFee, _feePercentage, _escalationHaltMultiplierBps, _maxSettlementBaseFeeMultiplierBps);
 		require(_settlementTime > _disputeDelay, 'Settlement time must exceed dispute delay');
-		// One report is open at a time, so kept prices span at least one settlement time per report. A child's first two can be closer.
+		// One report is open at a time, so any two accepted prices are at least one settlement time apart. The kept prices
+		// span PRICE_HISTORY - 1 such intervals. This check requires one interval fewer to suffice.
 		require((PRICE_HISTORY - 2) * _settlementTime >= CapitalMath.LIQUIDATION_AUCTION_DURATION, 'Settlement time too short for price history');
 		require(_multiplier >= 100, 'Oracle dispute multiplier must be at least one hundred percent');
 		weth = _weth;

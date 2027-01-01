@@ -97,6 +97,15 @@ describe('Statoblast: the reward clock follows the shortage it pays for', () => 
 		expect(await started(id)).toBe(deeper - 300n)
 	})
 
+	test('#2121 a report that covers demand exactly ends the shortage, so the next one starts at age zero', async () => {
+		const { id, start } = await prepare(50n * E, 4n * E)
+		expect(await started(id)).toBe(start)
+		const covered = await priceAt(2n * E, start + VESTING)
+		expect(await f.client().readContract({ ...f.commitments, functionName: 'healthyCommitment', args: [2n * E] })).toBe(50n * E)
+		const restarted = await priceAt(4n * E, covered + 600n)
+		expect(await started(id)).toBe(restarted)
+	})
+
 	test('#2119 a position that became short later keeps its own start when the shortage grows a little', async () => {
 		await f.fundOwners()
 		await f.deposit(OWNER, 105n * E)
@@ -190,8 +199,7 @@ describe('Statoblast: a negligible shortage does not age the reward for a later 
 		await wrapWeth(keeper, 10n * unit)
 		await approveToken(keeper, await keeper.readContract({ ...feed, functionName: 'weth' }), feed.address)
 		await approveToken(keeper, await keeper.readContract({ ...feed, functionName: 'reputationToken' }), feed.address)
-		const liquidationEpoch = BigInt((await owner.readContract({ ...index, functionName: 'liquidationTerms', args: [positionId] }))[7])
-		const bounds = { maximumOwnerPrincipal: 10n ** 30n, maximumOwnerCommitment: 10n ** 30n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n, liquidationEpoch }
+		const bounds = { maximumOwnerPrincipal: 10n ** 30n, maximumOwnerCommitment: 10n ** 30n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n }
 		const data = encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [positionId, 100n * unit, 0n, 10n ** 30n, bounds] })
 		const batch = { gasLimit: 3_100_000n, minimumPrice: 0n, maximumPrice: 10n * unit, deadline: (await keeper.getBlock()).timestamp + 2_000n, operations: [{ gasLimit: 3_000_000n, data }] }
 		const bounty = 3n * (await keeper.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))

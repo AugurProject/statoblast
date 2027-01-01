@@ -6,7 +6,7 @@ The production contracts keep stable source paths because paths participate in a
 - `statoblast/` owns QuestionLedger settlement, reporting, escalation, migration, auctions, shares, and its public interfaces.
 - `trading/` is an optional subsystem. It consumes Statoblast through `statoblast/interfaces`, the shared outcome type, and the already-vendored math library; Statoblast core never depends on Trading.
 - `chaos/` holds `GenesisUniswapV3Seeder`, the Uniswap V3 seeding helper that the testnet chaos bot deploys. No protocol contract imports it.
-- `vendor/` and `statoblast/openOracle/` contain pinned upstream or upstream-derived sources with provenance records beside the code.
+- `statoblast/openOracle/` contains pinned upstream or upstream-derived sources with provenance records beside the code.
 - `test/` and `trading/test/` contain harnesses and mocks and may never be imported by production contracts.
 
 From the repository root, run `bun run check:contract-boundaries` after changing imports. Delegate storage-layout and deployment-size compatibility are enforced separately by `bun run check:contract-safety`, also run from the repository root.

@@ -22,12 +22,6 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 		approve: ['public(address,uint256)'],
 		transferFrom: ['public(address,address,uint256)'],
 	},
-	'solidity/contracts/vendor/authorization/ERC20Authorization.sol': {
-		permit: ['external(address,address,uint256,uint256,uint8,bytes32,bytes32)'],
-		transferWithAuthorization: ['external(address,address,uint256,uint256,uint256,bytes32,uint8,bytes32,bytes32)'],
-		receiveWithAuthorization: ['external(address,address,uint256,uint256,uint256,bytes32,uint8,bytes32,bytes32)'],
-		cancelAuthorization: ['external(address,bytes32,uint8,bytes32,bytes32)'],
-	},
 	'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol': {
 		deploySecurityPool: ['external(bytes)'],
 		ensurePriceFeed: ['external(uint256)'],
@@ -94,7 +88,6 @@ export const stateChangingAbiFingerprintBySource: Record<string, string> = {
 	'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol': '366af35e2713a9ff0eb2fc8eb9c6040f0e34d4712215931b3d9a02bafa7b6549',
 	'solidity/contracts/statoblast/tokens/ERC1155.sol': 'b844f1985ddaa7d364d1fa2a4a145a8f8ea1c2506dc625a4c68a485d5148da21',
 	'solidity/contracts/statoblast/tokens/ShareToken.sol': '9e7195ab1d31a90c9bfe960b2337b1e6e304184481cf21ec8db8ceee0e603566',
-	'solidity/contracts/vendor/authorization/ERC20Authorization.sol': '6bfae34f9210ed80f176774eb2b5a3624060ce4be34825ca84949ddcfb8024d2',
 }
 export const readDeclarationExclusionsBySource: Record<string, string[]> = {
 	'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol': ['weth', 'targetPriceErrorForDispute', 'settlementTime', 'disputeDelay', 'protocolFee', 'feePercentage', 'multiplier', 'protocolFeeRecipient', 'escalationHaltMultiplierBps', 'maxSettlementBaseFeeMultiplierBps'],

@@ -66,7 +66,7 @@ export const coreContractReferences: ContractReference[] = [
 		purpose: 'Registers universe forks, charges the [fork haircut](./glossary.html#fork-haircut), and mints branch-specific [child REP](./glossary.html#child-rep).',
 		readAbiFingerprint: 'd490afe7c8d31bade7f1cd0074e5e389d1d9145aa806f65063de620e89850d59',
 		readSurface:
-			'For an unforked universe with positive supply, `previewFork` quotes the threshold, permanent haircut, initiator credit and fixed supply cap for each child. Check question timing and wallet funding separately. For a valid answer after a fork, `previewMigration(migrator, universeId, answer)` returns the child ID, REP address (zero until deployment), cumulative amount minted and remaining credit before preparation. `getSupplyAccounting` reports raw ERC-20 supply, theoretical supply, aggregate migration credit, permanent burns including the fork haircut, the haircut itself and the child supply cap. Genesis transfers to the burn address leave raw token supply unchanged. Credit counts each conversion once regardless of how many children receive REP. The cap and haircut are zero before the fork. Use `universes`, `forkThresholdDivisor`, `forkBurnDivisor`, `zoltarQuestionData`, `genesisReputationToken`, `childReputationTokenCount`, `getForkTime`, `getRepToken`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getChildUniverseId`, `getDeployedChildUniverses`, `getMigrationRepBalanceAttoRep`, and `getChildMigrationRepAmountsAttoRep` to reconstruct universe and migration state. `getDeployedChildUniverses` returns the child IDs and their universe records in deployment order. Read the parent answer from each record’s `forkingOutcomeIndex`. A universe’s `forkQuestionId` is the question it forked on and stays zero until it forks; the question that created a child universe is its parent’s `forkQuestionId`. A child universe can fork as soon as it exists. For an undeployed universe, `getRepToken` returns the zero address. For that same ID, `getForkTime`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getDeployedChildUniverses` and `forkUniverse` revert with `Unknown universe`. Statoblast owner-choice and recapitalization deadlines are not Zoltar state. The child migration getter accepts an array of child universe IDs and returns cumulative amounts in the same order, with zero for unused IDs. Before the first genesis fork, theoretical supply follows the external REP token minus Zoltar burns. The external token’s gross theoretical supply must remain at least the cumulative Zoltar genesis burns and at most 11,000,000 REP (18 decimals). Outside that range, the supply getter and dependent genesis fork and burn calls revert, even if the net supply would fit. At the first genesis fork the net value is frozen; that fork freezes the child admission caps. Later external supply changes do not enlarge them. The fork threshold is the live universe theoretical supply divided by `forkThresholdDivisor`, rounded up, so every nonzero-supply universe has a positive fork cost. `UniverseInitialized` contains the genesis supply snapshot. Read the current supply from `getUniverseTheoreticalSupplyAttoRep` and discover children and their REP tokens through `DeployChild`. The [constructor](solidity/contracts/Zoltar.sol) enforces the genesis REP supply and divisor bounds. Genesis REP uses ordinary ERC-20 approvals because the configured mainnet genesis tokens, Augur V2’s REP Yes and REP No fork child tokens, do not implement ERC-2612 or ERC-3009. [Mainnet genesis tokens](../explanation/zoltar.html#mainnet-genesis-tokens) explains their supply growth and the low REP No fork threshold.',
+			'For an unforked universe with positive supply, `previewFork` quotes the threshold, permanent haircut, initiator credit and fixed supply cap for each child. Check question timing and wallet funding separately. For a valid answer after a fork, `previewMigration(migrator, universeId, answer)` returns the child ID, REP address (zero until deployment), cumulative amount minted and remaining credit before preparation. `getSupplyAccounting` reports raw ERC-20 supply, theoretical supply, aggregate migration credit, permanent burns including the fork haircut, the haircut itself and the child supply cap. Genesis transfers to the burn address leave raw token supply unchanged. Credit counts each conversion once regardless of how many children receive REP. The cap and haircut are zero before the fork. Use `universes`, `forkThresholdDivisor`, `forkBurnDivisor`, `zoltarQuestionData`, `genesisReputationToken`, `childReputationTokenCount`, `getForkTime`, `getRepToken`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getChildUniverseId`, `getDeployedChildUniverses`, `getMigrationRepBalanceAttoRep`, and `getChildMigrationRepAmountsAttoRep` to reconstruct universe and migration state. `getDeployedChildUniverses` returns the child IDs and their universe records in deployment order. Read the parent answer from each record’s `forkingOutcomeIndex`. A universe’s `forkQuestionId` is the question it forked on and stays zero until it forks; the question that created a child universe is its parent’s `forkQuestionId`. A child universe can fork as soon as it exists. For an undeployed universe, `getRepToken` returns the zero address. For that same ID, `getForkTime`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getDeployedChildUniverses` and `forkUniverse` revert with `Unknown universe`. Statoblast owner-choice and recapitalization deadlines are not Zoltar state. The child migration getter accepts an array of child universe IDs and returns cumulative amounts in the same order, with zero for unused IDs. Before the first genesis fork, theoretical supply follows the external REP token minus Zoltar burns. The external token’s gross theoretical supply must remain at least the cumulative Zoltar genesis burns and at most 11,000,000 REP (18 decimals). Outside that range, the supply getter and dependent genesis fork and burn calls revert, even if the net supply would fit. At the first genesis fork the net value is frozen; that fork freezes the child admission caps. Later external supply changes do not enlarge them. The fork threshold is the live universe theoretical supply divided by `forkThresholdDivisor`, rounded up, so every nonzero-supply universe has a positive fork cost. `UniverseInitialized` contains the genesis supply snapshot. Read the current supply from `getUniverseTheoreticalSupplyAttoRep` and discover children and their REP tokens through `DeployChild`. The [constructor](solidity/contracts/Zoltar.sol) enforces the genesis REP supply and divisor bounds. [Mainnet genesis tokens](../explanation/zoltar.html#mainnet-genesis-tokens) explains the supply growth of Augur V2’s REP Yes and REP No fork child tokens and the low REP No fork threshold.',
 		securityBoundary: 'Fork eligibility follows the onchain question and time checks. Interpreting an outcome requires [A-UNIQUE-ANSWER](./security-model.html#a-unique-answer). Assess threshold reachability with the [configuration check](./security-model.html#configuration-check).',
 		readDeclarations: [
 			{ name: 'previewFork' },
@@ -192,12 +192,11 @@ export const coreContractReferences: ContractReference[] = [
 		],
 	},
 	{
-		compiledAbiFingerprint: '812b85224ee097a62e08bc4f8d05e567b5c9812ff6e19fc266319e0e45e0a440',
+		compiledAbiFingerprint: 'e7799fb38176756ce351f14c4381da319caf2a0ec757aa5a236ff2f69f995dea',
 		name: 'ReputationToken',
-		purpose: 'Implements universe-specific ERC-20 REP, ERC-2612 permits, and ERC-3009 transfers while enforcing the supply ceiling maintained by Zoltar.',
-		readAbiFingerprint: '61b89df4fb81c7faff5bc51f04593d33d577925e23cfdf22c44b3cd9b3e1cf5d',
-		readSurface:
-			'Use `getTotalTheoreticalSupply`, `zoltar`, `universeId`, and `repNumber` to identify the token and its supply ceiling; the standard ERC-20 reads `name`, `symbol`, `decimals`, `totalSupply`, `balanceOf`, and `allowance` for balances; and `nonces`, `DOMAIN_SEPARATOR`, and `authorizationState` to build and check ERC-2612 and ERC-3009 signatures.',
+		purpose: 'Implements universe-specific ERC-20 REP while enforcing the supply ceiling maintained by Zoltar.',
+		readAbiFingerprint: 'fbae829271f2da29f9cb4b7b9738a3efc8c9cb2077e4d6de78a02ef69a754335',
+		readSurface: 'Use `getTotalTheoreticalSupply`, `zoltar`, `universeId`, and `repNumber` to identify the token and its supply ceiling, and the standard ERC-20 reads `name`, `symbol`, `decimals`, `totalSupply`, `balanceOf`, and `allowance` for balances and allowances.',
 		readDeclarations: [
 			{
 				name: 'getTotalTheoreticalSupply',
@@ -225,18 +224,6 @@ export const coreContractReferences: ContractReference[] = [
 			{
 				name: 'allowance',
 				sourcePath: 'solidity/contracts/ERC20.sol',
-			},
-			{
-				name: 'nonces',
-				sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-			},
-			{
-				name: 'DOMAIN_SEPARATOR',
-				sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-			},
-			{
-				name: 'authorizationState',
-				sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
 			},
 		],
 		readStorageDeclarations: [
@@ -327,58 +314,6 @@ export const coreContractReferences: ContractReference[] = [
 				preconditions: 'Source and destination are nonzero; source has sufficient balance; caller has sufficient allowance, including when caller equals source.',
 				signals: '`Transfer` only',
 			},
-			{
-				call: '`permit(owner, spender, value, deadline, v, r, s)`',
-				caller: "Anyone presenting the owner's valid ERC-2612 signature",
-				effect: "Sets the signed allowance and advances the owner's permit nonce.",
-				declarations: [
-					{
-						name: 'permit',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'Deadline has not passed; signature matches the current chain, token domain, owner, spender, value, and nonce.',
-				signals: '`Approval`',
-			},
-			{
-				call: '`transferWithAuthorization(from, to, value, validAfter, validBefore, nonce, v, r, s)`',
-				caller: "Anyone presenting the source's valid ERC-3009 signature",
-				effect: 'Consumes the authorization nonce and transfers the exact signed amount to the signed recipient.',
-				declarations: [
-					{
-						name: 'transferWithAuthorization',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'The strict validity window is open; the nonce is unused; signature fields and source balance are valid.',
-				signals: '`AuthorizationUsed` and `Transfer`',
-			},
-			{
-				call: '`receiveWithAuthorization(from, to, value, validAfter, validBefore, nonce, v, r, s)`',
-				caller: "The signed recipient presenting the source's valid ERC-3009 signature",
-				effect: 'Consumes the authorization nonce and transfers the exact signed amount to the caller-bound recipient.',
-				declarations: [
-					{
-						name: 'receiveWithAuthorization',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'Caller equals the signed recipient; the strict validity window is open; the nonce is unused; signature fields and source balance are valid.',
-				signals: '`AuthorizationUsed` and `Transfer`',
-			},
-			{
-				call: '`cancelAuthorization(authorizer, nonce, v, r, s)`',
-				caller: "Anyone presenting the authorizer's valid ERC-3009 cancellation signature",
-				effect: 'Marks the authorization nonce as consumed without transferring tokens.',
-				declarations: [
-					{
-						name: 'cancelAuthorization',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'The nonce is unused and the cancellation signature matches the authorizer.',
-				signals: '`AuthorizationCanceled`',
-			},
 		],
 	},
 	{
@@ -432,11 +367,11 @@ export const coreContractReferences: ContractReference[] = [
 					'At the latest conservative price, `healthyCommitment` counts fully backed commitments in full. For each other position it takes `⌊pledged attoREP × 10,000 / multiplier in basis points⌋`. For `n` such positions it sums those values, multiplies by 10¹⁸, divides by the price rounding down, then subtracts `n − 1` raw collateral units, with a floor of zero. This last deduction covers rounding each position separately. Each unclaimed auction lot counts separately for the deduction.',
 					'For total commitment `T`, measured backing `B` and demand `D`, the cut allowance during a shortage is `⌊unsupported commitment × max(T − D, 0) / (T − B)⌋`. When backing covers demand, the allowance equals the full unsupported amount. The index recalculates the allowance from live balances at the latest repair price, rounding down once per position. In this calculation all unclaimed lots count as one position, while `B` keeps the deduction per lot. No allowance reserves capacity.',
 					'Only the position’s owner may call `settleFreeCut(id)`, on an open ledger and even after price expiry. Other callers get `Only the owner can cut commitment`. The call changes a position only if its REP falls short at the repair price and backing covers demand. It then cuts the commitment to the supported amount, but never below the pool minimum, and emits `UnbackedCommitmentRemoved`. A position whose REP backs at least the minimum leaves liquidation. A position that backs less stays short at the minimum commitment. A single cut may be smaller than the minimum. Unclaimed auction lots must be claimed first. Purchases, checkpoints and unrelated reductions do not settle cuts.',
-					'The commitment index’s `liquidationTerms(id)` returns nine values in order. They are the triggering liquidation price, the latest conservative repair price, the current cut allowance in raw collateral units, elapsed seconds including time after price expiry, REP paid out since the report that started the clock in attoREP, the sponsor of the report that started the clock, the most this position can still pay that reporter in attoREP, the number of the report to pass as `liquidationEpoch` and the time from which the clock counts. All nine are zero outside liquidation.',
+					'The commitment index’s `liquidationTerms(id)` returns nine values in order. They are the triggering liquidation price, the latest conservative repair price, the current cut allowance in raw collateral units, elapsed seconds including time after price expiry, REP paid out since the report that started the clock in attoREP, the sponsor of the report that started the clock, the most this position can still pay that reporter in attoREP, the number of the report that started the liquidation and the time from which the clock counts. All nine are zero outside liquidation.',
 					'The ledger’s `liquidationStarted(id)` returns the same time as the last of these values, or zero without an open auction. The index keeps the last 32 accepted reports. The feed’s constructor requires 30 settlement times to cover the two hours in which the reward grows. When a start still applies after its own report is gone, `liquidationTerms` gives the liquidation price of the oldest kept report. The clock then counts from the later of that report and the start of the shortage’s clock.',
 					'The liquidation price divides the accepted price by one plus the dispute error and rounds down. The repair price divides it by one minus the error and rounds up. A shortfall at the repair price alone cannot start an auction. The position must fall below the liquidation threshold. A report that fully backs the position at the repair price ends the auction. Direct and sponsored deposits can restore the remainder even after partial transfers. During liquidation, a deposit ends the auction only if it gives full protocol backing at the repair price. A smaller deposit keeps the clock and earlier payouts. It lowers the shortfall and counts towards the pledge limit on the maximum payout and the reporter fee. Both cases use the last accepted price even after it expires. Earlier transfers and rewards remain final.',
 					'`takeOverRepairAuctionBid` applies the [bid claim rules](./contracts/questionforker.html#auction-claims) first. Both it and `takeOverWithBounds` quote a transfer at the latest repair price as if the eligible cut had already occurred. The cut may be smaller than the minimum commitment. The ledger trims it to leave at least the minimum before transfer. When backing covers demand, both calls revert with `Backing already covers demand`.',
-					'The bounds’ `liquidationEpoch` names the report that started the liquidation. The position must be short at that report’s liquidation price. It must not be short at the report just before it, unless that was the latest report when the position was created or last left fully backed by a change, or the last report that fully backed it at the repair price. Otherwise the call reverts with `Adverse observation missing`. This keeps a taker from naming a later report of the same shortage to collect its own reporter fee. A deposit or reduction that leaves a liquidating position short does not change which reports qualify. A report that fully backs the position rules out every earlier start. The first paid transfer fixes the start. Until a change or a report leaves the position fully backed, later takeovers use it whatever `liquidationEpoch` they name. Zero names the latest report, for a takeover attached to the report that starts the liquidation. A start fixed by a paid transfer applies while every report since the position’s last change is kept, because a report that is gone could have backed the position fully. Any other start applies while its own report is kept. After that, the same naming rule applies to the kept reports, and a named report that is no longer kept stands for the first of them that qualifies. Unless a later report created a new pool shortage, the sponsor of the start earns any reporter fee. If no kept report qualifies, the liquidation lapses until a new report starts one.',
+					'The pool finds the report that started the liquidation, and a caller cannot choose it. The start is the first kept report at which the position was short at the liquidation price. Only reports after the latest of two others count: the one that was latest when the position was created or last left fully backed by a change, and the last one that fully backed it at the repair price. An auction lot claimed while short keeps the boundary of the unclaimed position, so its start can precede the claim. If no report qualifies, a takeover reverts with `Adverse observation missing`, and the liquidation lapses until a new report starts one. While the start applies, a later report of the same shortage does not replace it, even after a report that lifted the position above the liquidation threshold without backing it fully. A deposit or reduction that leaves a liquidating position short does not change the start either. A takeover attached to a report starts from that report unless the liquidation was already open. The first paid transfer fixes the start until a change or a report leaves the position fully backed. A fixed start applies while every report since the position’s last change is kept, because a report that is gone could have backed the position fully. Any other start applies while its own report is kept. When a start no longer applies, the first kept report that qualifies takes its place. Unless a later report created a new pool shortage, the sponsor of the start earns any reporter fee.',
 					'Owners cannot take over their own commitment. A transfer checks the price epoch, receiver target, resulting position limits and minimum reward. A receiver with a [queued reduction](./glossary.html#commitment-reduction) gets `Receiver reduction pending`. A receiver in liquidation can take over only if its resulting position is fully backed at its health target. The receiver pledges its free REP up to `maximumOwnAttoRep`, and any excess stays free. Only a [sponsored takeover](./open-oracle.html#sponsor-takeover) can omit the epoch.',
 					'`takeOverBatch(legs)` accepts one to eight requests for existing position IDs. The caller is the receiver for every transfer. The ledger checkpoints fees once, then processes the requests in order. Each request carries its own commitment, minimum reward, maximum own REP and bounds. Exposure limits apply to the caller’s resulting position after that transfer, including earlier fills. A failed request reverts the whole transaction.',
 					'The SDK’s `buildSecurityPoolCapitalTakeOverBatchRequest` encodes the calls. Simulate the complete batch before signing because earlier fills can change later allowances and rewards. For WETH pools the liquidator can combine two to eight direct takeovers using REP already in the ledger. It checks the pledged reward floors against one transaction gas budget and the configured minimum net reward. No projected fee income counts toward this batch threshold.',
