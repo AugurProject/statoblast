@@ -2102,7 +2102,7 @@
 					<details class="invariant-entry" id="i-winning-lots">
 						<summary><code>I-WINNING-LOTS</code><span class="invariant-title">Winning lots</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Rank lots by minimum REP, then submission ID. With T lots for sale and D lots bid, the first min(T, D) win. Each receives the highest winning minimum. No bid may ask for more than ⌊I / T⌋ of the inventory I per lot, so the inventory covers every winning lot.</div>
+							<div class="invariant-property">Rank lots by minimum REP, then submission ID. With T lots for sale and D lots bid, the first <code>min(T, D)</code> win. Each receives the highest winning minimum. No bid may ask for more than ⌊I / T⌋ of the inventory I per lot, so the inventory covers every winning lot.</div>
 							<p><strong>Scope</strong> — SecurityPoolRepairAuction.submitBid and previewFinalization. All amounts are attoREP.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — With 300 REP for two lots, two bids of 200 per lot are accepted and both win.</p>
 							<dl class="invariant-metadata">
