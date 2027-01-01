@@ -19,7 +19,8 @@ for (const kind of ['create-and-initialize', 'initialize', 'add', 'enter'] as co
 		if (kind === 'initialize') {
 			pair.status = 3
 			pair.totalSupply = '0'
-			pair.yesReserve = '0'
+			// Shares somebody sent before the first liquidity do not block it.
+			pair.yesReserve = '7'
 			pair.noReserve = '0'
 		}
 		const options = planningOptionsFixture({ maxEthSpendAttoEth: 1303000n.toString() })

@@ -64,7 +64,8 @@ describe('trading exact continuations', () => {
 			if (definitionId === 'trading.pair.initialize-shares') {
 				pair.status = 3
 				pair.totalSupply = '0'
-				pair.yesReserve = '0'
+				// Shares somebody sent before the first liquidity do not block it.
+				pair.yesReserve = '7'
 				pair.noReserve = '0'
 			}
 			const original = requiredPlan(snapshot, definitionId)

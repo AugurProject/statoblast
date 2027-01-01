@@ -20,8 +20,8 @@ export const deploymentRuntimeCodeHashes: Readonly<Record<RuntimeHashProfile, Re
 				securityPoolFactory: '0x966664af61be09f0a617f1e18b1021d8668fe10d79b4b13d428b5da3a0dc6399',
 			},
 			trading: {
-				tradingFactory: '0x153613935f6fd07d4f345f56abc8459ca6e37927bbc8320f631f948000672849',
-				tradingRouter: '0x8ce9d9d5b5f65c0dc89cc4d554d06d8579eea2713b1f6fc375cc3e10e34ae11f',
+				tradingFactory: '0x5da13ae80709b6e581bae5b2f06b9547b523a8bb0ee7c345a9c047667a133e20',
+				tradingRouter: '0x923be0952ac09878a1677e1dbf4b2fdc794184b97eb5261a553c8398d1e1507e',
 			},
 			descendants: {
 				escalationGameImplementation: '0x4371757015e93a507ab3d200f62249838aebb7bb21d42d8197709357750f5ca6',
@@ -40,8 +40,8 @@ export const deploymentRuntimeCodeHashes: Readonly<Record<RuntimeHashProfile, Re
 				securityPoolFactory: '0xfcc1d0ddbd44f7a5ca9cc8d8bf6d68f75d31e2c89823e897e5a3d7c7c5b2d7cc',
 			},
 			trading: {
-				tradingFactory: '0x615a39d108689661daec750b53608d139c786e8c3797d735f691eb416acb6f35',
-				tradingRouter: '0xe15ad631a8fbc96be24b054c76793a2d7955c7d5f571dc0f8e76c622b33c5237',
+				tradingFactory: '0x6267dac927a23b14a1765de4746b1d8c7c20627c1a051c1e28e35e82e2c2208d',
+				tradingRouter: '0x96735a4d917ad0087dc5abd177cc42e46e49c02ab3a163bad58056afb692718a',
 			},
 			descendants: {
 				escalationGameImplementation: '0x4371757015e93a507ab3d200f62249838aebb7bb21d42d8197709357750f5ca6',
@@ -62,8 +62,8 @@ export const deploymentRuntimeCodeHashes: Readonly<Record<RuntimeHashProfile, Re
 				securityPoolFactory: '0xb31a6ef653d4055d28e286718cb920300fa18f1a4c08b4992b155bdb0cd63b7f',
 			},
 			trading: {
-				tradingFactory: '0x68f371440f71ad899368090c0899aac90a46db2f1513eb48f54c564090cf70be',
-				tradingRouter: '0xbd99041e937b92274cdfd47560a80d2cae344800aee4cbe1563b7792bf516459',
+				tradingFactory: '0x2f53d5bdefd3549646ef41677b912959ae736d67b481bfe11d78f407ee2af7c6',
+				tradingRouter: '0x0a65ab5a6017de9be33abc11a36903568455484c010c999412937debc869e8bc',
 			},
 			descendants: {
 				escalationGameImplementation: '0x4371757015e93a507ab3d200f62249838aebb7bb21d42d8197709357750f5ca6',
@@ -82,8 +82,8 @@ export const deploymentRuntimeCodeHashes: Readonly<Record<RuntimeHashProfile, Re
 				securityPoolFactory: '0xd989185038a3e122c2f74613a31167ac420a5d3812ab3b0e74ffc148fbe3b66b',
 			},
 			trading: {
-				tradingFactory: '0x7fdbd38deb8cf7024ec36ddb86ae2e1dab292d263965826f97e762a004c3e979',
-				tradingRouter: '0x8ef59b554e45e741c6db243288499c1cffdf0416faeb52d645815b849cc67768',
+				tradingFactory: '0xc30ce8a94a8ea249a9e9331969f94cbdca136d35f52f4faff9f1ab36b15510ae',
+				tradingRouter: '0xabe6f9682ed9222a4a931e2b23a50fedaaf40e50ac0bf1070da3f990437010fb',
 			},
 			descendants: {
 				escalationGameImplementation: '0x4371757015e93a507ab3d200f62249838aebb7bb21d42d8197709357750f5ca6',
@@ -104,8 +104,8 @@ export const deploymentRuntimeCodeHashes: Readonly<Record<RuntimeHashProfile, Re
 				securityPoolFactory: '0x713bd50c94880b9c4fe045c56d88d60d3a44fa4088a0291715659641b59be717',
 			},
 			trading: {
-				tradingFactory: '0x36836f1d04231958165b7d175f44696efa0018fe011b42e011ee8bbe37d173be',
-				tradingRouter: '0xb867c1a0bc38190df097ecbc47c2a49de310789c09e9416876977625e9101f56',
+				tradingFactory: '0x7f6ee49b88e97dc16194135aca879c4d823810ad57e5b4d395f44932917245d2',
+				tradingRouter: '0x17c401ba00b7fa4c329af7b0bd6a9df62d6e0b220695ecb477a3d06081d046f4',
 			},
 			descendants: {
 				escalationGameImplementation: '0x4371757015e93a507ab3d200f62249838aebb7bb21d42d8197709357750f5ca6',
@@ -124,8 +124,8 @@ export const deploymentRuntimeCodeHashes: Readonly<Record<RuntimeHashProfile, Re
 				securityPoolFactory: '0x73a974c8c3387680f544170b822bc84f93e5a46ee7dba8e933b87cba2c7501c9',
 			},
 			trading: {
-				tradingFactory: '0x187bea7b05f62262f3878ec1f80214b04e4b5d6b9ff58ea8d8769862eea51769',
-				tradingRouter: '0x4074469caf8b2e05324d54c5a2ffa1da509ed8dfb385178209bf91640ffc25ef',
+				tradingFactory: '0x2d0730b30acb3edf1e67918fb7c855a8b65ec5b365f8005eaf2b24c272598b5e',
+				tradingRouter: '0xed24b4741173adf8f974b4c8717248f6415dc193ae1ea9ffb5e120904045c9b3',
 			},
 			descendants: {
 				escalationGameImplementation: '0x4371757015e93a507ab3d200f62249838aebb7bb21d42d8197709357750f5ca6',

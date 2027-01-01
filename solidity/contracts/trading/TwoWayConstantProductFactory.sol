@@ -4,7 +4,6 @@ pragma solidity 0.8.39;
 import { IQuestionLedger, ISecurityPoolFactory } from '../statoblast/interfaces/IQuestionLedger.sol';
 import { IShareToken } from '../statoblast/interfaces/IShareToken.sol';
 import { TwoWayConstantProductPair } from './TwoWayConstantProductPair.sol';
-import { PredeploymentShareSink } from './PredeploymentShareSink.sol';
 import { ITwoWayConstantProductPair } from './interfaces/ITwoWayConstantProductPair.sol';
 import { TwoWayConstantProductMath } from './TwoWayConstantProductMath.sol';
 
@@ -12,7 +11,6 @@ import { TwoWayConstantProductMath } from './TwoWayConstantProductMath.sol';
 contract TwoWayConstantProductFactory {
 	ISecurityPoolFactory public immutable securityPoolFactory;
 	uint256 public immutable feeBps;
-	address public immutable predeploymentShareSink;
 	mapping(IQuestionLedger => ITwoWayConstantProductPair) public getPair;
 	mapping(address => bool) public isPair;
 
@@ -23,7 +21,6 @@ contract TwoWayConstantProductFactory {
 		require(_feeBps < TwoWayConstantProductMath.BPS_DENOMINATOR, 'Invalid fee');
 		securityPoolFactory = _securityPoolFactory;
 		feeBps = _feeBps;
-		predeploymentShareSink = address(new PredeploymentShareSink());
 	}
 
 	function createPair(IQuestionLedger questionLedger) external returns (ITwoWayConstantProductPair pair) {
@@ -31,7 +28,7 @@ contract TwoWayConstantProductFactory {
 		pair = getPair[questionLedger];
 		if (address(pair) != address(0)) return pair;
 		bytes32 salt = keccak256(abi.encode(questionLedger));
-		pair = ITwoWayConstantProductPair(address(new TwoWayConstantProductPair{ salt: salt }(questionLedger, feeBps, predeploymentShareSink)));
+		pair = ITwoWayConstantProductPair(address(new TwoWayConstantProductPair{ salt: salt }(questionLedger, feeBps)));
 		getPair[questionLedger] = pair;
 		isPair[address(pair)] = true;
 		emit PairCreated(questionLedger, shareToken, universeId, pair, feeBps);
