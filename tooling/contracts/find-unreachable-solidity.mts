@@ -158,8 +158,21 @@ function analyzeStateConstants(sources: readonly AnalyzedSource[], declarations:
 	return { state, lookup }
 }
 
-/** Finds code in solc-analyzed sources that can never execute, never runs under tests, or whose result is never used. */
+/**
+ * Finds code in solc-analyzed sources that can never execute, never runs under tests, or whose result is never used. With
+ * `deployments`, findings the source alone does not give say they hold only for those deployments' constructor arguments.
+ */
 export function findUnreachableCode(sources: readonly AnalyzedSource[], options: ScanOptions = {}): UnreachableFinding[] {
+	const { deployments, ...withoutDeployments } = options
+	const findings = scanSources(sources, options)
+	if (deployments === undefined) return findings
+	const keyOf = (finding: UnreachableFinding) => `${finding.file}:${finding.line}:${finding.column}:${finding.kind}`
+	// A finding both scans give keeps the message that does not rest on the planned arguments.
+	const unconditional = new Map(scanSources(sources, withoutDeployments).map(finding => [keyOf(finding), finding]))
+	return findings.map(finding => unconditional.get(keyOf(finding)) ?? { ...finding, message: `${finding.message} (only with the constructor arguments the deployment plans pass)` })
+}
+
+function scanSources(sources: readonly AnalyzedSource[], options: ScanOptions): UnreachableFinding[] {
 	const { shouldReport = () => true, isDeployable = () => true, isDelegate = isNamedDelegate } = options
 	const findings: UnreachableFinding[] = []
 	const locate = createLocator(sources)
@@ -355,7 +368,8 @@ const usage = [
 	'  --sarif=file           also write the findings as SARIF 2.1.0',
 	'  --revert-evidence      also report revert messages no TypeScript test mentions',
 	'  --deployment-plans     also fold the constructor arguments the Sepolia and mainnet Zoltar and Statoblast',
-	'                         deployment plans pass, assuming nothing else deploys those contracts',
+	'                         deployment plans pass, assuming nothing else deploys those contracts; findings that',
+	'                         rest on those arguments say so',
 	'Under GitHub Actions, failing findings are also printed as annotations on their lines.',
 	'Set ZOLTAR_SOLC_NATIVE_PATH to a matching native solc binary for faster analysis.',
 ].join('\n')

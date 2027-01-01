@@ -1,7 +1,7 @@
 import { child, childList, expressionKey, integer, isSolcNode, type Report, type SolcNode, text, typeDescription, walk } from './unreachable-ast.mts'
 import { checkedCondition, type Fact, factVariables, invalidate, isSideEffectFree, origin, polarity, readsMemory, referencedIn, touchesState, unparenthesized, writtenVariables } from './unreachable-facts.mts'
 import type { Declaration } from './unreachable-liveness.mts'
-import { constantOrigins, type Analyzer, type ConstantLookup, constantInteger, type IntegerRange, integerRange, statementCompletions } from './unreachable-control-flow.mts'
+import { type Analyzer, type ConstantLookup, constantInteger, type IntegerRange, integerRange, statementCompletions } from './unreachable-control-flow.mts'
 
 const mirroredOperators = new Map([
 	['<', '>'],
@@ -167,7 +167,6 @@ function narrowed(bounds: IntegerRange, limit: IntegerRange): IntegerRange {
 	return {
 		minimum: limit.minimum > bounds.minimum ? limit.minimum : bounds.minimum,
 		maximum: limit.maximum < bounds.maximum ? limit.maximum : bounds.maximum,
-		origins: [...new Set([...(bounds.origins ?? []), ...(limit.origins ?? [])])],
 	}
 }
 
@@ -183,10 +182,9 @@ function checkRange(condition: SolcNode, known: readonly Fact[], context: Condit
 	const outcome = comparisonOutcome(bounds, comparison.operator, comparison.constant)
 	if (outcome === undefined) return false
 	const lines = [...new Set(limits.filter(fact => fact.fromCallers === undefined && fact.via === undefined).map(fact => fact.line))]
-	const outside = bounds.origins ?? []
 	const vias = [...new Set(limits.flatMap(fact => (fact.via === undefined ? [] : [fact.via])))]
 	const limiters = [...(lines.length === 0 ? [] : [`line ${lines.join(', ')}`]), ...vias, ...(limits.some(fact => fact.fromCallers) ? ['every caller'] : [])]
-	context.report(condition, 'redundant-condition', `condition is always ${outcome} here: ${limiters.join(' and ')} limit${limiters.length === 1 ? 's' : ''} ${comparison.name} to [${bounds.minimum}, ${bounds.maximum}]${outside.length === 0 ? '' : `: ${outside.join('; ')}`}`)
+	context.report(condition, 'redundant-condition', `condition is always ${outcome} here: ${limiters.join(' and ')} limit${limiters.length === 1 ? 's' : ''} ${comparison.name} to [${bounds.minimum}, ${bounds.maximum}]`)
 	return true
 }
 
@@ -328,7 +326,7 @@ function present(fact: Fact | undefined): Fact[] {
 /** The values an argument holds at a call: a constant, or an integer local narrowed by known range facts. */
 function argumentRange(argument: SolcNode, facts: readonly Fact[], context: ConditionContext): IntegerRange | undefined {
 	const constant = constantInteger(argument, context.analyzer.constantValue)
-	if (constant !== undefined) return { minimum: constant, maximum: constant, origins: constantOrigins(argument, context.analyzer.constantValue) }
+	if (constant !== undefined) return { minimum: constant, maximum: constant }
 	let bounds = integerRange(typeDescription(argument, 'typeString'))
 	const id = argument.nodeType === 'Identifier' ? integer(argument, 'referencedDeclaration') : undefined
 	if (bounds === undefined || id === undefined) return bounds

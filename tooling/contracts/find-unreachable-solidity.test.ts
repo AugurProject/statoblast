@@ -1233,10 +1233,39 @@ test('constructor arguments every creation passes fold, and conditions they deci
 		],
 	])
 	const findings = findUnreachableCode(analyzeSolidity(compiler, new Map([['Example.sol', `${header}${pool.join('\n')}`]])), { deployments })
-	expect(findings.map(finding => [finding.kind, finding.line - headerLines, finding.message])).toEqual([['constant-condition', 4, 'if branch can never execute because its condition is a constant: _fee is 30 in every deployment plan step (sepolia yes, mainnet yes)']])
-	const checked = ['library Limits { function check(uint256 value) internal pure returns (uint256) { require(value > 0, "zero"); return value; } }', 'contract Pool {', 'uint256 public immutable fee;', 'constructor(uint256 _fee) { fee = Limits.check(_fee); }', '}']
-	const checks = findUnreachableCode(analyzeSolidity(compiler, new Map([['Example.sol', `${header}${checked.join('\n')}`]])), { deployments })
-	expect(checks.map(finding => [finding.kind, finding.line - headerLines, finding.message])).toEqual([['redundant-condition', 1, 'condition is always true here: every caller limits value to [30, 30]: _fee is 30 in every deployment plan step (sepolia yes, mainnet yes)']])
+	expect(findings.map(finding => [finding.kind, finding.line - headerLines, finding.message])).toEqual([
+		['constant-condition', 4, 'if branch can never execute because its condition is a constant: _fee is 30 in every deployment plan step (sepolia yes, mainnet yes) (only with the constructor arguments the deployment plans pass)'],
+	])
+	// Any finding the source alone does not give says it rests on the planned arguments; the others do not.
+	const mixed = [
+		'contract Pool {',
+		'uint256 public immutable fee; uint256 public stage;',
+		'constructor(uint256 _fee) { fee = _check(_fee); _check(_fee); }',
+		'function _check(uint256 value) private pure returns (uint256) { require(value > 0, "zero"); return value; }',
+		'function a(uint256 x) external view { require(x < 10, "a"); require(x < 20, "b"); }',
+		'}',
+		'contract Stages {',
+		'uint256 public immutable fee; uint256 public stage;',
+		'constructor(uint256 _fee) { fee = _fee; }',
+		'function f() external { require(stage == fee, "stage"); stage = 2; }',
+		'function s() external { stage = 1; }',
+		'function g() external view returns (uint256) { if (fee == 30) return 1; return 2; }',
+		'}',
+	].join('\n')
+	const narrowed = ['contract Pool {', 'uint256 public immutable fee;', 'constructor(uint256 _fee) { require(_fee < 100, "high"); fee = _check(_fee); }', 'function _check(uint256 value) private pure returns (uint256) { require(value < 1000, "big"); return value; }', '}'].join('\n')
+	const planned = new Map(['Pool', 'Stages'].map(name => [`Example.sol:${name}`, [{ label: 'mainnet yes', values: [30n] }]]))
+	const mixedFindings = findUnreachableCode(analyzeSolidity(compiler, new Map([['Example.sol', `${header}${mixed}`]])), { deployments: planned })
+	expect(mixedFindings.map(finding => [finding.kind, finding.line - headerLines, finding.message.endsWith('(only with the constructor arguments the deployment plans pass)')])).toEqual([
+		['never-assigned-variable', 2, false],
+		['redundant-condition', 4, true],
+		['redundant-condition', 5, false],
+		['state-value-condition', 10, true],
+		['unreachable-state', 10, true],
+		['after-terminator', 12, true],
+	])
+	// The source alone already decides this check, so its message shows the range without the plan.
+	const narrowedFindings = findUnreachableCode(analyzeSolidity(compiler, new Map([['Example.sol', `${header}${narrowed}`]])), { deployments: planned })
+	expect(narrowedFindings.filter(finding => finding.line - headerLines === 4).map(finding => finding.message)).toEqual(['condition is always true here: every caller limits value to [0, 99]'])
 	// Deployments that disagree fold nothing.
 	expect(
 		scan({ 'Example.sol': pool.join('\n') }, undefined, {

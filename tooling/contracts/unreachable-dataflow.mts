@@ -355,7 +355,7 @@ export function findParameterRanges(declarations: ReadonlyMap<number, Declaratio
 				hull = undefined
 				break
 			}
-			hull = hull === undefined ? range : { minimum: range.minimum < hull.minimum ? range.minimum : hull.minimum, maximum: range.maximum > hull.maximum ? range.maximum : hull.maximum, origins: [...new Set([...(hull.origins ?? []), ...(range.origins ?? [])])] }
+			hull = hull === undefined ? range : { minimum: range.minimum < hull.minimum ? range.minimum : hull.minimum, maximum: range.maximum > hull.maximum ? range.maximum : hull.maximum }
 		}
 		if (hull !== undefined && (hull.minimum > type.minimum || hull.maximum < type.maximum)) ranges.set(id, hull)
 	}
