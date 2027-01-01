@@ -63,12 +63,15 @@ test('never exposes the protected aggregate auction position as an ordinary keep
 })
 
 test('marks unchanged blocked reduction only after repeated observations', async () => {
-	const fixture = securityPoolClient({ accountOf: { owner: securityPoolAddress, queued: true, rep: 1n, commitment: 10n ** 18n, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 0n }, previewReduction: { status: 3n } })
+	const fixture = securityPoolClient({ accountOf: { owner: securityPoolAddress, queued: true, rep: 1n, commitment: 10n ** 18n, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 0n }, previewReduction: { status: 2n } })
 	const scope = { ...fixture.observation.nextScope, reductionObservations: [{ id: 1n, queued: true, commitment: 10n ** 18n, since: 1n }] }
 	const result = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, scope, 123n)
 	expect(result.positions[0]).toMatchObject({ reductionStatus: 'Capacity reserved for earlier requests', stalledReduction: true })
 	const reset = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, { ...scope, reductionObservations: [] }, 123n)
 	expect(reset.positions[0]?.stalledReduction).toBe(false)
+	const branch = securityPoolClient({ importing: true, accountOf: { owner: securityPoolAddress, queued: true, rep: 1n, commitment: 10n ** 18n, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 0n }, previewReduction: { status: 4n } })
+	const preparing = await loadSecurityPoolObservation(branch.client, branch.settings, branch.observation.snapshot.owner, { ...branch.observation.nextScope, reductionObservations: [] }, 123n)
+	expect(preparing.positions[0]?.reductionStatus).toBe('Child preparation in progress')
 })
 
 test('rejects a caller-owned factory namespace with counterfeit security pool runtime', async () => {

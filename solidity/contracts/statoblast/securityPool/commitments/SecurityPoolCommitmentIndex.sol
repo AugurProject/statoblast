@@ -31,8 +31,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	mapping(uint96 => uint64) public reductionOrder;
 	mapping(uint96 positionId => uint256 reduction) private reservedReduction;
 	mapping(uint256 order => uint256 total) private reservedByOrderTree;
-	bool public importsOpen;
-	bool private importsStarted;
 	uint64 public latestObservationEpoch;
 	uint64 private shortageStart;
 	/// @dev The price feed's fixed targetPriceErrorForDispute, of OPEN_ORACLE_PERCENTAGE_PRECISION. Both bounds of every report follow from it.
@@ -75,7 +73,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	enum ReductionStatus {
 		NoRequest,
-		ImportsOpen,
 		DemandExceedsHealthy,
 		EarlierRequests,
 		InsufficientSpare,
@@ -89,11 +86,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 queuedAheadCommitment;
 		uint256 commitmentReduction;
 		uint256 releasedRep;
-	}
-
-	modifier operational() {
-		require(!importsOpen, 'Commitment imports are open');
-		_;
 	}
 
 	/// @dev An index clone binds only its underwriter ledger.
@@ -110,17 +102,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		priceError = uint24(targetPriceError);
 	}
 
-	/// @dev Only a newly created child ledger can import positions. Opening the child
-	/// requires sealImports; sealed imports cannot reopen.
-	function beginImports() external onlyUnderwriterLedger {
-		require(!importsStarted && lastPositionId == 0, 'Commitment imports already started');
-		importsStarted = true;
-		importsOpen = true;
-	}
-
-	/// @dev A nonzero order queues the position at its place in the source's reduction order.
+	/// @dev The ledger imports positions only while its own `importing` flag is set, and refuses new exposure meanwhile.
+	/// The fork coordinator accepts no price before the branch is active.
+	/// A nonzero order queues the position at its place in the source's reduction order.
 	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice, uint256 targetCommitment, uint64 order) external onlyUnderwriterLedger returns (uint96) {
-		require(importsOpen, 'Commitment imports are sealed');
 		require(targetCommitment < commitment && (order != 0 || targetCommitment == 0), 'Invalid imported reduction target');
 		return _create(owner, order != 0, rep, commitment, maxHealthyPrice, targetCommitment, order);
 	}
@@ -128,26 +113,25 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @notice Share the fork's leftover REP among the imported positions by commitment, once, before auction winners join them.
 	/// @dev The ledger received the REP. Less than one REP grid step stays there unowned.
 	function shareLeftoverRep(uint256 amountAttoRep) external onlyUnderwriterLedger {
-		require(importsOpen && !leftoverShared, 'Leftover REP already shared');
+		require(!leftoverShared, 'Leftover REP already shared');
 		_shareLeftover(amountAttoRep);
 	}
 
+	/// @dev The last import step: record the unclaimed auction position, or zeros if the branch sold no REP.
 	function sealImports(uint96 unclaimed, uint256 commitmentPerLot) external onlyUnderwriterLedger {
-		require(importsOpen, 'Commitment imports are sealed');
 		auctionId = unclaimed;
 		lotSize = commitmentPerLot;
-		importsOpen = false;
 	}
 
 	/// @dev New commitments always start active. The controller limits the live
 	/// slots per owner and checks collateral and desired health.
-	function create(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) external onlyUnderwriterLedger operational returns (uint96) {
+	function create(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) external onlyUnderwriterLedger returns (uint96) {
 		return _create({ owner: owner, queued: false, rep: rep, commitment: commitment, price: maxHealthyPrice, targetCommitment: 0, order: 0 });
 	}
 
 	/// @dev A queued position may shrink or gain collateral, never gain commitment, preserving reduction priority.
 	/// The ledger moves the REP and supplies the health price of the new amounts.
-	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) public onlyUnderwriterLedger operational {
+	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) public onlyUnderwriterLedger {
 		_touch(id);
 		Position storage position = positions[id];
 		Node storage leaf = nodes[id];
@@ -166,7 +150,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @notice Move an exact share of the active unclaimed auction position into a new or existing owner position; the controller handles custody and past fees.
 	/// A split inherits the bid's observation boundary. The ledger admits
 	/// merges after recovery, on a fully backed bidder cure, or after a fork.
-	function moveRepairAuctionShare(uint96 id, address owner, uint96 receiverId, uint256 rep, uint256 commitment, uint256 receiverMaxPrice) external onlyUnderwriterLedger operational returns (uint96) {
+	function moveRepairAuctionShare(uint96 id, address owner, uint96 receiverId, uint256 rep, uint256 commitment, uint256 receiverMaxPrice) external onlyUnderwriterLedger returns (uint96) {
 		require(id != receiverId, 'Same commitment position');
 		_touch(id);
 		Position storage source = positions[id];
@@ -227,7 +211,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @notice Remove a cut from the source and move commitment to the receiver in one step.
 	/// @dev Only the bound ledger can commit its immediately preceding repair quote. Fees stay with their old owners.
 	/// The receiver's commitment is active. A queued source keeps its place and whatever reduction is still outstanding.
-	function takeOver(Takeover calldata fill) external onlyUnderwriterLedger operational returns (uint96 receiverId) {
+	function takeOver(Takeover calldata fill) external onlyUnderwriterLedger returns (uint96 receiverId) {
 		receiverId = fill.receiverId;
 		require(fill.sourceId != receiverId, 'Same commitment position');
 		_touch(fill.sourceId);
@@ -265,7 +249,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @notice Record the price and the start or growth of a shortage. No spare is withheld
 	/// from the pool. Purchases and exits are limited by actual REP backing.
-	function recordObservation(uint256 price, uint256 demandRawCollateral, address reporter, uint256 reporterBudgetAttoRep) external onlyUnderwriterLedger operational {
+	function recordObservation(uint256 price, uint256 demandRawCollateral, address reporter, uint256 reporterBudgetAttoRep) external onlyUnderwriterLedger {
 		require(price <= type(uint192).max, 'Observation out of range');
 		uint64 epoch = ++latestObservationEpoch;
 		observations[epoch % PRICE_HISTORY] = Observation({ price: uint192(price), timestamp: uint48(block.timestamp) });
@@ -473,14 +457,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	function creditProportionalFees(uint256 amountRawCollateral) external onlyUnderwriterLedger returns (uint256 unassignedRawCollateral) {
 		(, uint256 total) = totals();
 		if (total == 0) return amountRawCollateral;
-		require(!importsOpen, 'Commitment imports are open');
 		_creditEligible(amountRawCollateral, repairPrice);
 	}
 
 	// Reduction requests and execution
 
 	/// @dev The ledger has checked that the target is zero or at least the minimum.
-	function requestReduction(uint96 id, uint256 targetCommitment) external onlyUnderwriterLedger operational {
+	function requestReduction(uint96 id, uint256 targetCommitment) external onlyUnderwriterLedger {
 		Position storage position = positions[id];
 		Node storage leaf = nodes[id];
 		require(!position.queued && leaf.commitment != 0, 'Position is not active');
@@ -498,7 +481,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// execution is all-or-nothing: partial rekeying could otherwise jump the same
 	/// earlier requests on a subsequent call without adding any collateral. Liquidation does not
 	/// block it, because a ready reduction leaves the pool covering demand and its safety buffer.
-	function tryExecuteReduction(uint256 demand, uint96 id, uint256 reducedMaxPrice) external onlyUnderwriterLedger operational returns (Reduction memory result) {
+	function tryExecuteReduction(uint256 demand, uint96 id, uint256 reducedMaxPrice) external onlyUnderwriterLedger returns (Reduction memory result) {
 		ReductionPreview memory preview = previewReduction(id, demand);
 		if (preview.status != ReductionStatus.Ready) return result;
 		_touch(id);
@@ -542,8 +525,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return Math.saturatingSub(Math.mulDiv(units, 1e18, price), account.targetCommitment);
 	}
 
-	function _reductionStatus(ReductionPreview memory preview, uint256 demand, uint256 loss) private view returns (ReductionStatus) {
-		if (importsOpen) return ReductionStatus.ImportsOpen;
+	function _reductionStatus(ReductionPreview memory preview, uint256 demand, uint256 loss) private pure returns (ReductionStatus) {
 		if (preview.healthyCommitment < demand) return ReductionStatus.DemandExceedsHealthy;
 		if (preview.spareCommitment < preview.queuedAheadCommitment) return ReductionStatus.EarlierRequests;
 		// The nominal reduction needs no check of its own: commitment beyond `loss` is unbacked, so it never covered demand.
@@ -610,7 +592,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	// Claims and position updates
 
 	/// @dev Also returns the live commitment, so the caller can tell a closed position apart.
-	function claim(uint96 id) external onlyUnderwriterLedger operational returns (uint256 feesRawCollateral, uint256 commitment) {
+	function claim(uint96 id) external onlyUnderwriterLedger returns (uint256 feesRawCollateral, uint256 commitment) {
 		return _claim(id);
 	}
 

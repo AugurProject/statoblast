@@ -276,7 +276,6 @@ const creditEarnings = (m: Model, eth: bigint) => {
 		m.unassignedRawCollateral += eth
 		return
 	}
-	requireModel(!m.importing, 'Commitment imports are open')
 	m.creditEvents++
 	const covered = live(m).filter(p => p.key >= m.repair)
 	const earning = covered.length === 0 ? live(m) : covered
@@ -326,7 +325,6 @@ export const healthySlack = (m: Model, price: bigint) => live(m).reduce((sum, p)
 const settle = (m: Model, o: number) => {
 	const owner = ownerOf(m, o)
 	if (owner.positionId !== 0n) {
-		requireModel(!m.importing, 'Commitment imports are open')
 		const p = positionOf(m, owner.positionId)
 		owner.settledEth += p.feesRawCollateral
 		owner.dust += p.dust
@@ -659,7 +657,6 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	if (m.auctionPositionId === 0n) throw new Error('MODEL: filled auction bid without an installed auction position')
 	requireModel(caller === bid.owner || shortPosition(m.auctionPositionId), 'Only the bidder can claim fully backed lots')
 	settle(m, bid.owner)
-	requireModel(!owner.forkChoiceExported, 'Auction bidder already exported')
 	const source = positionOf(m, m.auctionPositionId)
 	// A new accrual spreads over the remaining lots in the scaled per-lot accumulator.
 	if (source.feesRawCollateral !== 0n) {
@@ -913,7 +910,6 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			materialize(m, op.bid, op.o)
 			return undefined
 		case 'beginImport':
-			requireModel(!m.everImported && m.positions.length === 0, 'Commitment imports already started')
 			m.importing = true
 			m.everImported = true
 			return undefined
@@ -950,7 +946,6 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			m.mintedToLedger += op.amount
 			return undefined
 		case 'finishImport':
-			requireModel(m.importing, 'Commitment imports are sealed')
 			m.importing = false
 			m.demand = op.demand
 			return undefined

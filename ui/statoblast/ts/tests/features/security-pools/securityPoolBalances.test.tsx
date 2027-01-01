@@ -20,7 +20,7 @@ function Harness({ snapshot = capitalSnapshot(), lastFailedAction, displayedAt, 
 	return <SecurityPoolAggregatePanel model={model} positionMode={positionMode} actions={{ scope: unscopedTransaction, busy: undefined, ...(lastFailedAction === undefined ? {} : { lastFailedAction }) }} />
 }
 
-test.each(['ready', 'insufficient-spare', 'retry', 'earlier-requests', 'imports-open', 'demand-exceeds-healthy', 'no-request'] as const)('redesigned reduction shows the saved queue with %s action', async state => {
+test.each(['ready', 'insufficient-spare', 'retry', 'earlier-requests', 'demand-exceeds-healthy', 'no-request'] as const)('redesigned reduction shows the saved queue with %s action', async state => {
 	const base = capitalSnapshot()
 	const coversAll = state !== 'insufficient-spare'
 	const snapshot = {

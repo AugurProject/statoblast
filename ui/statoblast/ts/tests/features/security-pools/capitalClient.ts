@@ -184,7 +184,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				if (scopedOverrides.has(ownerKey)) account = typeof scopedOwner === 'function' ? Reflect.apply(scopedOwner, undefined, [[request.args?.[1]]]) : scopedOwner
 				const position = snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)
 				const preview = position?.reductionPreview
-				const statuses = ['no-request', 'imports-open', 'demand-exceeds-healthy', 'earlier-requests', 'insufficient-spare', 'ready']
+				const statuses = ['no-request', 'demand-exceeds-healthy', 'earlier-requests', 'insufficient-spare', 'ready']
 				return capitalOwnerStateFixture({
 					...values,
 					ownerAccount: account,
@@ -212,7 +212,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 			}
 			if (request.functionName === 'previewReduction') {
 				const preview = snapshot.positions.find(position => position.id === request.args?.[0])?.reductionPreview
-				const statuses = ['no-request', 'imports-open', 'demand-exceeds-healthy', 'earlier-requests', 'insufficient-spare', 'ready']
+				const statuses = ['no-request', 'demand-exceeds-healthy', 'earlier-requests', 'insufficient-spare', 'ready']
 				return preview === undefined ? [0n, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep]
 			}
 			if (request.functionName === 'getQuestions') {

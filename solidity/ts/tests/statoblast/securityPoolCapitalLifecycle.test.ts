@@ -38,7 +38,8 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		if (runtime === undefined) throw new Error('Ledger runtime unavailable for foreign-context regression')
 		const foreign = '0x000000000000000000000000000000000000f00d' as const
 		await fixture.getAnvilWindowEthereum().addStateOverrides({ [foreign]: { code: hexToBytes(runtime) } })
-		await expect(sender.call({ account: fixture.harness.address, to: foreign, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'beginForkImport' }) })).rejects.toThrow('Capital not initialized')
+		// A copy of the ledger's code reads only its own empty storage, so it holds no frozen position to export.
+		await expect(sender.call({ account: fixture.harness.address, to: foreign, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'exportChoice', args: [sender.account.address] }) })).rejects.toThrow('Fork choice unavailable')
 		// A foreign delegatecall host can only write its own state.
 		const forwardingRuntime = concatHex(['0x363d3d373d3d3d363d73', delegate, '0x5af43d82803e903d91602b57fd5bf3'])
 		await fixture.getAnvilWindowEthereum().addStateOverrides({ [foreign]: { code: hexToBytes(forwardingRuntime) } })

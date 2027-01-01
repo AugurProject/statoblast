@@ -185,10 +185,8 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await validate()
 	})
 
-	test('authorization, nonzero amounts, active membership and sealed imports are required', async () => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'beginImports' }))
+	test('authorization, nonzero amounts and active membership are required', async () => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'importPosition', args: [owner(1), 100n, 10n, 10n, 0n, 0n] }))
-		await expect(split(1n, 50n, 5n)).rejects.toThrow('Commitment imports are open')
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'sealImports', args: [0n, 0n] }))
 		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ abi: artifact.abi, address, functionName: 'moveRepairAuctionShare', args: [1n, owner(2), 0n, 50n, 5n, 0n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(split(99n, 50n, 5n)).rejects.toThrow('Unknown commitment position')

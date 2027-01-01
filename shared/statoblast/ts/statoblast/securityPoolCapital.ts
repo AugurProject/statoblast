@@ -55,7 +55,7 @@ type SecurityPoolCapitalOwner = {
 	positionId: bigint
 }
 type SecurityPoolReductionPreview = {
-	status: 'no-request' | 'imports-open' | 'demand-exceeds-healthy' | 'earlier-requests' | 'insufficient-spare' | 'ready'
+	status: 'no-request' | 'demand-exceeds-healthy' | 'earlier-requests' | 'insufficient-spare' | 'ready'
 	healthyCommitment: bigint
 	spareCommitment: bigint
 	queuedAheadCommitment: bigint
@@ -172,14 +172,12 @@ function reductionStatus(value: unknown): SecurityPoolReductionPreview['status']
 		case 0n:
 			return 'no-request'
 		case 1n:
-			return 'imports-open'
-		case 2n:
 			return 'demand-exceeds-healthy'
-		case 3n:
+		case 2n:
 			return 'earlier-requests'
-		case 4n:
+		case 3n:
 			return 'insufficient-spare'
-		case 5n:
+		case 4n:
 			return 'ready'
 		default:
 			throw new Error('Invalid commitment reduction preview status.')

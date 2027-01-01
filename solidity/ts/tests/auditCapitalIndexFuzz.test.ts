@@ -34,7 +34,7 @@ const INDEX_MINIMUM = 1n
 const INDEX_MULTIPLIER = 10_500n
 // Tolerated base units of tree rounding per credit event a position takes part in.
 const DUST_PER_CREDIT = 24n
-const STATUS = ['NoRequest', 'ImportsOpen', 'DemandExceedsHealthy', 'EarlierRequests', 'InsufficientSpare', 'Ready'] as const
+const STATUS = ['NoRequest', 'DemandExceedsHealthy', 'EarlierRequests', 'InsufficientSpare', 'Ready'] as const
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const max = (a: bigint, b: bigint) => (a > b ? a : b)
@@ -55,8 +55,8 @@ type Model = {
 	lastOrder: bigint
 	positions: Position[]
 	history: { price: bigint; time: bigint }[]
-	importsOpen: boolean
-	imported: boolean
+	/** Only the generator reads this: the ledger, not the index, keeps other operations out while imports are open. */
+	importing: boolean
 	released: bigint
 	reducedCommitment: bigint
 	creditedEth: bigint
@@ -123,7 +123,6 @@ const started = (m: Model, p: Position) => {
 	if (start >= 0 && start <= backed) throw new Error('A liquidation started before the position was last fully backed')
 	return start < 0 ? 0n : (m.history[Math.max(start, dropped(m))]?.time ?? 0n)
 }
-const operational = (m: Model) => requireModel(!m.importsOpen, 'Commitment imports are open')
 const known = (m: Model, id: bigint) => {
 	const p = find(m, id)
 	if (p === undefined) throw new ModelRevert('Unknown commitment position')
@@ -149,7 +148,6 @@ const create = (m: Model, queued: boolean, rep: bigint, k: bigint, price: bigint
 	return id
 }
 const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) => {
-	operational(m)
 	const p = known(m, id)
 	requireModel(inTree(p), 'Position is not live')
 	if (p.queued) requireModel(k <= p.k, 'Queued commitment cannot increase')
@@ -163,7 +161,6 @@ const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) =>
 }
 /** Move commitment to a new position when `to` is zero, or to an active one. The source's open liquidation is pinned to its start. */
 const takeOver = (m: Model, op: { from: bigint; to: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }, owned: boolean) => {
-	operational(m)
 	requireModel(op.from !== op.to, 'Same commitment position')
 	const source = known(m, op.from)
 	requireModel(op.k !== 0n && op.k <= source.k && op.rep <= source.rep, 'Invalid commitment transfer')
@@ -200,7 +197,6 @@ const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 		.filter(q => q.queued && q.order < p.order)
 		.reduce((sum, q) => sum + q.k - q.remaining, 0n)
 	const statusOf = (): (typeof STATUS)[number] => {
-		if (m.importsOpen) return 'ImportsOpen'
 		if (healthy < demand) return 'DemandExceedsHealthy'
 		if (spare < ahead) return 'EarlierRequests'
 		const total = live(m).reduce((sum, p) => sum + p.k, 0n)
@@ -210,7 +206,6 @@ const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 	return { status, reduction, ahead }
 }
 const tryExecuteReduction = (m: Model, price: bigint, demand: bigint, id: bigint) => {
-	operational(m)
 	const result = preview(m, id, price, demand)
 	if (result.status === 'NoRequest') return
 	if (result.status !== 'Ready') return
@@ -233,7 +228,6 @@ const credit = (m: Model, eth: bigint) => {
 		m.unassignedRawCollateral += eth
 		return
 	}
-	operational(m)
 	const price = m.history.at(-1)?.price ?? 0n
 	const covered = positions.filter(p => p.price >= price)
 	const earning = covered.length === 0 ? positions : covered
@@ -258,14 +252,12 @@ type Operation =
 	| { c: 'observe'; first: bigint; second: bigint | undefined }
 	| { c: 'credit'; eth: bigint }
 	| { c: 'claim'; id: bigint }
-	| { c: 'beginImports' }
 	| { c: 'import'; order: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint }
 	| { c: 'seal' }
 
 const apply = (m: Model, op: Operation) => {
 	switch (op.c) {
 		case 'create':
-			operational(m)
 			create(m, false, op.rep, op.k, op.price, 0n)
 			return
 		case 'updatePosition':
@@ -273,7 +265,6 @@ const apply = (m: Model, op: Operation) => {
 			if (op.recover) resolve(m, known(m, op.id))
 			return
 		case 'request': {
-			operational(m)
 			const p = find(m, op.id)
 			if (p === undefined || p.queued || !inTree(p)) throw new ModelRevert('Position is not active')
 			requireModel(op.remaining < p.k, 'Reduction must lower commitment')
@@ -300,7 +291,6 @@ const apply = (m: Model, op: Operation) => {
 			return
 		}
 		case 'observe':
-			operational(m)
 			for (const price of op.second === undefined ? [op.first] : [op.first, op.second]) {
 				m.history.push({ price, time: m.now })
 			}
@@ -309,23 +299,15 @@ const apply = (m: Model, op: Operation) => {
 			credit(m, op.eth)
 			return
 		case 'claim':
-			operational(m)
 			known(m, op.id)
 			// Paid fees are read back from the chain; the model keeps the lifetime total.
 			return
-		case 'beginImports':
-			requireModel(!m.imported && m.positions.length === 0, 'Commitment imports already started')
-			m.imported = true
-			m.importsOpen = true
-			return
 		case 'import':
-			requireModel(m.importsOpen, 'Commitment imports are sealed')
 			requireModel(op.remaining < op.k && (op.order !== 0n || op.remaining === 0n), 'Invalid imported reduction target')
 			create(m, op.order !== 0n, op.rep, op.k, op.price, op.remaining, op.order)
 			return
 		case 'seal':
-			requireModel(m.importsOpen, 'Commitment imports are sealed')
-			m.importsOpen = false
+			m.importing = false
 			return
 		default:
 			throw new Error('Unknown operation')
@@ -344,9 +326,6 @@ const REVERTS = [
 	'Residual REP has no commitment',
 	'Same commitment position',
 	'Receiver reduction pending',
-	'Commitment imports are open',
-	'Commitment imports are sealed',
-	'Commitment imports already started',
 	'Invalid imported reduction target',
 ] as const
 const reasonOf = (error: unknown) => {
@@ -398,7 +377,7 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 	const anyId = () => (m.positions.length === 0 || random.chance(0.03) ? BigInt(random.int(m.positions.length + 3)) : random.pick(m.positions).id)
 	const liveId = () => (alive.length === 0 || random.chance(0.05) ? anyId() : random.pick(alive).id)
 	const price = () => randomPrice(random, wide)
-	if (m.importsOpen) {
+	if (m.importing) {
 		if (random.chance(0.04)) return { c: 'seal' }
 		const k = randomCommitment(random)
 		const strayRemaining = () => (random.chance(0.05) ? 1n : 0n)
@@ -539,8 +518,6 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 					return encodeFunctionData({ abi, functionName: 'credit', args: [op.eth] })
 				case 'claim':
 					return encodeFunctionData({ abi, functionName: 'claim', args: [op.id] })
-				case 'beginImports':
-					return encodeFunctionData({ abi, functionName: 'beginImports' })
 				case 'import':
 					return encodeFunctionData({ abi, functionName: 'importPartial', args: [owner, op.rep, op.k, op.price, op.remaining, op.order] })
 				case 'seal':
@@ -626,12 +603,11 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const wide = random.chance(0.5)
 		const capacity = random.pick([6, 20, 60, 150, 300])
 		const imports = random.chance(0.25)
-		let m: Model = { now: genesis, lastOrder: 0n, positions: [], history: [], importsOpen: false, imported: false, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedRawCollateral: 0n }
+		let m: Model = { now: genesis, lastOrder: 0n, positions: [], history: [], importing: fixed === undefined && imports, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedRawCollateral: 0n }
 		const trace: Operation[] = []
 		const total = fixed === undefined ? steps : fixed.length
 		for (let step = 0; step < total; step++) {
-			const fresh = (): Operation => (step === 0 && imports ? { c: 'beginImports' } : generate(m, random, wide, capacity))
-			const op = fixed === undefined ? fresh() : fixed[step]
+			const op = fixed === undefined ? generate(m, random, wide, capacity) : fixed[step]
 			if (op === undefined) throw new Error('Replay operation missing')
 			trace.push(op)
 			const next = structuredClone(m)

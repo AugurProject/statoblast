@@ -54,7 +54,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		let hash
 		for (const entry of pending) {
 			const preview = await previewReduction(entry.id, acceptedPrice(price), demand)
-			if (preview.status === 5n) hash = await tryExecutePositionReduction(entry.id, price, demand)
+			if (preview.status === 4n) hash = await tryExecutePositionReduction(entry.id, price, demand)
 		}
 		if (hash !== undefined) return hash
 		const first = pending[0]
@@ -206,8 +206,8 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		// At twice the initial price, 50 of 100 units remain backed. The
 		// requested reduction removes 60 nominal units and 10 backed units.
 		const preview = (demand: bigint) => previewReduction(id, acceptedPrice(2n * unit), demand)
-		expect(await preview(41n)).toMatchObject({ status: 4n, healthyCommitment: 50n, spareCommitment: 9n, commitmentReduction: 60n })
-		expect(await preview(40n)).toMatchObject({ status: 5n, healthyCommitment: 50n, spareCommitment: 10n, commitmentReduction: 60n })
+		expect(await preview(41n)).toMatchObject({ status: 3n, healthyCommitment: 50n, spareCommitment: 9n, commitmentReduction: 60n })
+		expect(await preview(40n)).toMatchObject({ status: 4n, healthyCommitment: 50n, spareCommitment: 10n, commitmentReduction: 60n })
 		expect(await account(id)).toMatchObject({ commitment: 100n, targetCommitment: 40n })
 	})
 
@@ -1059,7 +1059,6 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	})
 
 	test('imported positions start distress at their first adverse child oracle observation', async () => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'beginImports' }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(1), 100n, 10n, 10n, 1n] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(2), 100n, 10n, 10n, 0n] }))
 		expect(await liquidationStarted(1n)).toBe(0n)
@@ -1084,17 +1083,10 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	})
 
 	test('fork imports preserve requests and cannot grow a queued commitment', async () => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'beginImports' }))
 		for (const order of [0n, 1n, 2n]) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(1), 100n, 10n, 20n, order] }))
 		expect(await totals()).toEqual([300n, 30n])
 		expect((await account(2n)).queued).toBe(true)
-		await expect(create(100n, 10n, 20n)).rejects.toThrow('Commitment imports are open')
-		await expect(tryExecuteReduction(20n, 20n)).rejects.toThrow('Commitment imports are open')
-		await expect(credit(10n)).rejects.toThrow('Commitment imports are open')
-		await expect(observe(20n)).rejects.toThrow('Commitment imports are open')
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'sealImports' }))
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(1), 100n, 10n, 20n, 1n] }))).rejects.toThrow('Commitment imports are sealed')
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'beginImports' }))).rejects.toThrow('Commitment imports already started')
 		await expect(replace(2n, 200n, 20n, 20n)).rejects.toThrow('Queued commitment cannot increase')
 		await tryExecuteReduction(20n, 20n)
 		expect(await account(2n)).toMatchObject({ commitment: 0n, rep: 0n })
@@ -1103,7 +1095,6 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	})
 
 	test('fees reach every position that shared leftover REP backs, before anyone touches the tree', async () => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'beginImports' }))
 		// Eight positions of 1,000 with healthy prices from 100,000 to 170,000. Leftover REP then adds 100,000 to each.
 		const rep = (price: bigint) => (price * 1_000n * 10_500n) / 10_000n
 		for (let id = 1n; id <= 8n; id++) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(Number(id)), rep(90_000n + id * 10_000n), 1_000n, (90_000n + id * 10_000n) * 10n ** 18n, 0n] }))
@@ -1120,7 +1111,6 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	})
 
 	test('fork imports retain partial residual goals and their order without accepting active reduction intent', async () => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'beginImports' }))
 		const importPartial = (order: bigint, remaining: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPartial', args: [owner(Number(order)), 100n, 10n, 20n, remaining, order] }))
 		await expect(importPartial(0n, 6n)).rejects.toThrow('Invalid imported reduction target')
 		await expect(importPartial(1n, 10n)).rejects.toThrow('Invalid imported reduction target')
@@ -1139,7 +1129,6 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	})
 
 	test('an imported active position can transfer commitment without transferring old fees', async () => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'beginImports' }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(1), 100n, 10n, 10n, 0n] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'sealImports' }))
 		await credit(50n)
