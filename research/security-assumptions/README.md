@@ -27,7 +27,7 @@ The audit checks every named predicate and prints the axioms used by supporting 
 
 ## Topic index
 
-The 15 families group related evidence across the three roles. Each identifier appears once here. A proof can reuse an input across guarantees. The four refinements below specify the scope of existing claims. They do not impose four new requirements on every market.
+The 15 families group related evidence across the three roles. Each identifier appears once here. A proof can reuse an input across guarantees.
 
 | Family | Entries |
 |---|---|
@@ -186,7 +186,7 @@ No majority of users, REP or underwriting commitments is assumed. The question t
 
 [Zoltar](../../solidity/contracts/Zoltar.sol) lets the same migration credit mint REP in several children. Those balances do not count exclusive votes. The [pool coordinator](../../solidity/contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol) gives each branch at least its share of parent cash by pledged REP, rounded down. When other owners abstain, a branch can carry more, up to a limit set by the commitment that came along. Cash no branch carries stays locked. If an application follows a majority rule, that rule belongs in its own decision model.
 
-In the [Lean example `minorityRecovery`](Audit.lean), an application chooses only the truthful answer. That branch has 4 of 10 commitment units and 800 of 4,000 REP units. It carries 2 cash units and reaches its target of 10 with demand for eight auction lots. Without bids it stays at 2. This example checks cash at activation. It does not establish that bidders will participate or that a user receives payment.
+In the [Lean example `minorityRecovery`](Audit.lean), an application chooses only the truthful answer. The parent holds 10 cash units at a 2× security multiplier, and 3,000 of 4,000 REP units chose some branch. The truthful branch has 4 of 10 commitment units and 800 REP units. It carries 2 cash units and reaches its target of 10 with demand for eight auction lots. Without bids it stays at 2. This example checks cash at activation. It does not establish that bidders will participate or that a user receives payment.
 
 ### Feasible actions and funding
 
