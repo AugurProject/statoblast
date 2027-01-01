@@ -5,7 +5,7 @@ import { getChangedFiles } from '../repo/changed-files.mts'
 import { generatedArtifacts } from '../repo/generated-artifacts.ts'
 import { repositoryRoot as projectRoot } from '../repo/root.mts'
 import { type AnalyzedSource, analyzeSolidity, child, childList, createLocator, createSourceText, type Report, type SolcNode, text, type UnreachableFinding, walk } from './unreachable-ast.mts'
-import { callbackSelectors, referencedSelectors, reportIgnoredReturnValues, reportUncalledRestrictedFunctions } from './unreachable-callers.mts'
+import { calledSelectors, reportIgnoredReturnValues, reportUncalledRestrictedFunctions } from './unreachable-callers.mts'
 import { type ArgumentRanges, type CallFacts, reportCallerEstablishedChecks, reportIdenticalBranches, reportRedundantConditions, reportTautologicalComparison } from './unreachable-conditions.mts'
 import { type Analyzer, type Completion, type Completions, type IntegerRange, NORMAL, reportAssemblyDeadCode, reportConstantOperands, sameCompletions, statementCompletions } from './unreachable-control-flow.mts'
 import { directCallSites, findConstantParameters, findParameterRanges, reportConstantParameters, reportDataflow } from './unreachable-dataflow.mts'
@@ -251,7 +251,7 @@ export function findUnreachableCode(sources: readonly AnalyzedSource[], options:
 	reportIgnoredReturnValues(callerContext, options.offChain?.isDeployedByName)
 	if (options.offChain !== undefined) {
 		const { isConsumedByName, isDeployedByName } = options.offChain
-		reportUncalledEntryPoints({ declarations, live, shouldReport, report, isDelegate, selectors: new Set([...referencedSelectors(callerContext), ...callbackSelectors(callerContext)]), isCalledByName: isConsumedByName, isNamedAnywhere: isDeployedByName, isTestFile })
+		reportUncalledEntryPoints({ declarations, live, shouldReport, report, isDelegate, selectors: calledSelectors(callerContext), isCalledByName: isConsumedByName, isNamedAnywhere: isDeployedByName, isTestFile })
 	}
 	const evidenceContext = { sources, declarations, live, shouldReport, report, lineOf }
 	if (options.offChain !== undefined) {

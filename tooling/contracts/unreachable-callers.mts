@@ -138,7 +138,7 @@ function isFixedRole(expression: SolcNode, variables: ReadonlyMap<number, SolcNo
  * Selectors any Solidity, mocks included, calls back on its own caller: `Receiver(msg.sender).callback(...)`. Such a call
  * stands in for an outside protocol, whose own code is not part of the scan, so functions answering it are entry points.
  */
-export function callbackSelectors({ sources, declarations }: Pick<CallerContext, 'sources' | 'declarations'>): Set<string> {
+function callbackSelectors({ sources, declarations }: Pick<CallerContext, 'sources' | 'declarations'>): Set<string> {
 	const selectors = new Set<string>()
 	for (const { ast } of sources) {
 		walk(ast, node => {
@@ -155,9 +155,12 @@ export function callbackSelectors({ sources, declarations }: Pick<CallerContext,
 	return selectors
 }
 
-/** Selectors live Solidity code refers to: through a function declaration it names, or a canonical signature string it hashes. */
-export function referencedSelectors({ declarations, live, isDeployable }: CallerContext): Set<string> {
-	const selectors = new Set<string>()
+/**
+ * Selectors that may be called: those live Solidity code refers to, through a function declaration it names or a canonical
+ * signature string it hashes, and those outside protocols call back (see `callbackSelectors`).
+ */
+export function calledSelectors({ sources, declarations, live, isDeployable }: CallerContext): Set<string> {
+	const selectors = callbackSelectors({ sources, declarations })
 	for (const declaration of declarations.values()) {
 		if (!live.has(declaration.id) || declaration.kind === 'contract' || !isDeployable(declaration.file)) continue
 		walk(declaration.node, node => {
@@ -181,7 +184,7 @@ export function referencedSelectors({ declarations, live, isDeployable }: Caller
 export function reportUncalledRestrictedFunctions(context: CallerContext, isTestCall: (declaration: Declaration) => boolean): void {
 	const { declarations, live, variables, shouldReport, report, analyzer, sourceText } = context
 	const accountRoles = possibleAccountRoles(context.sources)
-	const selectors = referencedSelectors(context)
+	const selectors = calledSelectors(context)
 	for (const declaration of declarations.values()) {
 		const { node } = declaration
 		const container = declaration.container === undefined ? undefined : declarations.get(declaration.container)

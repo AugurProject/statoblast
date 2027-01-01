@@ -1133,12 +1133,19 @@ test('a callback only a mock of an outside protocol calls on its caller is an en
 		'Example.sol': 'interface IPool { function mint() external; }\ncontract Example {\nuint256 public paid;\nfunction seed(IPool pool) external { pool.mint(); }\nfunction mintCallback() external { paid = 1; }\n}',
 		'test/Mock.sol': `interface ICallback { function mintCallback() external; }\ncontract Mock {\nfunction mint(address other) external { other; ICallback(${receiver}).mintCallback(); }\n}`,
 	})
-	const production = new Set(['seed', 'paid', 'Example'])
+	const production = new Set(['seed', 'paid', 'pool', 'Example'])
 	const offChain = { isDeployedByName: () => true, isConsumedByName: (name: string) => production.has(name), testReadsOf: () => [] }
 	const options = { offChain, isDeployable: (file: string) => !file.startsWith('test/'), shouldReport: (file: string) => !file.startsWith('test/') }
 	expect(scan(callbackFiles('msg.sender'), undefined, options)).toEqual([])
 	// A test calling the function on any other contract shows nothing about who calls it in production.
 	expect(scan(callbackFiles('other'), undefined, options)).toEqual([['uncalled-entry-point', 5]])
+	// The same holds for a callback that accepts calls only from a stored pool.
+	const guardedFiles = (receiver: string) => ({
+		...callbackFiles(receiver),
+		'Example.sol': 'interface IPool { function mint() external; }\ncontract Example {\nuint256 public paid; IPool public immutable pool = IPool(address(1));\nfunction seed() external { pool.mint(); }\nfunction mintCallback() external { require(msg.sender == address(pool), "no"); paid = 1; }\n}',
+	})
+	expect(scan(guardedFiles('msg.sender'), undefined, options)).toEqual([])
+	expect(scan(guardedFiles('other'), undefined, options)).toContainEqual(['uncalled-restricted-function', 5])
 })
 
 test('state only assigned during construction could be immutable, or constant when only its initializer sets it', () => {
