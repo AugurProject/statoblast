@@ -3,7 +3,7 @@ import { REPUTATION_TOKEN_THEORETICAL_SUPPLY_SLOT } from '@zoltar/zoltar-shared/
 import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../../types/contractArtifact'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { getRepTokenAddress, getZoltarAddress, getZoltarNonDecisionThreshold } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { getQuestionLedgersEscalationGame, withdrawFromEscalationGame } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { getQuestionLedgersEscalationGame, claimDeposits, simulateDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { getQuestionOutcome } from '../../testSupport/simulator/utils/contracts/questionForker'
 import assert from '../../testSupport/simulator/utils/assert'
 import { describe, test } from 'bun:test'
@@ -67,13 +67,13 @@ describe('escalation logarithm precision liveness', () => {
 		assert.strictEqual(deadline, activationTime + ESCALATION_DURATION / 2n - 1n, 'support must first exceed the challenger at the midpoint')
 		await mockWindow.setTime(deadline)
 		assert.strictEqual(await getQuestionOutcome(client, pool), QuestionOutcome.None, 'the exact deadline must remain unresolved')
-		await assert.rejects(client.simulateContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [QuestionOutcome.Yes, [0n]] }), /Question not final/)
+		await assert.rejects(simulateDepositClaims(client, pool, QuestionOutcome.Yes, [0n]), /Question not final/)
 		await mockWindow.setTime(deadline + 1n)
 		assert.strictEqual(await getQuestionOutcome(client, pool), QuestionOutcome.Yes, 'the strict leader must finalize at the midpoint')
 		const walletBeforeClaim = await getERC20Balance(client, token, client.account.address)
-		await withdrawFromEscalationGame(client, pool, QuestionOutcome.Yes, [0n])
+		await claimDeposits(client, pool, QuestionOutcome.Yes, [0n])
 		assert.ok((await getERC20Balance(client, token, client.account.address)) - walletBeforeClaim > threshold, 'the winning deposit must unlock its principal and reward')
-		await withdrawFromEscalationGame(client, pool, QuestionOutcome.No, [0n])
+		await assert.rejects(simulateDepositClaims(client, pool, QuestionOutcome.No, [0n]), /Not winning outcome/)
 		// Settled claims leave only the unclaimable rounding residual, which the sweep burns.
 		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'settleGame' }))
 		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getDisputeBackingAttoRep' }), 0n, 'both reports and the residual sweep must leave reporter custody empty')
@@ -128,8 +128,8 @@ describe('escalation logarithm precision liveness', () => {
 		assert.ok(escalationEndDate < activationTime + ESCALATION_DURATION, 'strict winner should end the game before the maximum escalation duration')
 		assert.strictEqual(await getQuestionOutcome(client, questionLedgerAddresses.questionLedger), QuestionOutcome.Yes, 'pool should expose the strict winner after the computed deadline')
 		await assert.rejects(depositToEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.No, reportBond), /Invalid deposit preview/)
-		await withdrawFromEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [0n])
-		await withdrawFromEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.No, [0n])
+		await claimDeposits(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [0n])
+		await assert.rejects(simulateDepositClaims(client, questionLedgerAddresses.questionLedger, QuestionOutcome.No, [0n]), /Not winning outcome/)
 		await redeemShares(client, questionLedgerAddresses.questionLedger)
 		await securityPool.refreshPrice()
 		await securityPool.authorize(0n)

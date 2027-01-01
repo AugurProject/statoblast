@@ -2,7 +2,8 @@ import { escalationWithdrawalSafe } from '../../src/operations/statoblast/planni
 import { withdrawEscalation } from '../../src/operations/statoblast/reporter-claims.ts'
 import { expect, test } from 'bun:test'
 import { ledgerEscalationDeposit } from '../../src/operations/statoblast/ledger-escalation-deposits.ts'
-import { questionLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { escalationDepositId } from '../../src/operations/carry-types.ts'
+import { escalationGameAbi, questionLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { decodeFunctionData } from '@zoltar/bot-shared/ethereum'
 import { address, planningOptionsFixture, snapshotFixture } from './fixture.ts'
 
@@ -40,16 +41,17 @@ test('resolved wallet reporter claims are available without a vault slot', () =>
 	const pool = snapshot.pools[0]
 	if (pool === undefined) throw new Error('Missing question fixture')
 	pool.questionOutcome = 1
-	snapshot.escalationDeposits = [{ amountAttoRep: 1000n.toString(), claimed: false, depositIndex: '3', escalationGame: pool.escalationGame, outcome: 1, depositId: '3', pool: pool.address, vault: snapshot.wallet.address }]
+	const depositId = escalationDepositId(pool.escalationGame, 1, 3n)
+	snapshot.escalationDeposits = [{ amountAttoRep: 1000n.toString(), claimed: false, depositIndex: '3', escalationGame: pool.escalationGame, outcome: 1, depositId: depositId.toString(), pool: pool.address, vault: snapshot.wallet.address }]
 	expect(withdrawEscalation.evaluate(snapshot, options).eligible).toBe(true)
 	const plans = withdrawEscalation.buildLifecyclePlans?.(snapshot, options)
 	expect(plans).toHaveLength(1)
 	const step = plans?.[0]?.steps[0]
 	if (step === undefined) throw new Error('Missing reporter claim')
-	expect(step.to).toBe(pool.address)
-	const call = decodeFunctionData({ abi: questionLedgerAbi, data: step.data })
-	expect(call.functionName).toBe('withdrawFromEscalationGame')
-	expect(call.args).toEqual([1n, [3n]])
+	expect(step.to).toBe(pool.escalationGame)
+	const call = decodeFunctionData({ abi: escalationGameAbi, data: step.data })
+	expect(call.functionName).toBe('claimDeposits')
+	expect(call.args).toEqual([[depositId]])
 })
 
 for (const blocked of ['foreign depositor', 'already claimed', 'inactive question', 'fork before resolution'] as const) {

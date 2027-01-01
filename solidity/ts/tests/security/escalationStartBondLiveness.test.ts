@@ -4,7 +4,7 @@ import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityP
 import { statoblast_escalation_EscalationGame_EscalationGame } from '../../types/contractArtifact'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { getRepTokenAddress, getZoltarAddress, getZoltarNonDecisionThreshold } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { getQuestionLedgersEscalationGame, withdrawFromEscalationGame } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { getQuestionLedgersEscalationGame, claimDeposits } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import assert from '../../testSupport/simulator/utils/assert'
 import { describe, test } from 'bun:test'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
@@ -115,7 +115,7 @@ describe('escalation start configuration liveness', () => {
 			args: [],
 		})
 		await mockWindow.setTime(escalationEndTime + 1n)
-		await withdrawFromEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [0n])
+		await claimDeposits(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [0n])
 		await redeemShares(client, questionLedgerAddresses.questionLedger)
 		await securityPool.refreshPrice()
 		await securityPool.authorize(0n)

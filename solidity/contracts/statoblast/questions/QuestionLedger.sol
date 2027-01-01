@@ -7,10 +7,9 @@ import { SafeERC20Ops } from '../../SafeERC20Ops.sol';
 import { Zoltar } from '../../Zoltar.sol';
 import { Constants } from '../../Constants.sol';
 import { IShareToken } from '../interfaces/IShareToken.sol';
-import { IQuestionLedger, AccountingReason, QuestionSnapshot, SystemState, QuestionOutcome, ISecurityPoolFactory } from '../interfaces/IQuestionLedger.sol';
+import { IQuestionLedger, AccountingReason, QuestionSnapshot, SystemState, ISecurityPoolFactory } from '../interfaces/IQuestionLedger.sol';
 import { SecurityPoolUtils } from '../securityPool/SecurityPoolUtils.sol';
 import { EscalationGameFactory } from '../factories/EscalationGameFactory.sol';
-import { CarriedDeposit } from '../escalation/EscalationGameTypes.sol';
 import { ZoltarQuestionData } from '../../ZoltarQuestionData.sol';
 import { IQuestionForker } from '../interfaces/IQuestionForker.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
@@ -270,30 +269,6 @@ contract QuestionLedger {
 		require(paidCashRawCollateral >= minimumCash, 'Redemption below minimum');
 	}
 
-	/// @notice Withdraws winning deposits this fork continuation carries from ancestor games after the question
-	/// is final. Each entry names the ancestor game that accepted the deposit and its index there on `outcome`;
-	/// all entries must share one depositor.
-	function withdrawForkedEscalationDeposits(QuestionOutcome outcome, CarriedDeposit[] calldata deposits) external {
-		require(_operationalQuestionOutcome() != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
-		BinaryOutcomes.BinaryOutcome withdrawalOutcome = BinaryOutcomes.BinaryOutcome(uint8(outcome));
-		address beneficiary;
-		for (uint256 index = 0; index < deposits.length; index++) {
-			(address depositor, , ) = escalationGame.claimCarriedDeposit(deposits[index].originGame, withdrawalOutcome, deposits[index].depositIndex);
-			beneficiary = _requireOneDepositor(beneficiary, depositor);
-		}
-	}
-
-	function _operationalQuestionOutcome() private view returns (BinaryOutcomes.BinaryOutcome) {
-		require(address(escalationGame) != address(0x0), 'Game missing');
-		_requireOperational();
-		return escalationGame.getFinalQuestionResolution();
-	}
-
-	function _requireOneDepositor(address beneficiary, address depositor) private pure returns (address) {
-		require(beneficiary == address(0x0) || depositor == beneficiary, 'One depositor');
-		return depositor;
-	}
-
 	// Wallet-funded reporting and fork continuation
 
 	/// @notice Deposits REP from the caller's wallet on `outcome` of the escalation game, deploying the game if needed.
@@ -314,20 +289,6 @@ contract QuestionLedger {
 		game.recordDepositFromQuestionLedger(msg.sender, outcome, depositedAttoRep, resultingCumulativeAttoRep);
 		// Recording the deposit settled this question's fees and deadline.
 		_emitAccountingCheckpoint(AccountingReason.Accrual, securityPool().collateralCustody().snapshotQuestion(address(this)));
-	}
-
-	/// @notice Withdraws local escalation deposits after the question is final; all indexes must share one depositor.
-	/// @dev Reverts when the universe forked before the game ended without a non-decision.
-	function withdrawFromEscalationGame(BinaryOutcomes.BinaryOutcome outcome, uint256[] calldata depositIndexes) external {
-		BinaryOutcomes.BinaryOutcome questionOutcome = _operationalQuestionOutcome();
-		require(outcome != BinaryOutcomes.BinaryOutcome.None, 'No outcome');
-		// A fork at or before the game's end leaves the final resolution None.
-		require(questionOutcome != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
-		address beneficiary;
-		for (uint256 index = 0; index < depositIndexes.length; index++) {
-			(address depositor, , ) = escalationGame.claimLocalDeposit(depositIndexes[index], outcome);
-			beneficiary = _requireOneDepositor(beneficiary, depositor);
-		}
 	}
 
 	/// @notice Forker-only: freezes security pool accounting and leaves the question ledger forked.

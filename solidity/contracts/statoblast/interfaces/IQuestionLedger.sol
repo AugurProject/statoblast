@@ -30,12 +30,6 @@ enum SystemState {
 	ForkMigration
 }
 
-enum QuestionOutcome {
-	Invalid,
-	Yes,
-	No
-}
-
 interface IQuestionLedger {
 	function securityPool() external view returns (ISecurityPool);
 	function initializeSettlement() external;

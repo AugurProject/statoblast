@@ -17,19 +17,7 @@ type GameDeployment = { escalationGameAddress: Address; testQuestionLedgerAddres
 
 describe('Escalation Game: chained fork continuations', () => {
 	const fixture = useEscalationGameFixture()
-	const {
-		readGame,
-		reportBond,
-		recursiveResolutionTargetCost,
-		advanceForkContinuationPastStart,
-		resumeEscalationFromFork,
-		depositOnOutcome,
-		claimCarriedDepositViaTestQuestionLedger,
-		claimLocalDepositViaTestQuestionLedger,
-		assertOutcomeCarryTotalsMatchComponents,
-		deployEscalationGameTestQuestionLedger,
-		deployForkContinuationEscalationGame,
-	} = fixture
+	const { readGame, reportBond, recursiveResolutionTargetCost, advanceForkContinuationPastStart, resumeEscalationFromFork, depositOnOutcome, claimCarriedDeposit, claimLocalDeposit, assertOutcomeCarryTotalsMatchComponents, deployEscalationGameTestQuestionLedger, deployForkContinuationEscalationGame } = fixture
 	let client: WriteClient
 
 	beforeEach(() => {
@@ -52,7 +40,7 @@ describe('Escalation Game: chained fork continuations', () => {
 		return game
 	}
 
-	const claim = async (child: GameDeployment, origin: Address, depositIndex: bigint, outcome = QuestionOutcome.Yes) => await claimCarriedDepositViaTestQuestionLedger(child.testQuestionLedgerAddress, origin, outcome, depositIndex)
+	const claim = async (child: GameDeployment, origin: Address, depositIndex: bigint, outcome = QuestionOutcome.Yes) => await claimCarriedDeposit(child.testQuestionLedgerAddress, origin, outcome, depositIndex)
 
 	const readClaimEvent = async (hash: Hex) => {
 		const receipt = await client.waitForTransactionReceipt({ hash })
@@ -127,9 +115,10 @@ describe('Escalation Game: chained fork continuations', () => {
 		const descendant = await finalContinuationOf(restarted.escalationGameAddress)
 		assert.strictEqual(await readCarryTotal(client, descendant.escalationGameAddress, QuestionOutcome.Yes), 3n * reportBond)
 
-		for (const origin of [original.escalationGameAddress, foreign.escalationGameAddress, descendant.escalationGameAddress]) {
+		for (const origin of [original.escalationGameAddress, foreign.escalationGameAddress]) {
 			await assert.rejects(claim(descendant, origin, 0n), /Not a carried game/)
 		}
+		await assert.rejects(claim(descendant, descendant.escalationGameAddress, 0n), /Bad deposit index/)
 		assert.strictEqual(await readCarryTotal(client, descendant.escalationGameAddress, QuestionOutcome.Yes), 3n * reportBond, 'rejected claims consume nothing')
 	})
 
@@ -189,7 +178,7 @@ describe('Escalation Game: chained fork continuations', () => {
 			await depositOnOutcome(grandchild.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 			await advanceForkContinuationPastStart(grandchild.escalationGameAddress, recursiveResolutionTargetCost)
 
-			const settleLocal = async () => await claimLocalDepositViaTestQuestionLedger(grandchild.testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
+			const settleLocal = async () => await claimLocalDeposit(grandchild.testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
 			const claimCarried = async () => {
 				const before = await readRep(childLocalDepositor)
 				await claim(grandchild, child.escalationGameAddress, 0n)

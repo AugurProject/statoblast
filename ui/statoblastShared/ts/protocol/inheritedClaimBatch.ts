@@ -1,10 +1,9 @@
 import { errorChain } from '@zoltar/core-shared/errors/errorChain'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { hasErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
-import type { ReadClient, ReportingOutcomeKey } from '@zoltar/ui-core-shared/types/contracts.js'
+import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { isSubmissionRevert } from '@zoltar/ui-zoltar-shared/protocol/core.js'
-import type { CarriedDepositClaim } from '../types/contracts.js'
-import { getForkedEscalationWithdrawal } from './reportingCarriedClaims.js'
+import { reportingDepositsClaim } from './reportingDepositSearch.js'
 import { TRANSACTION_GAS_CAP } from './transactionGas.js'
 
 const MAX_CLAIMS_PER_TRANSACTION = 40
@@ -25,17 +24,17 @@ function isRefusedCall(error: unknown) {
 }
 
 /**
- * Finds how many leading `claims` fit in one transaction, with at most seven gas estimates.
+ * Finds how many leading `depositIds` can be claimed in one transaction, with at most seven gas estimates.
  * Throws the contract's error when even the first claim alone cannot run.
  */
-export async function sizeInheritedClaimBatch(client: Pick<ReadClient, 'estimateContractGas'>, questionLedgerAddress: Address, account: Address, outcome: ReportingOutcomeKey, claims: readonly Pick<CarriedDepositClaim, 'originGame' | 'depositIndex'>[]): Promise<InheritedClaimBatch> {
+export async function sizeInheritedClaimBatch(client: Pick<ReadClient, 'estimateContractGas'>, escalationGameAddress: Address, account: Address, depositIds: readonly bigint[]): Promise<InheritedClaimBatch> {
 	let fitting: InheritedClaimBatch = { count: 0 }
-	let tooLarge = Math.min(claims.length, MAX_CLAIMS_PER_TRANSACTION) + 1
+	let tooLarge = Math.min(depositIds.length, MAX_CLAIMS_PER_TRANSACTION) + 1
 	let refusal: unknown
 	let count = tooLarge - 1
 	while (count > fitting.count) {
 		try {
-			const estimate = await client.estimateContractGas({ ...getForkedEscalationWithdrawal(questionLedgerAddress, outcome, claims.slice(0, count)), account })
+			const estimate = await client.estimateContractGas({ ...reportingDepositsClaim(escalationGameAddress, depositIds.slice(0, count)), account })
 			refusal = undefined
 			if (estimate <= ESTIMATED_GAS_BUDGET) fitting = { count, gas: (estimate * 8n + 6n) / 7n }
 			else tooLarge = count
@@ -46,7 +45,7 @@ export async function sizeInheritedClaimBatch(client: Pick<ReadClient, 'estimate
 		}
 		count = Math.floor((fitting.count + tooLarge) / 2)
 	}
-	if (fitting.count > 0 || claims.length === 0) return fitting
+	if (fitting.count > 0 || depositIds.length === 0) return fitting
 	if (refusal !== undefined) throw refusal
 	return { count: 1 }
 }

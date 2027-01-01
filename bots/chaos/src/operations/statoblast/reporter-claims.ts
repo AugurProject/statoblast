@@ -1,7 +1,7 @@
 import type { EcosystemSnapshot, OperationDefinition } from '../types.ts'
-import { choose, eligible, encodeStep, eventEvidence, mixSeed, planBase } from '../planning.ts'
+import { amount, choose, eligible, encodeStep, eventEvidence, mixSeed, planBase } from '../planning.ts'
 import { BINARY_OUTCOME_NONE, CLAIM_DEPOSIT_SIGNATURE, compareDecimalStrings, escalationWithdrawalSafe, lifecycleBatches } from './planning.ts'
-import { questionLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { escalationGameAbi } from '@zoltar/bot-shared/contracts/abi'
 
 function escalationWithdrawalCandidates(snapshot: EcosystemSnapshot) {
 	return snapshot.pools.flatMap(pool => {
@@ -13,17 +13,11 @@ function escalationWithdrawalCandidates(snapshot: EcosystemSnapshot) {
 	})
 }
 
-function escalationWithdrawalIndexes(candidate: ReturnType<typeof escalationWithdrawalCandidates>[number]) {
-	return [...candidate.deposits].sort((left, right) => compareDecimalStrings(left.depositIndex, right.depositIndex)).map(deposit => BigInt(deposit.depositIndex))
-}
-
 function escalationWithdrawalMetadata(candidate: ReturnType<typeof escalationWithdrawalCandidates>[number]) {
-	const indexes = escalationWithdrawalIndexes(candidate)
-	return { depositCount: indexes.length, depositIndexes: indexes.map(index => index.toString()).join(','), outcome: candidate.outcome, pool: candidate.pool.address }
+	return { depositCount: candidate.deposits.length, depositIndexes: candidate.deposits.map(deposit => deposit.depositIndex).join(','), outcome: candidate.outcome, pool: candidate.pool.address }
 }
 
 function buildEscalationWithdrawalPlan(snapshot: EcosystemSnapshot, candidate: ReturnType<typeof escalationWithdrawalCandidates>[number]) {
-	const indexes = escalationWithdrawalIndexes(candidate)
 	return planBase({
 		definitionId: withdrawEscalation.id,
 		ecosystem: 'statoblast',
@@ -33,7 +27,17 @@ function buildEscalationWithdrawalPlan(snapshot: EcosystemSnapshot, candidate: R
 		priority: 'urgent',
 		risk: 'low',
 		snapshot,
-		steps: [encodeStep({ abi: questionLedgerAbi, args: [candidate.outcome, indexes], evidence: [eventEvidence(candidate.pool.escalationGame, CLAIM_DEPOSIT_SIGNATURE)], functionName: 'withdrawFromEscalationGame', id: 'withdraw-escalation', label: 'Withdraw resolved escalation deposits', to: candidate.pool.address })],
+		steps: [
+			encodeStep({
+				abi: escalationGameAbi,
+				args: [candidate.deposits.map(deposit => amount(deposit.depositId))],
+				evidence: [eventEvidence(candidate.pool.escalationGame, CLAIM_DEPOSIT_SIGNATURE)],
+				functionName: 'claimDeposits',
+				id: 'withdraw-escalation',
+				label: 'Withdraw resolved escalation deposits',
+				to: candidate.pool.escalationGame,
+			}),
+		],
 	})
 }
 
@@ -52,7 +56,7 @@ export const withdrawEscalation: OperationDefinition = {
 		return escalationWithdrawalCandidates(snapshot).map(escalationWithdrawalMetadata)
 	},
 	classification: 'lifecycle-obligation',
-	contract: 'QuestionLedger',
+	contract: 'EscalationGame',
 	description: 'Withdraws indexed winning wallet escalation deposits after the pool question resolves.',
 	discoveryInputs: ['canonical escalation deposit index', 'pool question outcome and lifecycle'],
 	ecosystem: 'statoblast',
@@ -61,6 +65,6 @@ export const withdrawEscalation: OperationDefinition = {
 	},
 	id: 'statoblast.escalation.withdraw',
 	label: 'Withdraw escalation deposits',
-	method: 'withdrawFromEscalationGame',
+	method: 'claimDeposits',
 	risk: 'low',
 }

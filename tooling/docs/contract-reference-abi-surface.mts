@@ -37,8 +37,6 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 		redeemCompleteSet: ['external(uint256,uint256,uint256)'],
 		redeemShares: ['external(uint256,uint256)'],
 		depositWalletRepToEscalationGame: ['external(BinaryOutcomes.BinaryOutcome,uint256)'],
-		withdrawFromEscalationGame: ['external(BinaryOutcomes.BinaryOutcome,uint256[])'],
-		withdrawForkedEscalationDeposits: ['external(QuestionOutcome,CarriedDeposit[])'],
 		updateSettlementCollateral: ['public()'],
 		activateForkMode: ['external()'],
 		initializeForkedEscalationGame: ['external(uint256,uint256,BinaryOutcomes.BinaryOutcome,address)'],
@@ -54,8 +52,7 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 		startFromFork: ['external(uint256,uint256,BinaryOutcomes.BinaryOutcome,bool,address)'],
 		resumeFromFork: ['external()'],
 		recordDepositFromQuestionLedger: ['external(address,BinaryOutcomes.BinaryOutcome,uint256,uint256)'],
-		claimCarriedDeposit: ['external(address,BinaryOutcomes.BinaryOutcome,uint256)'],
-		claimLocalDeposit: ['external(uint256,BinaryOutcomes.BinaryOutcome)'],
+		claimDeposits: ['external(uint256[])'],
 		settleGame: ['external()'],
 	},
 	'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol': {
@@ -80,13 +77,13 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 }
 export const interfaceEntrypointExclusionsBySource: Record<string, string[]> = {}
 export const stateChangingAbiFingerprintBySource: Record<string, string> = {
-	'solidity/contracts/statoblast/escalation/EscalationGame.sol': '3124f670440ae545ebb453c91d6ddda59f13bbb7c668ad7549c55fa945a86d70',
+	'solidity/contracts/statoblast/escalation/EscalationGame.sol': 'e63992b37ea6e3c86d0c2dd4426e82c1673d3da58ef07ecdea606b99d87a3738',
 	'solidity/contracts/ERC20.sol': '6c4161bf27a2ed1bc2de94b58253a8ec4201e28d125571cb2124238753387a22',
 	'solidity/contracts/ReputationToken.sol': '16cd8a3b434da6181c28509a63a0bb1d7243502af59921c1b3e665839ff3f349',
 	'solidity/contracts/Zoltar.sol': '3a1eba1ef3de562991eae76d5f90091e85098a15e372a4177bb6ad76dc3393d0',
 	'solidity/contracts/ZoltarQuestionData.sol': '904b4369195f070fa3b04bbcbc1acba529810ffa2da4667569cd9168ac568d65',
 	'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol': 'eeede197094a66df6f292e9ead02a96ccc16fb7c3415056d1a7e2fe6651d6298',
-	'solidity/contracts/statoblast/questions/QuestionLedger.sol': 'e71112d8f527f0f7ae61ed7e703def5e1db8049cf8a68e646690916357d077b9',
+	'solidity/contracts/statoblast/questions/QuestionLedger.sol': '62f6f1a881046d9a4bb0f477af86942eb5972a29a2860fbd3b60294e756cd515',
 	'solidity/contracts/statoblast/questions/QuestionForker.sol': '693947eb78d15b2f176960c6f286a1550d39a7e968b08e18d888bf8d2e115c68',
 	'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol': '366af35e2713a9ff0eb2fc8eb9c6040f0e34d4712215931b3d9a02bafa7b6549',
 	'solidity/contracts/statoblast/tokens/ERC1155.sol': 'b844f1985ddaa7d364d1fa2a4a145a8f8ea1c2506dc625a4c68a485d5148da21',

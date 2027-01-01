@@ -197,7 +197,7 @@ test('titles transaction status from the prepared transaction labels instead of 
 for (const [functionName, title, args] of [
 	['depositWalletRepToEscalationGame', 'Report No · 2\u00a0REP', [2n, 2n * 10n ** 18n]],
 	['settle', 'Settle report #7', [7n]],
-	['withdrawFromEscalationGame', 'Claim reporting deposits', []],
+	['claimDeposits', 'Claim reporting deposits', []],
 	['report', 'Create oracle report', []],
 	['withdrawTo', 'Withdraw oracle balance', []],
 ] satisfies Array<[string, string, bigint[]]>) {

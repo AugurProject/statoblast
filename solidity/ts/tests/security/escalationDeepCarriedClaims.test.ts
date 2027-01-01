@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact } from '../../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { BRANCH_GAS, createE2E, expectedWinningClaim, INVALID, secondLargest, NO, NONE, OUTCOMES, YES, type CarryLeaf } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
+import { simulateDepositClaims, submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 const K = 1_000n * unit
 
@@ -137,7 +137,7 @@ describe('carried claims three generations deep', () => {
 			return leaf
 		}
 		type Claim = ReturnType<typeof e2e.claimFor>
-		const simulate = (pool: Address, outcome: number, claims: readonly Claim[]) => owner.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawForkedEscalationDeposits', args: [outcome, [...claims]], gas: BRANCH_GAS })
+		const simulate = (pool: Address, outcome: number, claims: readonly Claim[]) => simulateDepositClaims(owner, pool, outcome, [...claims], BRANCH_GAS)
 		const origin = e2e.claimFor(leafAt(yes, 0))
 		const middle = e2e.claimFor(leafAt(yes, 5))
 		const latest = e2e.claimFor(leafAt(yes, 8))
@@ -146,7 +146,7 @@ describe('carried claims three generations deep', () => {
 		const misdirected: readonly (readonly [string, Claim, string])[] = [
 			['index past the origin game list', { originGame: game0, depositIndex: 4n }, 'Bad deposit index'],
 			['index past the latest ancestor list', { originGame: childAA.game, depositIndex: 2n }, 'Bad deposit index'],
-			['own local deposit', { originGame: childAAA.game, depositIndex: 0n }, 'Not a carried game'],
+			['index past its own list', { originGame: childAAA.game, depositIndex: 1n }, 'Bad deposit index'],
 			['sibling branch game', { originGame: childAAB.game, depositIndex: 0n }, 'Not a carried game'],
 			['question ledger instead of a game', { originGame: source, depositIndex: 0n }, 'Not a carried game'],
 			['zero address', { originGame: zeroAddress, depositIndex: 0n }, 'Not a carried game'],
@@ -161,7 +161,7 @@ describe('carried claims three generations deep', () => {
 		}
 		// Nothing is payable in any interrupted ancestor.
 		for (const pool of [source, childA.pool, childAA.pool]) {
-			await expect(owner.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow('Question not final')
+			await expect(simulateDepositClaims(owner, pool, YES, [0n])).rejects.toThrow('Question not final')
 			await expect(simulate(pool, YES, [origin])).rejects.toThrow('Question not final')
 		}
 
@@ -182,7 +182,7 @@ describe('carried claims three generations deep', () => {
 				const expected = expectedWinningClaim(leaf.amount, leaf.cumulative, binding, winning)
 				const before = await e2e.rep(child.universe, leaf.depositor)
 				const claim = e2e.claimFor(leaf)
-				const hash = await writeContractAndWait(r6, () => r6.writeContract({ abi: poolArtifact.abi, address: child.pool, functionName: 'withdrawForkedEscalationDeposits', args: [outcome, [claim]], gas: BRANCH_GAS }))
+				const hash = await writeContractAndWait(r6, () => submitDepositClaims(r6, child.pool, outcome, [claim], BRANCH_GAS))
 				gas.push((await r6.getTransactionReceipt({ hash })).gasUsed)
 				expect(await owner.readContract({ ...e2e.game(child.game), functionName: 'isConsumed', args: [leaf.depositId] })).toBe(true)
 				expect((await e2e.rep(child.universe, leaf.depositor)) - before).toBe(expected.payout)
@@ -198,10 +198,10 @@ describe('carried claims three generations deep', () => {
 				paid += expected.payout
 				burn += expected.burn
 			}
-			// Losing local principal settles for nothing before the terminal sweep.
+			// Losing local principal cannot be claimed; the terminal sweep burns it.
 			for (const losing of OUTCOMES) {
 				if (losing === outcome) continue
-				for (const leaf of await e2e.localLeaves(child.game, losing)) expect(await e2e.claimLocal(r6, child.pool, losing, [leaf.localIndex], leaf.depositor)).toBe(0n)
+				for (const leaf of await e2e.localLeaves(child.game, losing)) await expect(simulateDepositClaims(r6, child.pool, losing, [leaf.localIndex])).rejects.toThrow('Not winning outcome')
 			}
 			const residual = await e2e.gameBalance(child.game)
 			expect(residual).toBe(startingBacking - paid - burn)

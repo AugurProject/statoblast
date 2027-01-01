@@ -1,17 +1,22 @@
 import assert from '../../testSupport/simulator/utils/assert'
 import { beforeEach, describe, test } from 'bun:test'
 import type { AnvilWindowEthereum } from '../../testSupport/simulator/AnvilWindowEthereum'
-import type { WriteClient } from '../../testSupport/simulator/utils/clients'
-import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
+import type { Address } from '@zoltar/core-shared/evm/ethereum'
+import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
+import { MAX_UINT256, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
+import { addressString } from '../../testSupport/simulator/utils/bigint'
+import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { getActivationTime, getBalances, getEscalationGameDeposits, getQuestionResolution, readHasReachedNonDecision, readCanTriggerOwnFork, readEscalationGameEndDate, readFinalQuestionResolution } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { statoblast_escalation_EscalationGame_EscalationGame } from '../../types/contractArtifact'
 import { ESCALATION_DURATION, FRESH_FORK_RESPONSE_PERIOD } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: deposits and entry-point guards', () => {
 	const fixture = useEscalationGameFixture()
-	const { readGame, reportBond, nonDecisionThresholdAttoRep, deployEscalationGameTestQuestionLedger, deployEscalationGameWithProofPool, startEscalationFromFork, resumeEscalationFromFork, depositOnOutcome, readGameEventNames, claimLocalDepositViaTestQuestionLedger, startEscalation } = fixture
+	const { readGame, reportBond, nonDecisionThresholdAttoRep, deployEscalationGameTestQuestionLedger, deployEscalationGameWithProofPool, startEscalationFromFork, resumeEscalationFromFork, depositOnOutcome, readGameEventNames, claimLocalDeposit, startEscalation } = fixture
 	let mockWindow: AnvilWindowEthereum
 	let client: WriteClient
 
@@ -148,24 +153,29 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 	})
 
 	test.each([
-		{ name: 'None', outcome: QuestionOutcome.None, depositFirst: true, error: /array out-of-bounds access/ },
-		{ name: 'out of enum range', outcome: 4, depositFirst: false, error: /^execution reverted$/ },
-	])('local claimLocalDeposit reverts when outcome is $name', async ({ outcome, depositFirst, error }) => {
-		const { escalationGameAddress: escalationGame, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-		if (depositFirst) await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
-		await mockWindow.setTime((await getActivationTime(client, escalationGame)) + ESCALATION_DURATION + 1n)
-		await assert.rejects(claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, outcome), error)
-	})
-
-	test('both local and carried withdrawals accept only the question ledger', async () => {
+		{ name: 'losing', outcome: QuestionOutcome.No },
+		{ name: 'None', outcome: QuestionOutcome.None },
+		{ name: 'out of enum range', outcome: 255 },
+	])('a claim on the $name outcome is rejected', async ({ outcome }) => {
 		const { escalationGameAddress: escalationGame, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
 		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, reportBond)
 		await mockWindow.setTime((await getActivationTime(client, escalationGame)) + ESCALATION_DURATION + 1n)
-		await assert.rejects(client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'claimLocalDeposit', args: [0n, QuestionOutcome.Yes] }), /Only question ledger/)
-		await assert.rejects(client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'claimCarriedDeposit', args: [escalationGame, QuestionOutcome.Yes, 0n] }), /Only question ledger/)
-		// The question ledger rejects None first; reaching the game directly, None has no outcome slot.
-		await assert.rejects(claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, QuestionOutcome.None), /array out-of-bounds access/)
-		await claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
-		await assert.rejects(claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, QuestionOutcome.Yes), /Deposit settled/)
+		await assert.rejects(claimLocalDeposit(testQuestionLedgerAddress, 0n, outcome), /Not winning outcome/)
+	})
+
+	test('anyone can claim a final deposit once, and only its depositor is paid', async () => {
+		const { escalationGameAddress: escalationGame, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
+		const depositor = addressString(TEST_ADDRESSES[1])
+		const stranger = createWriteClient(mockWindow, TEST_ADDRESSES[2])
+		await depositOnOutcome(testQuestionLedgerAddress, depositor, QuestionOutcome.Yes, 2n * reportBond)
+		await assert.rejects(submitDepositClaims(stranger, testQuestionLedgerAddress, QuestionOutcome.Yes, [0n]), /Question not final/)
+		await mockWindow.setTime((await getActivationTime(client, escalationGame)) + ESCALATION_DURATION + 1n)
+		const rep = (account: Address) => getERC20Balance(client, getRepTokenAddress(0n), account)
+		const before = { depositor: await rep(depositor), stranger: await rep(stranger.account.address) }
+		await writeContractAndWait(stranger, () => submitDepositClaims(stranger, testQuestionLedgerAddress, QuestionOutcome.Yes, [0n]))
+		assert.strictEqual((await rep(depositor)) - before.depositor, 2n * reportBond)
+		assert.strictEqual(await rep(stranger.account.address), before.stranger)
+		await assert.rejects(claimLocalDeposit(testQuestionLedgerAddress, 0n, QuestionOutcome.Yes), /Deposit settled/)
 	})
 })

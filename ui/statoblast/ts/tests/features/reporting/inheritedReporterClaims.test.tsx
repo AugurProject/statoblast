@@ -15,7 +15,7 @@ import { expectTransactionButtonDisabled, expectTransactionButtonEnabled } from 
 import { waitFor, within } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
 import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
-import { statoblast_questions_QuestionLedger_QuestionLedger as ledgerArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
+import { statoblast_escalation_EscalationGame_EscalationGame as gameArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
 import { InheritedReporterClaims } from '@zoltar/ui-statoblast-shared/features/reporting/components/InheritedReporterClaims.js'
 import type { ActiveReportingDetails, EscalationSide } from '@zoltar/ui-statoblast-shared/types/contracts.js'
 
@@ -106,16 +106,17 @@ function installChain() {
 					if (getContractFunctionName(contracts[0]) === 'questionId') return [1n, game, 3n, origin, 5n, 0n, 1n, ledger]
 					throw new Error('Unexpected reporting multicall')
 				}),
-				estimateContractGas: async (request: { address: Address; args: readonly [number, readonly unknown[]] }) => {
-					chain.estimates.push(request.args[1].length)
-					return await chain.estimate(request.args[1].length)
+				estimateContractGas: async (request: { address: Address; args: readonly [readonly bigint[]] }) => {
+					chain.estimates.push(request.args[0].length)
+					return await chain.estimate(request.args[0].length)
 				},
 			}),
 		createWriteClient: () => {
 			const client = asWriteClient(
 				createMockWriteClient(request => {
-					const { args } = decodeFunctionData({ abi: ledgerArtifact.abi, data: request.data ?? '0x' })
-					const indexes = testDouble<readonly { depositIndex: bigint }[]>(args[1] as object).map(claim => claim.depositIndex)
+					const call = decodeFunctionData({ abi: gameArtifact.abi, data: request.data ?? '0x' })
+					if (call.functionName !== 'claimDeposits') throw new Error(`Unexpected write: ${call.functionName}`)
+					const indexes = call.args[0].map(id => BigInt.asUintN(64, id))
 					chain.sent.push({ gas: request.gas, indexes })
 					for (const index of indexes) chain.consumed.add(index)
 				}, readContract),

@@ -31,6 +31,11 @@ export function reportingDepositConsumedRead(game: Address, outcome: LocatedDepo
 	return { abi: gameArtifact.abi, address: game, functionName: 'isConsumed', args: [escalationDepositId(game, outcome, depositIndex)] } as const
 }
 
+/** Pays winning deposits that `game` holds or carries, each to its own depositor. */
+export function reportingDepositsClaim(game: Address, depositIds: readonly bigint[]) {
+	return { abi: gameArtifact.abi, address: game, functionName: 'claimDeposits', args: [depositIds] } as const
+}
+
 export function reportingPrincipalRead(game: Address, side: Pick<DepositSide, 'depositor' | 'outcome'>) {
 	return { abi: gameArtifact.abi, address: game, functionName: 'getLocalUnresolvedPrincipalByVaultAndOutcome', args: [side.depositor, getReportingOutcomeValue(side.outcome)] } as const
 }

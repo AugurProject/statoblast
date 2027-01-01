@@ -22,6 +22,7 @@ import { manipulatePriceOracle } from '../../testSupport/simulator/utils/contrac
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { sourceGameOf } from '../../testSupport/securityPoolModules'
 import { readLedgerPrice } from '../../testSupport/ledgerPrices'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 describe('Statoblast: native fork reporter registration', () => {
 	const fixture = useSecurityPoolFixture({})
@@ -113,7 +114,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		await fixture.base.mockWindow.setTime(end + 1n)
 		const reporterBefore = await getERC20Balance(owner, token, reporter.account.address)
 		const keeperBefore = await getERC20Balance(owner, token, owner.account.address)
-		await writeContractAndWait(reporter, () => reporter.writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] }))
+		await writeContractAndWait(reporter, () => submitDepositClaims(reporter, sourcePool(), 1, [0n]))
 		expect(await getERC20Balance(owner, token, reporter.account.address)).toBe(reporterBefore + originalEscrow)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperBefore)
 		expect(await escrow()).toBe(0n)
@@ -177,12 +178,12 @@ describe('Statoblast: native fork reporter registration', () => {
 		await fixture.base.mockWindow.setTime(end + 1n)
 		const reporterBefore = await getERC20Balance(owner, token, reporter.account.address)
 		const keeperBefore = await getERC20Balance(owner, token, owner.account.address)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...pool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [claim]] }))
-		await writeContractAndWait(reporter, () => reporter.writeContract({ ...pool, functionName: 'withdrawFromEscalationGame', args: [1, [0n]] }))
+		await writeContractAndWait(owner, () => submitDepositClaims(owner, pool.address, 1, [claim]))
+		await writeContractAndWait(reporter, () => submitDepositClaims(reporter, pool.address, 1, [0n]))
 		expect(await getERC20Balance(owner, token, reporter.account.address)).toBe(reporterBefore + totalEscrow)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperBefore)
 		expect(await escrow()).toBe(0n)
-		await expect(owner.writeContract({ ...pool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [claim]] })).rejects.toThrow('Deposit settled')
+		await expect(submitDepositClaims(owner, pool.address, 1, [claim])).rejects.toThrow('Deposit settled')
 	})
 
 	test.each([false, true])('#1689 public share quote matches same-block redemption after fees (stale: %s)', async stale => {
@@ -222,7 +223,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		const game = await prepareReport()
 		await activateUnrelatedFork(true)
 		expect(await fixture.owner().readContract({ abi: gameArtifact.abi, address: game, functionName: 'getFinalQuestionResolution' })).toBe(3n)
-		await expect(fixture.other().writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] })).rejects.toThrow('Question not final')
+		await expect(submitDepositClaims(fixture.other(), sourcePool(), 1, [0n])).rejects.toThrow('Question not final')
 	})
 
 	test('a reporter claim finalized before a fork stays live and withdrawable in its parent', async () => {
@@ -234,7 +235,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		await createQuestion(owner, question, fixture.base.outcomes)
 		await approveToken(owner, getRepTokenAddress(fixture.base.genesisUniverse), getZoltarAddress())
 		await forkUniverse(owner, fixture.base.genesisUniverse, getQuestionId(question, fixture.base.outcomes))
-		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] }))
+		await writeContractAndWait(fixture.other(), () => submitDepositClaims(fixture.other(), sourcePool(), 1, [0n]))
 	})
 
 	test('the child game replaces the live reporter source as it starts with the source game', async () => {

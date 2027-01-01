@@ -231,14 +231,6 @@ contract EscalationGameProofTestQuestionLedger {
 		fundReporterBalance(carryTotals[0] + carryTotals[1] + carryTotals[2]);
 	}
 
-	function claimCarriedDeposit(address originGame, BinaryOutcomes.BinaryOutcome outcome, uint256 depositIndex) external returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
-		return escalationGame.claimCarriedDeposit(originGame, outcome, depositIndex);
-	}
-
-	function claimLocalDeposit(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) external returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
-		return escalationGame.claimLocalDeposit(depositIndex, outcome);
-	}
-
 	function settleGame() external returns (uint256 burnedAttoRep) {
 		return escalationGame.settleGame();
 	}

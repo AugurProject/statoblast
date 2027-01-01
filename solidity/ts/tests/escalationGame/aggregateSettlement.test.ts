@@ -16,7 +16,7 @@ type GameDeployment = { escalationGameAddress: Address; testQuestionLedgerAddres
 // unclaimed deposits, however small, can delay it, make it dearer or leave it short.
 describe('Escalation Game: aggregate settlement with tiny deposits', () => {
 	const fixture = useEscalationGameFixture()
-	const { readGame, reportBond, deployEscalationGameTestQuestionLedger, deployForkContinuationEscalationGame, resumeEscalationFromFork, depositOnOutcome, claimCarriedDepositViaTestQuestionLedger, claimLocalDepositViaTestQuestionLedger } = fixture
+	const { readGame, reportBond, deployEscalationGameTestQuestionLedger, deployForkContinuationEscalationGame, resumeEscalationFromFork, depositOnOutcome, claimCarriedDeposit, claimLocalDeposit } = fixture
 	const abi = statoblast_escalation_EscalationGame_EscalationGame.abi
 	let mockWindow: AnvilWindowEthereum
 	let client: WriteClient
@@ -102,12 +102,12 @@ describe('Escalation Game: aggregate settlement with tiny deposits', () => {
 		assert.strictEqual(await custody(last), owed, 'only the winner reserve stays')
 		assert.strictEqual((await client.simulateContract({ abi, address: last.escalationGameAddress, functionName: 'settleGame' })).result, 0n)
 
-		const carried = (origin: GameDeployment, index: bigint) => () => claimCarriedDepositViaTestQuestionLedger(last.testQuestionLedgerAddress, origin.escalationGameAddress, QuestionOutcome.Yes, index)
-		const local = (index: bigint, outcome = QuestionOutcome.Yes) => claimLocalDepositViaTestQuestionLedger(last.testQuestionLedgerAddress, index, outcome)
+		const carried = (origin: GameDeployment, index: bigint) => () => claimCarriedDeposit(last.testQuestionLedgerAddress, origin.escalationGameAddress, QuestionOutcome.Yes, index)
+		const local = (index: bigint, outcome = QuestionOutcome.Yes) => claimLocalDeposit(last.testQuestionLedgerAddress, index, outcome)
 		for (const claim of [() => local(1n), carried(root, 2n), carried(middle, 0n), () => local(0n), carried(root, 0n), carried(root, 1n)]) {
-			// A losing claim in between pays nothing and takes nothing from the winners.
+			// A losing claim in between is rejected and takes nothing from the winners.
 			const before = await custody(last)
-			await local(0n, QuestionOutcome.No)
+			await assert.rejects(local(0n, QuestionOutcome.No), /Not winning outcome/)
 			assert.strictEqual(await custody(last), before)
 			await claim()
 			assert.strictEqual(await custody(last), await reserve(last), 'custody and reserve fall together')

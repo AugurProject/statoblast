@@ -67,7 +67,7 @@ export const reviewedActions: Record<string, { title: string; completedTitle: st
 	requestPrice: { title: 'Report a price', completedTitle: priceReportFunded, description: 'Fund and start an oracle price report using your approved REP and WETH.' },
 	approve: { title: 'Approve token spending', completedTitle: 'Token spending approved', description: 'Authorize the listed spending limit; tokens stay in your wallet.' },
 	depositWalletRepToEscalationGame: { title: 'Report outcome', completedTitle: 'Outcome reported', description: reportOutcomeReviewDescription },
-	withdrawFromEscalationGame: { title: settleEscalationDeposits, completedTitle: escalationDepositsSettled, description: 'Claim the selected deposits after resolution.' },
+	claimDeposits: { title: settleEscalationDeposits, completedTitle: escalationDepositsSettled, description: 'Claim the selected deposits after resolution.' },
 	settle: { title: 'Settle report', completedTitle: 'Report settled', description: 'Settle the completed oracle report.' },
 	dispute: { title: 'Dispute report', completedTitle: 'Report disputed', description: 'Fund the counter-report and swap against the current report.' },
 	withdrawTo: { title: 'Withdraw oracle balance', completedTitle: 'Oracle balance withdrawn', description: 'Withdraw your available oracle balance to the recipient.' },

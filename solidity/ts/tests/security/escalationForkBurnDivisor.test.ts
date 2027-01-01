@@ -10,6 +10,7 @@ import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { createWriteClient, type WriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { GENESIS_REPUTATION_TOKEN, TEST_ADDRESSES, MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { deployStandaloneEscalationGame, drainEscalationGameRepForTest } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { ensureZoltarDeployed, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { getERC20Balance, setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as proofTestPoolArtifact, ReputationToken_ReputationToken, statoblast_escalation_EscalationGame_EscalationGame, Zoltar_Zoltar } from '../../types/contractArtifact'
@@ -83,7 +84,7 @@ describe('escalation fork burn divisor solvency', () => {
 		for (const [outcome, amount] of deposits) await writeContractAndWait(client, () => client.writeContract({ abi: proofTestPoolArtifact.abi, address: questionLedger, functionName: 'depositOnOutcome', args: [client.account.address, outcome, amount] }))
 		return escalationGame
 	}
-	const claimCarried = (questionLedger: Address, originGame: Address, outcome: QuestionOutcome, depositIndex: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: proofTestPoolArtifact.abi, address: questionLedger, functionName: 'claimCarriedDeposit', args: [originGame, outcome, depositIndex] }))
+	const claimCarried = (questionLedger: Address, originGame: Address, outcome: QuestionOutcome, depositIndex: bigint) => writeContractAndWait(client, () => submitDepositClaims(client, questionLedger, outcome, [{ originGame, depositIndex }]))
 
 	// Reporter custody, not the game's own token balance, backs a security pool game.
 	const fundReporterBalance = async (questionLedger: Address, amountAttoRep: bigint) => await writeContractAndWait(client, () => client.writeContract({ abi: proofTestPoolArtifact.abi, address: questionLedger, functionName: 'fundReporterBalance', args: [amountAttoRep] }))

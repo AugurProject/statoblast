@@ -9,6 +9,7 @@ import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { createWriteClient, type WriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES, MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { ensureInfraDeployed } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { ensureZoltarDeployed, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { getERC20Balance, setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { ReputationToken_ReputationToken, statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as proofTestPoolArtifact } from '../../types/contractArtifact'
@@ -63,7 +64,7 @@ describe('carried claims name a deposit by its own game and index', () => {
 		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'getFinalQuestionResolution' }), BigInt(QuestionOutcome.Yes))
 	}
 
-	const claim = (grandchild: Game, origin: Address, depositIndex: bigint) => client.writeContract({ abi: proofTestPoolArtifact.abi, address: grandchild.questionLedger, functionName: 'claimCarriedDeposit', args: [origin, QuestionOutcome.Yes, depositIndex] })
+	const claim = (grandchild: Game, origin: Address, depositIndex: bigint) => submitDepositClaims(client, grandchild.questionLedger, QuestionOutcome.Yes, [{ originGame: origin, depositIndex }])
 
 	test('the last reporter can claim through two continuations without settling earlier deposits', async () => {
 		const measure = async (count: bigint) => {

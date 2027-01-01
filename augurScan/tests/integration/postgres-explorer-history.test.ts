@@ -143,7 +143,7 @@ postgresTest('corrects the destination in retained escalation payout snapshots',
 			VALUES (${chainId}, ${blockHash(1)}, ${txHash(1)}, 0, 1, ${game}, 'DepositOnOutcome', '{}'::jsonb, true)`
 		const originalBasis = 'Authenticated leaf allocations. Payouts credit the depositor claim bundle, not a wallet transfer quote.'
 		const currentBasis = 'Payouts transfer REP to the depositor’s wallet on a successful claim.'
-		const positions = [{ depositor: oracle, payout_atto_rep: '142', claim: { originGame: game, depositIndex: '2' } }]
+		const positions = [{ depositor: oracle, payout_atto_rep: '142' }]
 		for (const [number, basis] of [
 			[1, originalBasis],
 			[2, currentBasis],

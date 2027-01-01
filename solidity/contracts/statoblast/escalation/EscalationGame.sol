@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { OutcomeState, ESCALATION_DURATION, Deposit, OutcomeStateView, depositIdOf, MAX_DEPOSITS_PER_OUTCOME } from './EscalationGameTypes.sol';
+import { OutcomeState, ESCALATION_DURATION, Deposit, OutcomeStateView, depositIdOf, splitDepositId, MAX_DEPOSITS_PER_OUTCOME } from './EscalationGameTypes.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 import { Constants } from '../../Constants.sol';
 import { IQuestionLedger } from '../interfaces/IQuestionLedger.sol';
@@ -291,17 +291,16 @@ contract EscalationGame is IEscalationGameEvents {
 		return consumedDeposits[depositId];
 	}
 
-	/// @dev The origin distinguishes equal indexes in different generations.
+	/// @dev The id's origin game distinguishes equal indexes in different generations.
 	/// Each continuation records consumption in its own storage.
-	function _markConsumed(address origin, uint8 outcomeIndex, uint256 depositIndex) private returns (uint256 depositId) {
-		depositId = depositIdOf(origin, outcomeIndex, depositIndex);
+	function _markConsumed(uint256 depositId) private {
 		require(!consumedDeposits[depositId], 'Deposit settled');
 		consumedDeposits[depositId] = true;
 	}
 
 	/// @dev Proves `originGame` is on the canonical forker-installed source chain, stopping at the first ordinary game.
 	/// Forked ancestors have immutable deposit lists. Consumption is local so sibling continuations claim independently.
-	function _consumeCarriedDeposit(uint8 outcomeIndex, address originGame, uint256 depositIndex) internal returns (Deposit memory deposit, uint256 depositId) {
+	function _consumeCarriedDeposit(uint256 depositId, address originGame, uint8 outcomeIndex, uint256 depositIndex) private returns (Deposit memory deposit) {
 		address game = sourceGame;
 		while (game != originGame) {
 			require(game != address(0), 'Not a carried game');
@@ -309,7 +308,7 @@ contract EscalationGame is IEscalationGameEvents {
 		}
 		require(originGame != address(0), 'Not a carried game');
 		deposit = IEscalationGameCarrySource(originGame).getDeposit(BinaryOutcomes.BinaryOutcome(outcomeIndex), depositIndex);
-		depositId = _markConsumed(originGame, outcomeIndex, depositIndex);
+		_markConsumed(depositId);
 		// Callers consume only the final winning outcome, whose effective inherited total is the stored total.
 		OutcomeState storage state = outcomeState[outcomeIndex];
 		require(deposit.amountAttoRep <= state.inheritedUnresolvedTotalAttoRep, 'Carried source low');
@@ -317,13 +316,14 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @dev Callers settle only after finality, so live fork exports never contain spent deposits.
-	function _consumeLocalDeposit(uint8 outcomeIndex, uint256 depositIndex) internal returns (Deposit memory deposit, uint256 depositId) {
+	function _consumeLocalDeposit(uint256 depositId, uint8 outcomeIndex, uint256 depositIndex) private returns (Deposit memory deposit) {
 		OutcomeState storage state = outcomeState[outcomeIndex];
 		require(depositIndex < state.deposits.length, 'Bad deposit index');
 		deposit = state.deposits[depositIndex];
-		depositId = _markConsumed(address(this), outcomeIndex, depositIndex);
+		_markConsumed(depositId);
 		state.localUnresolvedTotalAttoRep -= deposit.amountAttoRep;
 		localUnresolvedPrincipalByDepositor[deposit.depositor][outcomeIndex] -= deposit.amountAttoRep;
+		_emitVaultEscrowUpdated(deposit.depositor);
 	}
 
 	function _getEffectiveInheritedUnresolvedTotalAttoRep(uint8 outcomeIndex, BinaryOutcomes.BinaryOutcome finalResolution) private view returns (uint256) {
@@ -461,36 +461,25 @@ contract EscalationGame is IEscalationGameEvents {
 		return localUnresolvedPrincipalByDepositor[vault][uint8(outcome)];
 	}
 
-	/// @notice Pays a winning claim of `originGame`'s deposit `depositIndex` on `outcome`, carried into this continuation.
-	function claimCarriedDeposit(address originGame, BinaryOutcomes.BinaryOutcome outcome, uint256 depositIndex) external onlyQuestionLedger returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
-		require(_settledOutcome() == outcome, 'Not winning outcome');
-		(Deposit memory deposit, uint256 depositId) = _consumeCarriedDeposit(uint8(outcome), originGame, depositIndex);
-		return _payWinningDeposit(deposit, depositId, outcome);
-	}
-
-	/// @notice Pays this game's own winning deposit. Settlement retired the losing deposits together, so claiming one
-	/// changes nothing and returns a zero payout every time.
-	function claimLocalDeposit(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) external onlyQuestionLedger returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
-		if (_settledOutcome() != outcome) {
-			Deposit[] storage deposits = outcomeState[uint8(outcome)].deposits;
-			require(depositIndex < deposits.length, 'Bad deposit index');
-			return (deposits[depositIndex].depositor, 0, deposits[depositIndex].amountAttoRep);
-		}
-		(Deposit memory deposit, uint256 depositId) = _consumeLocalDeposit(uint8(outcome), depositIndex);
-		_emitVaultEscrowUpdated(deposit.depositor);
-		return _payWinningDeposit(deposit, depositId, outcome);
-	}
-
-	/// @dev The winning outcome, reserving its payouts on the first claim. Surplus stays for `settleGame`.
-	function _settledOutcome() private returns (BinaryOutcomes.BinaryOutcome) {
+	/// @notice Pays winning deposits after the question is final, each to its own depositor. Anyone may call. A deposit id
+	/// (`depositIdOf`) names a deposit of this game or one it carries from an ancestor game. A losing or already claimed
+	/// deposit reverts the whole call.
+	/// @dev The first claim reserves every payout. Surplus stays for `settleGame`.
+	function claimDeposits(uint256[] calldata depositIds) external returns (uint256[] memory paidAttoRep) {
 		if (!settlementInitialized) _reserveWinnings(address(questionLedger()));
-		return settlementOutcome;
+		BinaryOutcomes.BinaryOutcome outcome = settlementOutcome;
+		paidAttoRep = new uint256[](depositIds.length);
+		for (uint256 index = 0; index < depositIds.length; index++) {
+			uint256 depositId = depositIds[index];
+			(address game, uint8 outcomeIndex, uint256 depositIndex) = splitDepositId(depositId);
+			require(outcomeIndex == uint8(outcome), 'Not winning outcome');
+			Deposit memory deposit = game == address(this) ? _consumeLocalDeposit(depositId, outcomeIndex, depositIndex) : _consumeCarriedDeposit(depositId, game, outcomeIndex, depositIndex);
+			paidAttoRep[index] = _payWinningDeposit(deposit, depositId, outcome);
+		}
 	}
 
-	/// @dev Pays a consumed winning deposit and its burn from the reserve; a haircut the fork prepaid spends nothing.
-	function _payWinningDeposit(Deposit memory deposit, uint256 depositId, BinaryOutcomes.BinaryOutcome outcome) private returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
-		depositor = deposit.depositor;
-		originalDepositAmountAttoRep = deposit.amountAttoRep;
+	/// @dev Pays a consumed winning deposit to its depositor and its burn from the reserve; a haircut the fork prepaid spends nothing.
+	function _payWinningDeposit(Deposit memory deposit, uint256 depositId, BinaryOutcomes.BinaryOutcome outcome) private returns (uint256 amountToWithdrawAttoRep) {
 		uint256 burnAmountAttoRep;
 		(amountToWithdrawAttoRep, burnAmountAttoRep) = EscalationGameMath.computeWinningWithdrawal(deposit.amountAttoRep, deposit.cumulativeAmountAttoRep, getBindingCapitalAttoRep(), outcomeState[uint8(outcome)].balanceAttoRep);
 		if (winnerHaircutPaidByFork) {
@@ -499,8 +488,8 @@ contract EscalationGame is IEscalationGameEvents {
 		}
 		winningReserveAttoRep -= amountToWithdrawAttoRep + burnAmountAttoRep;
 		EscalationGameRepCustody.burn(address(questionLedger()), burnAmountAttoRep);
-		emit ClaimDeposit(depositor, outcome, depositId, originalDepositAmountAttoRep, amountToWithdrawAttoRep, burnAmountAttoRep);
-		_transferRep(depositor, amountToWithdrawAttoRep);
+		emit ClaimDeposit(deposit.depositor, outcome, depositId, deposit.amountAttoRep, amountToWithdrawAttoRep, burnAmountAttoRep);
+		_transferRep(deposit.depositor, amountToWithdrawAttoRep);
 	}
 
 	/// @notice Reserves the winners' REP once the question is final and burns everything in custody above it, without waiting

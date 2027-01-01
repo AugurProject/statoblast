@@ -1,5 +1,5 @@
 import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
-import { getEscalationGameDeposits } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { depositIdOf, getEscalationGameDeposits } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { getRepToken } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
@@ -281,17 +281,18 @@ describe('Statoblast: privileged authorization matrix', () => {
 		for (const call of internalDelegateCalls) {
 			await assertUnauthorizedUnchanged(() => attacker.sendTransaction({ to: escalationGame, data: call.data }), /^execution reverted$/)
 		}
+		// Claims are open to anyone, but only once the question is final.
 		await assertUnauthorizedUnchanged(
 			() =>
 				writeContractAndWait(attacker, () =>
 					attacker.writeContract({
 						abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 						address: escalationGame,
-						functionName: 'claimLocalDeposit',
-						args: [0n, QuestionOutcome.Yes],
+						functionName: 'claimDeposits',
+						args: [[depositIdOf(escalationGame, QuestionOutcome.Yes, 0n)]],
 					}),
 				),
-			/Only question ledger/,
+			/Question not final/,
 		)
 	})
 })

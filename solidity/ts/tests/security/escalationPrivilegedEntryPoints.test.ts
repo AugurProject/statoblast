@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { parseAbi, zeroHash, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
+import { simulateDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { BRANCH_GAS, createE2E, INVALID, secondLargest, NO, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 
@@ -123,8 +124,8 @@ describe('privileged and claim-checkpoint entry points are inert', () => {
 			victim: await e2e.rep(A, r2.account.address),
 		})
 
-		/** Every legacy or privileged entry point, tried by an outsider and by a real depositor. */
-		const probe = async (game: Address, phase: string) => {
+		/** Every legacy or privileged entry point, tried by an outsider and by a real depositor. `claimRefusal` is why the public claim refuses `firstLeaf`. */
+		const probe = async (game: Address, phase: string, claimRefusal?: string) => {
 			const before = await state(game)
 			for (const caller of [r6, r2]) {
 				const g = { ...e2e.game(game), account: caller.account.address }
@@ -135,7 +136,6 @@ describe('privileged and claim-checkpoint entry points are inert', () => {
 					['start', () => caller.simulateContract({ ...g, functionName: 'start', args: [1n, 2n] }), 'Only owner'],
 					['startFromFork', () => caller.simulateContract({ ...g, functionName: 'startFromFork', args: [1n, 2n, YES, false, game0] }), 'Only owner'],
 					['resumeFromFork', () => caller.simulateContract({ ...g, functionName: 'resumeFromFork' }), 'Only question ledger'],
-					['claimCarriedDeposit', () => caller.simulateContract({ ...g, functionName: 'claimCarriedDeposit', args: [game0, YES, 0n] }), 'Only question ledger'],
 					['recordDepositFromQuestionLedger', () => caller.simulateContract({ ...g, functionName: 'recordDepositFromQuestionLedger', args: [caller.account.address, YES, K, 1_000n * K] }), 'Only question ledger'],
 					// Selectors that exist only on a delegate are unknown to the game, which has no fallback, so they revert.
 					['removed transferReporterRep', () => caller.simulateContract({ ...viaClaim, functionName: 'transferReporterRep', args: [caller.account.address, K] })],
@@ -147,13 +147,14 @@ describe('privileged and claim-checkpoint entry points are inert', () => {
 					['game-unknown installForkCarry', () => caller.simulateContract({ ...viaDeposit, functionName: 'installForkCarry' })],
 					['game-unknown initializeForkClaimCheckpoint', () => caller.simulateContract({ ...viaClaim, functionName: 'initializeForkClaimCheckpoint', args: [game0] })],
 				]
+				if (claimRefusal !== undefined) await expect(caller.simulateContract({ ...g, functionName: 'claimDeposits', args: [[firstLeaf.depositId]] }), `${phase}: claimDeposits`).rejects.toThrow(claimRefusal)
 				for (const [label, attempt, reason] of attempts) await expect(attempt(), `${phase}: ${label} by ${caller.account.address}`).rejects.toThrow(reason)
 			}
 			expect(await state(game), phase).toEqual(before)
 		}
 
-		await probe(game0, 'frozen parent')
-		await probe(child.game, 'live continuation')
+		await probe(game0, 'frozen parent', 'Question not final')
+		await probe(child.game, 'live continuation', 'Question not final')
 
 		// Removed checkpoint mutations reject both real and invented claim coordinates.
 		const checkpoint = (game: Address, amount: bigint, cumulative: bigint, leafIndex: bigint) => writeContractAndWait(r6, () => r6.writeContract({ abi: claimDelegateArtifact.abi, address: game, functionName: 'processClaimCheckpoint', args: [YES, amount, cumulative, leafIndex, 8n, zeroHash, []], gas: BRANCH_GAS }))
@@ -176,8 +177,8 @@ describe('privileged and claim-checkpoint entry points are inert', () => {
 		const settled = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, secondLargest(balances), balances[YES])
 		const localPaid = await e2e.claimLocal(r6, child.pool, YES, [0n], r2.account.address)
 		expect(settled.paid + localPaid).toBe(90n * K + 48n * K)
-		await probe(child.game, 'partly settled continuation')
-		expect(await e2e.claimLocal(r6, child.pool, NO, [0n], r5.account.address)).toBe(0n)
+		await probe(child.game, 'partly settled continuation', 'Deposit settled')
+		await expect(simulateDepositClaims(r6, child.pool, NO, [0n])).rejects.toThrow('Not winning outcome')
 		// Every deposit has claimed, so its payouts and the 32k haircut have emptied custody.
 		expect(settled.paid + localPaid + 32n * K).toBe(backing)
 		expect(await e2e.gameBalance(child.game)).toBe(0n)

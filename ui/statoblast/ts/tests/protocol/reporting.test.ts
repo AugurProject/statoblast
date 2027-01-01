@@ -5,7 +5,7 @@ import { decodeFunctionData, getAddress, keccak256, zeroAddress, type Address, t
 import { approveOwnForkAdmission, approveReportingRep, forkWithOwnEscalationGame, loadOwnForkAdmission, loadReportingDetails, reportOutcomeInQuestionLedger, withdrawEscalationFromQuestionLedger } from '@zoltar/ui-statoblast-shared/protocol/reporting.js'
 import { loadForkCarriedEscalationDeposits, verifyForkCarriedEscalationClaims, withdrawForkedEscalationDeposits } from '@zoltar/ui-statoblast-shared/protocol/reportingCarriedClaims.js'
 import { escalationDepositId } from '@zoltar/ui-statoblast-shared/protocol/reportingDepositSearch.js'
-import { statoblast_questions_QuestionLedger_QuestionLedger } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
+import { statoblast_escalation_EscalationGame_EscalationGame, statoblast_questions_QuestionLedger_QuestionLedger } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
 import type { TransactionPlanStep, TransactionRequestPreview } from '@zoltar/ui-core-shared/wallet/chainBackend.js'
 import type { EscalationSide } from '@zoltar/ui-statoblast-shared/types/contracts.js'
 import { asWriteClient, createBlockWithTimestamp, createMockWriteClient, createMulticallStub, createReadContractStub, getContractFunctionName, mockTransactionHash } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
@@ -382,6 +382,7 @@ describe('reporting protocol client', () => {
 			() => undefined,
 			async request => {
 				if (request.functionName === 'universeId') return 9n
+				if (request.functionName === 'escalationGame') return escalationGameAddress
 				throw new Error(`Unexpected readContract function: ${request.functionName}`)
 			},
 		)
@@ -399,6 +400,7 @@ describe('reporting protocol client', () => {
 		const client = asWriteClient(createMockWriteClient(() => undefined))
 		client.readContract = createReadContractStub(request => {
 			if (request.functionName === 'universeId') return 9n
+			if (request.functionName === 'escalationGame') return escalationGameAddress
 			throw new Error(`Unexpected read ${request.functionName}`)
 		})
 		client.account = testDouble<typeof client.account>({ address: owner })
@@ -763,7 +765,7 @@ describe('reporting protocol client', () => {
 		await expect(verifyForkCarriedEscalationClaims(client, questionLedgerAddress, vaultAddress, [claim])).rejects.toThrow('Deposit #3 in game 0x000000…0000f1 has already been claimed.')
 	})
 
-	test('withdrawForkedEscalationDeposits helper encodes the origin game and index of each claim', async () => {
+	test('withdrawForkedEscalationDeposits claims each deposit by id in the current game', async () => {
 		let capturedData: Hex | undefined
 		let capturedTo: Address | null | undefined
 		const client = createMockWriteClient(
@@ -778,17 +780,17 @@ describe('reporting protocol client', () => {
 		)
 
 		const sourceGame = getAddress('0x00000000000000000000000000000000000000f1')
-		const result = await withdrawForkedEscalationDeposits(asWriteClient(client), questionLedgerAddress, 'yes', [{ depositor: vaultAddress, originGame: sourceGame, depositIndex: 3n }])
+		const depositId = escalationDepositId(sourceGame, 'yes', 3n)
+		const result = await withdrawForkedEscalationDeposits(asWriteClient(client), questionLedgerAddress, escalationGameAddress, [{ depositor: vaultAddress, depositId }])
 
-		expect(capturedTo).toBe(questionLedgerAddress)
+		expect(capturedTo).toBe(escalationGameAddress)
 		expect(capturedData).toBeDefined()
 		const decodedCall = decodeFunctionData({
-			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
+			abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 			data: capturedData ?? ('0x' satisfies Hex),
 		})
-		expect(decodedCall.functionName).toBe('withdrawForkedEscalationDeposits')
-		expect(decodedCall.args[0]).toBe(1n)
-		expect(decodedCall.args[1]).toEqual([{ originGame: sourceGame, depositIndex: 3n }])
+		expect(decodedCall.functionName).toBe('claimDeposits')
+		expect(decodedCall.args).toEqual([[depositId]])
 		expect(result).toEqual({
 			action: 'settleForkedEscalation',
 			hash: mockTransactionHash,

@@ -10,7 +10,7 @@ import { addressString } from '../testSupport/simulator/utils/bigint'
 import { createWriteClient, type WriteClient, writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { GENESIS_REPUTATION_TOKEN, TEST_ADDRESSES, GENESIS_UNIVERSE } from '../testSupport/simulator/utils/constants'
 import { getNonDecisionThresholdAttoRep } from '../testSupport/simulator/utils/contracts/escalationGame'
-import { withdrawFromEscalationGame } from '../testSupport/simulator/utils/contracts/questionLedger'
+import { claimDeposits } from '../testSupport/simulator/utils/contracts/questionLedger'
 import { addRepToMigrationBalance, forkUniverse, getRepTokenAddress, getTotalTheoreticalSupply, getZoltarAddress, getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion, makeQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -75,7 +75,7 @@ describe('Escalation Game Fork Threshold Test', () => {
 		const repBefore = await capitalBalance()
 		const walletRepBefore = await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)
 		const beforeClaims = await mockWindow.anvilSnapshot()
-		await withdrawFromEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [0n, 1n])
+		await claimDeposits(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [0n, 1n])
 		const afterClaims = async () => ({
 			wallet: await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address),
 			reporterEscrow: await reporterBalance(),
@@ -83,7 +83,7 @@ describe('Escalation Game Fork Threshold Test', () => {
 		})
 		const batched = await afterClaims()
 		await mockWindow.anvilRevert(beforeClaims)
-		for (const index of [1n, 0n]) await withdrawFromEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [index])
+		for (const index of [1n, 0n]) await claimDeposits(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [index])
 		assert.deepStrictEqual(await afterClaims(), batched, 'partitioning and reversing the claims must preserve payouts, reporter escrow and provider capital')
 		assert.deepStrictEqual(await capitalBalance(), repBefore, 'reporter settlement must not create underwriting collateral')
 		assert.strictEqual((await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)) - walletRepBefore, depositAmount, 'a single-sided winner should receive its full principal however low the fork threshold falls')
@@ -99,11 +99,11 @@ describe('Escalation Game Fork Threshold Test', () => {
 		await overrideGenesisTheoreticalSupply(initialSupply)
 		await mockWindow.advanceTime(10n * DAY)
 		const before = await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)
-		await withdrawFromEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [0n])
+		await claimDeposits(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [0n])
 		await overrideGenesisTheoreticalSupply(initialSupply / 20n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: questionLedgerAddresses.escalationGame, functionName: 'settleGame' }))
 		assert.strictEqual(await reporterBalance(), depositAmount / 2n, 'the reserve should cover precisely the remaining claim')
-		await withdrawFromEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [1n])
+		await claimDeposits(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [1n])
 		assert.strictEqual((await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)) - before, depositAmount, 'supply changes must neither enlarge nor shrink the payout')
 		assert.strictEqual(await reporterBalance(), 0n)
 	})
@@ -121,7 +121,7 @@ describe('Escalation Game Fork Threshold Test', () => {
 		const configuredThreshold = await getNonDecisionThresholdAttoRep(client, questionLedgerAddresses.escalationGame)
 		await mockWindow.advanceTime(10n * DAY)
 		const victimWalletBeforeFirstSettlement = await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)
-		await withdrawFromEscalationGame(attacker, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [0n])
+		await claimDeposits(attacker, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [0n])
 		const victimWalletAfterFirstSettlement = await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)
 		assert.strictEqual(victimWalletAfterFirstSettlement - victimWalletBeforeFirstSettlement, firstDeposit, 'a finalized winner settled before the unrelated fork must receive its frozen principal')
 
@@ -153,7 +153,7 @@ describe('Escalation Game Fork Threshold Test', () => {
 		assert.ok(reducedForkThreshold < configuredThreshold, 'real post-fork migration should reduce the live threshold below the finalized game threshold')
 
 		const victimWalletBeforeSecondSettlement = await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)
-		await withdrawFromEscalationGame(attacker, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [1n])
+		await claimDeposits(attacker, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [1n])
 		const victimWalletAfterSecondSettlement = await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)
 		assert.strictEqual(victimWalletAfterSecondSettlement - victimWalletBeforeSecondSettlement, secondDeposit, 'a remaining finalized winner settled after unrelated migration must receive the same frozen principal')
 		assert.strictEqual(await reporterBalance(), 0n, 'late migration must not leave confiscated winner principal in the escalation game')

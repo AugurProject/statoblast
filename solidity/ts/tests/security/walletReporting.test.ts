@@ -6,6 +6,7 @@ import { approveToken, getERC20Balance } from '../../testSupport/simulator/utils
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_escalation_EscalationGame_EscalationGame as gameArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 describe('Wallet reporting without standalone vault backing', () => {
 	const fixture = useSecurityPoolFixture()
@@ -33,7 +34,7 @@ describe('Wallet reporting without standalone vault backing', () => {
 		expect(after.game).not.toBe(zeroAddress)
 		const end = await reporter.readContract({ abi: gameArtifact.abi, address: after.game, functionName: 'getEscalationGameEndDate' })
 		await fixture.base.mockWindow.setTime(end + 1n)
-		await writeContractAndWait(reporter, () => reporter.writeContract({ ...pool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] }))
+		await writeContractAndWait(reporter, () => submitDepositClaims(reporter, pool().address, 1, [0n]))
 		expect(await getERC20Balance(reporter, token(), reporter.account.address)).toBe(before.wallet)
 		expect((await snapshot(reporter)).totals).toEqual(before.totals)
 	})

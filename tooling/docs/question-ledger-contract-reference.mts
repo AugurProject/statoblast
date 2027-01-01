@@ -1,6 +1,6 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const questionLedgerContractReference: ContractReference = {
-	compiledAbiFingerprint: '4983d4223d2cc297bb93c7b39855ef38b1b8197d879d471085d9d4307d084dcc',
+	compiledAbiFingerprint: '79589a4f743832f66016e68f8c1f5c4a9315202ed45bf2df4a5ee332b1838edb',
 	name: 'QuestionLedger',
 	moduleSections: [
 		{
@@ -195,31 +195,6 @@ export const questionLedgerContractReference: ContractReference = {
 			preconditions:
 				'No inherited fixed outcome and universe unforked (`Forked`); question ledger operational (`Pool inactive`); without a game, the question has ended (`Question active`); the game is ordinary or a continuation without a fixed outcome, its provisional resolution is `None`, the outcome is not `None`, the first offer in an ordinary game covers 1.3 times the effective start bond (rounded up to the nearest attoREP and capped at the non-decision threshold), every other offer, including any into a continuation, is positive, and the preview accepts a positive amount within the remaining threshold room, which may be one attoREP short to avoid a tie (`Invalid deposit preview`); the caller balance and allowance to this question ledger cover the accepted REP.',
 			signals: '`EscalationGameSet` when the game is created, then REP `Transfer`, `DepositOnOutcome`, `EscalationSurplusBurned` when the ordinary minimum increases, and `NonDecisionReached` when the deposit reaches non-decision. `QuestionAccountingCheckpoint` with reason Accrual comes last.',
-		},
-		{
-			call: '`withdrawFromEscalationGame(outcome, depositIndexes)`',
-			caller: 'Anyone, for one recorded depositor',
-			effect: 'Settles the supplied local deposit indexes. Payout goes to the recorded owner; losing claims receive no REP.',
-			declarations: [
-				{
-					name: 'withdrawFromEscalationGame',
-				},
-			],
-			preconditions: 'Operational question and final outcome; unresolved parent claims follow the child settlement path.',
-			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
-		},
-		{
-			call: '`withdrawForkedEscalationDeposits(outcome, deposits)`',
-			caller: 'Anyone, for one recorded depositor',
-			effect:
-				'Claims winning deposits the continuation carries from ancestor games without migrating every reporter. Each entry is a `CarriedDeposit { originGame, depositIndex }` naming the ancestor game that accepted the deposit and its index there on `outcome`; the game checks that `originGame` is in its `sourceGame` chain. Payouts go to the recorded owner.',
-			declarations: [
-				{
-					name: 'withdrawForkedEscalationDeposits',
-				},
-			],
-			preconditions: 'Operational finalized question; every entry names a carried, unconsumed deposit on the final outcome; one depositor per batch.',
-			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
 		},
 		{
 			call: '`updateSettlementCollateral()`',

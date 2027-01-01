@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test'
-import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_questions_QuestionForker_QuestionForker as forkerArtifact } from '../../types/contractArtifact'
+import { statoblast_questions_QuestionForker_QuestionForker as forkerArtifact } from '../../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
 import { BRANCH_GAS, createE2E, INVALID, secondLargest, NO, NONE, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 import { getZoltarNonDecisionThreshold } from '../../testSupport/simulator/utils/contracts/zoltar'
+import { simulateDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 const K = 1_000n * unit
 
@@ -142,7 +143,7 @@ describe('lazy materialization and a second escalated question keep reporter cla
 		const AA = await e2e.startAndActivateBranch(A, YES)
 		expect(await e2e.rep(AA, ledger)).toBe(0n)
 		expect(await e2e.rep(U0, ledger)).toBe(0n)
-		await expect(owner.simulateContract({ abi: poolArtifact.abi, address: source, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow('Question not final')
+		await expect(simulateDepositClaims(owner, source, YES, [0n])).rejects.toThrow('Question not final')
 	})
 
 	test('two escalated questions: one forks the universe through its own game, the other continues and settles in a child', async () => {
