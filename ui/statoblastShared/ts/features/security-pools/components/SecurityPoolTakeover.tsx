@@ -105,7 +105,7 @@ function TakeoverAmounts({ snapshot, source, projected, disabled, onUse }: { sna
 	)
 }
 
-type ReviewTarget = Pick<LiquidationTarget, 'epoch' | 'position' | 'liquidationEpoch'> & { source: ReturnType<typeof securityPoolTakeoverSource> }
+type ReviewTarget = Pick<LiquidationTarget, 'epoch' | 'position'> & { source: ReturnType<typeof securityPoolTakeoverSource> }
 
 function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, positionId: bigint, build: (target: ReviewTarget) => { data: `0x${string}` }, compare: (target: ReviewTarget) => readonly ReviewRow[]) {
 	let rows: readonly ReviewRow[] = []
@@ -113,7 +113,7 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 		const blockNumber = block ?? (await client.getBlock()).number
 		if (typeof blockNumber !== 'bigint') throw new Error(currentStateCheckFailed)
-		const [epoch, [, totalCommitmentRawCollateral], { position, demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget, liquidationEpoch }] = await Promise.all([
+		const [epoch, [, totalCommitmentRawCollateral], { position, demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget }] = await Promise.all([
 			client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'latestObservationEpoch', blockNumber }),
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'totals', blockNumber }),
 			readTakeoverTerms(client, snapshot, positionId, blockNumber),
@@ -123,7 +123,7 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		if (liquidationTerms[0] === 0n) throw new Error(changedSinceReview)
 		const source = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget }, snapshot.owner)
 		if (source.minimumBlocked !== expected.source.minimumBlocked || source.healthy !== expected.source.healthy) throw new Error(changedSinceReview)
-		return { epoch, position, liquidationEpoch, source }
+		return { epoch, position, source }
 	}
 	let baseline = expected
 	return {
@@ -326,7 +326,7 @@ export function SecurityPoolTakeover({
 				commitment,
 				minimumTakeoverReward,
 				maximumOwnAttoRep,
-				bounds: { maximumOwnerPrincipal, maximumOwnerCommitment, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, expectedAcceptedPriceEpoch: target.epoch, liquidationEpoch: target.liquidationEpoch },
+				bounds: { maximumOwnerPrincipal, maximumOwnerCommitment, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, expectedAcceptedPriceEpoch: target.epoch },
 			}
 		}
 		const build = (target: ReviewTarget) => buildSecurityPoolCapitalTakeOverWithBoundsRequest(legFor(target))

@@ -80,16 +80,6 @@ test('a settlement that lost its race expires without using the takeover revert 
 	await expect(resolve(0n, 100n)).rejects.not.toBeInstanceOf(FinalizedTakeoverExpired)
 })
 
-test.each([0n, 1n])('a takeover expires only when its named liquidation start is no longer valid (epoch at receipt %s)', async epoch => {
-	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
-	receipt.status = 'reverted'
-	receipt.blockNumber = 123n
-	const fixture = securityPoolClient({ latestObservationEpoch: 2n, liquidationStarted: 5n, repairSource: { epoch } })
-	receipt.blockHash = fixture.observation.snapshot.blockHash
-	const reason = await explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1, MULTICALL)
-	expect(reason).toBe(epoch === 0n ? 'Target liquidation start changed' : undefined)
-})
-
 test.each(['takeOverWithBounds', 'takeOverBatch', 'takeOverRepairAuctionBid'] as const)('%s expires when another provider restores pool backing after signing', async action => {
 	const { intent, receipt } = await securityPoolReceiptIntent(action)
 	receipt.status = 'reverted'

@@ -21,8 +21,6 @@ abstract contract SecurityPoolCapitalState {
 		uint256 maximumOwnerCommitment;
 		uint256 expectedTargetHealthFactorBps;
 		uint256 expectedAcceptedPriceEpoch;
-		/// @dev The report that started the source's liquidation, found off-chain and checked by the commitment index. Zero names the latest.
-		uint64 liquidationEpoch;
 	}
 
 	// The three amounts and exposure bounds have the same static ABI layout

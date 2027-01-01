@@ -190,8 +190,7 @@ describe('Statoblast: a negligible shortage does not age the reward for a later 
 		await wrapWeth(keeper, 10n * unit)
 		await approveToken(keeper, await keeper.readContract({ ...feed, functionName: 'weth' }), feed.address)
 		await approveToken(keeper, await keeper.readContract({ ...feed, functionName: 'reputationToken' }), feed.address)
-		const liquidationEpoch = BigInt((await owner.readContract({ ...index, functionName: 'liquidationTerms', args: [positionId] }))[7])
-		const bounds = { maximumOwnerPrincipal: 10n ** 30n, maximumOwnerCommitment: 10n ** 30n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n, liquidationEpoch }
+		const bounds = { maximumOwnerPrincipal: 10n ** 30n, maximumOwnerCommitment: 10n ** 30n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n }
 		const data = encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [positionId, 100n * unit, 0n, 10n ** 30n, bounds] })
 		const batch = { gasLimit: 3_100_000n, minimumPrice: 0n, maximumPrice: 10n * unit, deadline: (await keeper.getBlock()).timestamp + 2_000n, operations: [{ gasLimit: 3_000_000n, data }] }
 		const bounty = 3n * (await keeper.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))

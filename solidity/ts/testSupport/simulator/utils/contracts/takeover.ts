@@ -10,16 +10,10 @@ export async function liquidationProgress(client: WriteClient, commitmentIndex: 
 	return { elapsed, paidAttoRep }
 }
 
-/** The liquidation start to name in a takeover. Zero, for a position nobody can take over yet, stands for the report that carries the takeover. */
-export async function liquidationEpochOf(client: WriteClient, underwriterLedger: Address, positionId: bigint) {
-	const commitments = await client.readContract({ abi: capitalArtifact.abi, address: underwriterLedger, functionName: 'commitmentIndex' })
-	return (await client.readContract({ abi: indexArtifact.abi, address: commitments, functionName: 'liquidationTerms', args: [positionId] }))[7]
-}
-
 /** Snapshot quote identity for tests of takeover mechanics; consent-limit tests supply explicit bounds. */
 export async function takeoverRequest(client: WriteClient, underwriterLedger: Address, positionId: bigint, commitment: bigint, minimumTakeoverReward: bigint, maximumOwnAttoRep: bigint) {
 	const capital = { abi: capitalArtifact.abi, address: underwriterLedger }
-	const [owner, epoch, liquidationEpoch] = await Promise.all([client.readContract({ ...capital, functionName: 'ownerAccount', args: [client.account.address] }), readLedgerPrice(client, capital.address, 'epoch'), liquidationEpochOf(client, underwriterLedger, positionId)])
+	const [owner, epoch] = await Promise.all([client.readContract({ ...capital, functionName: 'ownerAccount', args: [client.account.address] }), readLedgerPrice(client, capital.address, 'epoch')])
 	return buildSecurityPoolCapitalTakeOverWithBoundsRequest({
 		owner: client.account.address,
 		underwriterLedger,
@@ -32,7 +26,6 @@ export async function takeoverRequest(client: WriteClient, underwriterLedger: Ad
 			maximumOwnerCommitment: (1n << 256n) - 1n,
 			expectedTargetHealthFactorBps: owner.targetHealthFactorBps || 10_000n,
 			expectedAcceptedPriceEpoch: epoch,
-			liquidationEpoch,
 		},
 	})
 }

@@ -41,7 +41,6 @@ export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested
 			sourceCommitment: position.commitment,
 			reward: fill.takeoverReward,
 			minimumReward,
-			liquidationEpoch: state.liquidationEpoch,
 			resultingCommitment: commitment,
 			resultingPledge: principal,
 			requiredPledge: required,
@@ -63,7 +62,7 @@ export function reportTakeoverData(owner: Address, underwriterLedger: Address, p
 		minimumTakeoverReward: preview.minimumReward,
 		maximumOwnAttoRep: preview.maximumOwnAttoRep,
 		// Zero accepts the epoch that this report creates. The report's price range bounds the price instead.
-		bounds: { maximumOwnerPrincipal: preview.maximumOwnerPrincipal, maximumOwnerCommitment: preview.resultingCommitment, expectedTargetHealthFactorBps: preview.targetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, liquidationEpoch: preview.liquidationEpoch },
+		bounds: { maximumOwnerPrincipal: preview.maximumOwnerPrincipal, maximumOwnerCommitment: preview.resultingCommitment, expectedTargetHealthFactorBps: preview.targetHealthFactorBps, expectedAcceptedPriceEpoch: 0n },
 	}).data
 }
 
@@ -72,7 +71,6 @@ export function reportTakeoverStillFits(signed: ReportTakeoverPreview, latest: R
 	return (
 		latest.sourceCommitment >= signed.commitment &&
 		latest.reward >= signed.minimumReward &&
-		latest.liquidationEpoch === signed.liquidationEpoch &&
 		latest.uncertainty === signed.uncertainty &&
 		latest.targetHealthFactorBps === signed.targetHealthFactorBps &&
 		latest.maximumOwnAttoRep <= signed.maximumOwnAttoRep &&

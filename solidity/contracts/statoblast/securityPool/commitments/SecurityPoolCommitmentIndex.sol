@@ -353,25 +353,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return nodes[id].commitment != 0 && repairPrice > _healthPrice(id);
 	}
 
-	/// @dev Check the report that a caller names as the start of a liquidation, or return zero. The position
-	/// must be short at that report but not at the one before it, unless the position was resolved in between.
-	/// This keeps a caller from naming a later report of the same shortage to redirect the reporter fee.
-	/// A report that fully backed the position resolved it, so no start before that report is valid.
-	/// If the named report is no longer kept, the first valid start takes its place,
-	/// so dropping the report that a caller just read does not fail its takeover.
-	/// The first paid fill pins its start for later ones, as long as every report since the latest change is kept. Zero names the latest report, for a takeover
-	/// attached to a report whose number is not known yet. A partial repair does not change which reports qualify.
-	function _liquidationEpoch(uint96 id, uint64 named) private view returns (uint64) {
+	/// @dev The report that started the open liquidation, or zero while none is open. It is the first kept report since the
+	/// last resolution whose liquidation price was above the health price. A later breach of the same shortage never replaces
+	/// it, even after a report in between at which the position was short but not in breach (#2221).
+	/// The first paid fill pins the start for later ones, as long as every report since the latest change is kept.
+	/// The search reads at most PRICE_HISTORY reports.
+	function _liquidationEpoch(uint96 id) private view returns (uint64) {
 		if (!isShort(id)) return 0;
 		(uint64 pinnedEpoch, uint64 resolvedEpoch, uint256 threshold) = _startRule(id);
-		if (pinnedEpoch != 0) return pinnedEpoch;
-		if (named == 0) named = latestObservationEpoch;
-		uint64 oldest = _oldestEpoch();
-		if (named < oldest) return _firstBreach(resolvedEpoch, threshold);
-		if (named <= resolvedEpoch || named > latestObservationEpoch) return 0;
-		if (_liquidationPriceAt(named) <= threshold) return 0;
-		if (named != oldest && named - 1 != resolvedEpoch && _liquidationPriceAt(named - 1) > threshold) return 0;
-		return named;
+		return pinnedEpoch != 0 ? pinnedEpoch : _firstBreach(resolvedEpoch, threshold);
 	}
 
 	/// @dev The pinned start, the last resolution and the health price that later reports are checked against.
@@ -400,13 +390,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (recovery != 0) _resolveAt(positions[id], recovery);
 	}
 
-	/// @dev The start that vests the most, for clients to name in a takeover.
-	function _findLiquidationEpoch(uint96 id) private view returns (uint64) {
-		if (!isShort(id)) return 0;
-		(uint64 pinnedEpoch, uint64 resolvedEpoch, uint256 threshold) = _startRule(id);
-		return pinnedEpoch != 0 ? pinnedEpoch : _firstBreach(resolvedEpoch, threshold);
-	}
-
 	struct RepairSource {
 		address owner;
 		uint64 epoch;
@@ -421,21 +404,21 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 reporterBudgetAttoRep;
 	}
 
-	/// @notice Price, relief, clock, past payments, the most this position can still pay the reporter, the start to name
-	/// and when its clock began, for one quote. All zero while no liquidation is open. If a start is older than
+	/// @notice Price, relief, clock, past payments, the most this position can still pay the reporter, the report that
+	/// started the liquidation and when its clock began, for one quote. All zero while no liquidation is open. If a start is older than
 	/// every kept report, its price is that of the oldest one, and the clock began no earlier than that one.
-	/// @dev For clients only; see `_findLiquidationEpoch`.
+	/// @dev For clients only.
 	function liquidationTerms(uint96 id) external view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep, uint64 liquidationEpoch, uint48 started) {
-		RepairSource memory source = repairSource(id, _findLiquidationEpoch(id));
+		RepairSource memory source = repairSource(id);
 		if (source.epoch == 0) return (0, 0, 0, 0, 0, address(0), 0, 0, 0);
 		uint64 oldest = _oldestEpoch();
 		return (_liquidationPriceAt(source.epoch > oldest ? source.epoch : oldest), source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.epoch, _clockStart(source.epoch));
 	}
 
 	/// @dev Between this quote and `takeOver` the ledger only claims the receiver's fees, which changes no REP, commitment
-	/// or backing. An invalid `named` start returns no epoch.
-	function repairSource(uint96 id, uint64 named) public view returns (RepairSource memory source) {
-		source.epoch = _liquidationEpoch(id, named);
+	/// or backing. Without an open liquidation the epoch is zero.
+	function repairSource(uint96 id) public view returns (RepairSource memory source) {
+		source.epoch = _liquidationEpoch(id);
 		if (source.epoch == 0) return source;
 		Account memory account = accountOf(id);
 		source.owner = account.owner;

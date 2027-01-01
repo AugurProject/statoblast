@@ -55,7 +55,7 @@ describe('leftover REP of a fork branch', () => {
 		const observation = await loadSecurityPoolObservation(reader, settings, e2e.account(5).account.address, scope, await reader.getBlockNumber())
 		const position = observation.positions.find(candidate => candidate.owner === e2e.account(1).account.address)
 		if (position === undefined) throw new Error('Position missing')
-		expect(position).toMatchObject({ rep: 320n * unit, commitment: 100n * unit, liquidationStarted: 0n, liquidationEpoch: 0n })
+		expect(position).toMatchObject({ rep: 320n * unit, commitment: 100n * unit, liquidationStarted: 0n })
 		expect(observation.snapshot).toMatchObject({ totalPledgedAttoRep: 2_420n * unit, healthyCommitmentRawCollateral: 700n * unit })
 		expect(securityPoolTakeoverPlan(observation, position, settings, 0n, true).plan).toBeUndefined()
 		expect(reportCandidates(observation, (unit * 3n) / 2n).map(({ id }) => id)).not.toContain(position.id)

@@ -16,7 +16,7 @@ describe('Bounded takeover bundles', () => {
 		await f.price(2n * E)
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
 		const epoch = await readLedgerPrice(f.client(), f.capital.address, 'epoch')
-		const bounds = { maximumOwnerPrincipal: 650n * E, maximumOwnerCommitment: 200n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch: 0n }
+		const bounds = { maximumOwnerPrincipal: 650n * E, maximumOwnerCommitment: 200n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch }
 		const legs = ids.map(positionId => ({ positionId, commitment: 100n * E, minimumTakeoverReward: 1n, maximumOwnAttoRep: 400n * E, bounds }))
 		return { owner: f.client(2).account.address, underwriterLedger: f.capital.address, legs }
 	}
@@ -50,7 +50,7 @@ describe('Bounded takeover bundles', () => {
 		if (!smaller) throw new Error('Expected a smaller repair')
 		const sender = f.client(1)
 		const epoch = await readLedgerPrice(sender, f.capital.address, 'epoch')
-		const bounds = { maximumOwnerPrincipal: 60n * minimum, maximumOwnerCommitment: 25n * minimum, expectedTargetHealthFactorBps: 10000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch: 0n }
+		const bounds = { maximumOwnerPrincipal: 60n * minimum, maximumOwnerCommitment: 25n * minimum, expectedTargetHealthFactorBps: 10000n, expectedAcceptedPriceEpoch: epoch }
 		const account = { owner: sender.account.address, underwriterLedger: f.capital.address }
 		// The first repair changes the rounded allowance for the second source.
 		// Only the batch needs a small margin below the standalone quote.
