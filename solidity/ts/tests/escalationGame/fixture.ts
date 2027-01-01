@@ -7,7 +7,7 @@ import { createWriteClient, writeContractAndWait, type WriteClient } from '../..
 import { TEST_ADDRESSES, MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
-import { deployStandaloneEscalationGame, depositIdOf, getDisputeBacking, getEscrowedRepByVault, getStartTime, readCarryTotal, readIsDepositConsumed, readTimeSinceStartFromAttritionCost, toGameNativeTime } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { deployStandaloneEscalationGame, depositIdOf, getDisputeBacking, getEscrowedRepByVault, getStartTime, readUnclaimedPrincipal, readIsDepositConsumed, readTimeSinceStartFromAttritionCost, toGameNativeTime } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { ensureZoltarDeployed, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { ensureInfraDeployed } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
@@ -24,7 +24,7 @@ export function useEscalationGameFixture() {
 	let mockWindow: AnvilWindowEthereum
 	let client: WriteClient
 	const carryHelpers = createEscalationGameCarryHelpers(() => client)
-	const { assertOutcomeCarryTotalsMatchComponents } = carryHelpers
+	const { assertBalancesMatchLineageDeposits } = carryHelpers
 	const reportBond = 1n * 10n ** 18n
 	const nonDecisionThresholdAttoRep = 1000n * 10n ** 18n
 	const recursiveResolutionTargetCost = (25n * reportBond) / 10n
@@ -187,8 +187,8 @@ export function useEscalationGameFixture() {
 		const escrowedDeposits = deposits.filter(deposit => deposit.escrowed)
 		const activeCarryTotal = activeCarryDeposits.reduce((total, deposit) => total + deposit.amountAttoRep, 0n)
 		await assertEscrowAccounting(escalationGameAddress, custodyAttoRep ?? escrowedDeposits.reduce((total, deposit) => total + deposit.amountAttoRep, 0n))
-		await assertOutcomeCarryTotalsMatchComponents(escalationGameAddress)
-		assert.strictEqual(await readCarryTotal(client, escalationGameAddress, QuestionOutcome.Yes), activeCarryTotal, 'active local Yes commitments should match carry total')
+		await assertBalancesMatchLineageDeposits(escalationGameAddress)
+		assert.strictEqual(await readUnclaimedPrincipal(client, escalationGameAddress, QuestionOutcome.Yes), activeCarryTotal, 'active local Yes deposits should be the unclaimed principal')
 
 		for (const vault of vaults) {
 			const expectedVaultTotal = escrowedDeposits.filter(deposit => deposit.vault === vault).reduce((total, deposit) => total + deposit.amountAttoRep, 0n)

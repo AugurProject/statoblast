@@ -245,21 +245,9 @@ contract EscalationGame is IEscalationGameEvents {
 	// Deposits and inherited principal
 	function getOutcomeState(BinaryOutcomes.BinaryOutcome outcome) external view returns (OutcomeStateView memory stateView) {
 		if (outcome == BinaryOutcomes.BinaryOutcome.None) return stateView;
-		uint8 outcomeIndex = uint8(outcome);
-		OutcomeState storage state = outcomeState[outcomeIndex];
+		OutcomeState storage state = outcomeState[uint8(outcome)];
 		stateView.balanceAttoRep = state.balanceAttoRep;
-		stateView.inheritedUnresolvedTotalAttoRep = _getEffectiveInheritedUnresolvedTotalAttoRep(outcomeIndex, getFinalQuestionResolution());
-		stateView.localUnresolvedTotalAttoRep = _isRetiredOutcome(outcomeIndex) ? 0 : state.localUnresolvedTotalAttoRep;
 		stateView.depositCount = state.deposits.length;
-	}
-
-	/// @notice Per-outcome principal a fork continuation of this game inherits: carried plus local, unconsumed.
-	function getCarryTotalsAttoRep() public view returns (uint256[3] memory carryTotalsAttoRep) {
-		BinaryOutcomes.BinaryOutcome finalResolution = getFinalQuestionResolution();
-		for (uint8 outcomeIndex = 0; outcomeIndex < 3; outcomeIndex++) {
-			if (_isRetiredOutcome(outcomeIndex)) continue;
-			carryTotalsAttoRep[outcomeIndex] = _getEffectiveInheritedUnresolvedTotalAttoRep(outcomeIndex, finalResolution) + outcomeState[outcomeIndex].localUnresolvedTotalAttoRep;
-		}
 	}
 
 	/// @notice This game's own deposit `depositIndex` on `outcome`, as accepted; consumption is tracked by `isConsumed`.
@@ -309,27 +297,16 @@ contract EscalationGame is IEscalationGameEvents {
 		require(originGame != address(0), 'Not a carried game');
 		deposit = IEscalationGameCarrySource(originGame).getDeposit(BinaryOutcomes.BinaryOutcome(outcomeIndex), depositIndex);
 		_markConsumed(depositId);
-		// Callers consume only the final winning outcome, whose effective inherited total is the stored total.
-		OutcomeState storage state = outcomeState[outcomeIndex];
-		require(deposit.amountAttoRep <= state.inheritedUnresolvedTotalAttoRep, 'Carried source low');
-		state.inheritedUnresolvedTotalAttoRep -= deposit.amountAttoRep;
 	}
 
 	/// @dev Callers settle only after finality, so live fork exports never contain spent deposits.
 	function _consumeLocalDeposit(uint256 depositId, uint8 outcomeIndex, uint256 depositIndex) private returns (Deposit memory deposit) {
-		OutcomeState storage state = outcomeState[outcomeIndex];
-		require(depositIndex < state.deposits.length, 'Bad deposit index');
-		deposit = state.deposits[depositIndex];
+		Deposit[] storage deposits = outcomeState[outcomeIndex].deposits;
+		require(depositIndex < deposits.length, 'Bad deposit index');
+		deposit = deposits[depositIndex];
 		_markConsumed(depositId);
-		state.localUnresolvedTotalAttoRep -= deposit.amountAttoRep;
 		localUnresolvedPrincipalByDepositor[deposit.depositor][outcomeIndex] -= deposit.amountAttoRep;
 		_emitVaultEscrowUpdated(deposit.depositor);
-	}
-
-	function _getEffectiveInheritedUnresolvedTotalAttoRep(uint8 outcomeIndex, BinaryOutcomes.BinaryOutcome finalResolution) private view returns (uint256) {
-		OutcomeState storage state = outcomeState[outcomeIndex];
-		if (finalResolution != BinaryOutcomes.BinaryOutcome.None && uint8(finalResolution) != outcomeIndex) return 0;
-		return state.inheritedUnresolvedTotalAttoRep;
 	}
 
 	/// @dev Settlement retires all losing principal at once and reserves the winners' REP. Winning deposits, local and
@@ -350,16 +327,14 @@ contract EscalationGame is IEscalationGameEvents {
 		emit GameSettlementInitialized(outcome, winningPrincipal, winningReserveAttoRep);
 	}
 
-	/// @dev Copies per-outcome carry and resolution balances from the source named by the forker's reporter ledger lookup.
+	/// @dev Copies the per-outcome balances from the source named by the forker's reporter ledger lookup. The forker rejects
+	/// a final source and only a final game pays claims, so each balance is the principal of every deposit this game carries.
 	/// The source and its ancestors are frozen by their universe forks; claims read deposits from those games.
 	function _installForkCarry() internal {
 		address source = sourceGame;
-		uint256[3] memory carryTotalsAttoRep = IEscalationGameCarrySource(source).getCarryTotalsAttoRep();
-		uint256[3] memory resolutionBalancesAttoRep = IEscalationGameCarrySource(source).getOutcomeBalancesAttoRep();
+		uint256[3] memory balancesAttoRep = IEscalationGameCarrySource(source).getOutcomeBalancesAttoRep();
 		for (uint8 index = 0; index < 3; index++) {
-			OutcomeState storage state = outcomeState[index];
-			state.balanceAttoRep = resolutionBalancesAttoRep[index];
-			state.inheritedUnresolvedTotalAttoRep = carryTotalsAttoRep[index];
+			outcomeState[index].balanceAttoRep = balancesAttoRep[index];
 		}
 		cachedFinalityElapsed = computeCurveFinalityElapsed();
 		if (hasReachedNonDecision()) emit InheritedThresholdTie(source);
@@ -398,7 +373,6 @@ contract EscalationGame is IEscalationGameEvents {
 		require(depositIndex < MAX_DEPOSITS_PER_OUTCOME, 'Deposit index high');
 		depositId = depositIdOf(address(this), outcomeIndex, depositIndex);
 		selectedOutcomeState.deposits.push(Deposit({ depositor: depositor, amountAttoRep: amountAttoRep, cumulativeAmountAttoRep: expectedCumulativeRepAmountAttoRep }));
-		selectedOutcomeState.localUnresolvedTotalAttoRep += amountAttoRep;
 
 		emit DepositOnOutcome(depositor, outcome, amountAttoRep, depositIndex, expectedCumulativeRepAmountAttoRep, _escrowedRepOfDepositor(depositor));
 		if (hasReachedNonDecision()) emit NonDecisionReached(EscalationGameRepCustody.securityPoolTime(address(questionLedger())));
