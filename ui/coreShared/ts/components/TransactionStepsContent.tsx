@@ -64,7 +64,7 @@ type Workflow = NonNullable<typeof transactionSteps.value>
 
 function TransactionStepLifecycle({ current, detail, close }: { current: Workflow['steps'][number]; detail: string | undefined; close: () => void }) {
 	const hash = current.hash
-	const dropped = hash !== undefined && transactionActivity.value.entries.some(entry => entry.hash === hash && entry.status === 'failed' && entry.failureKind === 'dropped')
+	const dropped = hash !== undefined && transactionActivity.value.entries.some(entry => entry.hash === hash && (entry.status === 'expired' || (entry.status === 'failed' && entry.failureKind === 'dropped')))
 	const [now, setNow] = useState(Date.now)
 	const [showTracking, setShowTracking] = useState(false)
 	const stateRef = useRef<HTMLDivElement>(null)
@@ -381,7 +381,12 @@ export function TransactionStepsContent({ actionsFirst = false, cancelable = tru
 			/>
 		)
 	} else {
-		reviewContent = <TransactionFundingSummary funding={funding} totalAttoEth={totalEth} outcome={outcome} />
+		reviewContent = (
+			<>
+				<TransactionFundingSummary funding={funding} totalAttoEth={totalEth} outcome={outcome} />
+				<TransactionObjectContext items={current.reviewRows?.map(row => ({ ...row, value: <TransactionDetailText value={row.value} longAbbreviation /> })) ?? []} />
+			</>
+		)
 	}
 	const actions = (
 		<TransactionStepsActions

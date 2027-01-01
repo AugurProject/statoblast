@@ -344,16 +344,21 @@ describe('state projections', () => {
 		const cases = [
 			['ReportOperationAttempted', { reportId: '7', sponsor: vault, operationIndex: '0', success: true }, 'oracle', 'price-feed', pool.toLowerCase()],
 			['SecurityPoolDeployed', { securityPool: vault, creator: pool }, 'risk', 'security-pool', vault.toLowerCase()],
-			['RepairAuctionOpened', { closesAt: '9', lotRawCollateral: atomic(1n), targetLots: '2', inventoryAttoRep: atomic(4n), conservativePrice: '1', minimumCollateralAttoRepPerLot: atomic(2n), maximumBidAttoRepPerLot: atomic(3n) }, 'auction', 'auction', pool.toLowerCase()],
+			['RepairAuctionOpened', { closesAt: '9', lotRawCollateral: atomic(1n), targetLots: '2', inventoryAttoRep: atomic(4n), maximumBidAttoRepPerLot: atomic(3n) }, 'auction', 'auction', pool.toLowerCase()],
 		] as const
 		for (const [name, data, domain, entityType, entityIdentity] of cases) expect(projectionsFrom(log(name, data)).at(-1)).toMatchObject({ type: 'domainEvent', domain, entityType, entityIdentity, semanticEventKind: name })
 	})
 
 	test('a materialized auction bid belongs to the bidder whose account received its lots', () => {
 		expect(projectionsFrom(log('RepairAuctionBidClaimed', { bidId: '4', bidder: vault, positionId: '3', principal: '70', commitment: '10' })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
+		expect(projectionsFrom(log('ReporterFeePaid', { sourceId: '3', reporter: vault, amountAttoRep: 1n.toString() })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
 		expect(projectionsFrom(log('RepairAuctionBidIsolated', { bidId: '4', bidder: vault, positionId: '3' })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
 		// The auction position is the auction adapter's aggregate position, identified by its position id.
 		expect(projectionsFrom(log('UnclaimedAuctionPositionInstalled', { adapter: vault, positionId: '3', lots: '1', repPerLot: '2', commitmentPerLot: '3' })).at(-1)).toMatchObject({ entityType: 'capital-position', entityIdentity: `${pool.toLowerCase()}:3` })
+	})
+
+	test('leftover REP is shared by the ledger', () => {
+		expect(projectionsFrom(log('LeftoverRepShared', { amountAttoRep: atomic(6n), chosenCommitment: atomic(60n) })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool', entityIdentity: pool.toLowerCase() })
 	})
 
 	test('classifies the events of contracts registered through security pool discovery', () => {
@@ -414,7 +419,7 @@ describe('state projections', () => {
 			entityType: 'vault',
 			entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}`,
 		})
-		expect(projectionsFrom(log('ForkContinuationResidualRepBurned', { amountAttoRep: atomic(1n) })).at(-1)).toMatchObject({
+		expect(projectionsFrom(log('ResidualRepBurned', { amountAttoRep: atomic(1n) })).at(-1)).toMatchObject({
 			domain: 'escalation',
 			entityIdentity: pool.toLowerCase(),
 		})
@@ -455,7 +460,7 @@ for (const seconds of ['0', '8640000000000', '8640000000001', '281474976710655']
 
 describe('previously raw-only lifecycle evidence', () => {
 	for (const [name, data, kind, entityType, identity] of [
-		['OrdinarySettlementInitialized', { outcome: '1', winningPrincipalAttoRep: 100n.toString(), reservedAttoRep: 130n.toString() }, 'escalationGame', 'escalation', pool],
+		['GameSettlementInitialized', { outcome: '1', winningPrincipalAttoRep: 100n.toString(), reservedAttoRep: 130n.toString() }, 'escalationGame', 'escalation', pool],
 		['ReputationTokenInitialized', { universeId: '7', repNumber: '2' }, 'reputationToken', 'reputation-token', pool],
 		['PositionExitedByTransfer', { owner: vault, pair: vault, completeSetShares: '12' }, 'ammRouter', 'amm', vault],
 		['CompleteSetRedeemedByTransfer', { questionLedger: vault, completeSetShares: '12' }, 'ammRouter', 'pool', vault],

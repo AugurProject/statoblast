@@ -41,8 +41,8 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 			await forkUniverse(owner, fixture.base.genesisUniverse, getQuestionId(question, fixture.base.outcomes))
 		}
 		const branch = await controller()
-		const choice = await owner.readContract({ ...branch, functionName: 'getForkChoiceDeadline', args: [fixture.base.genesisUniverse] })
-		const recap = await owner.readContract({ ...branch, functionName: 'getForkRecapitalizationDeadline', args: [fixture.base.genesisUniverse] })
+		const choice = (await owner.readContract({ ...branch, functionName: 'getForkSchedule', args: [fixture.base.genesisUniverse] })).choiceDeadline
+		const recap = (await owner.readContract({ ...branch, functionName: 'getForkSchedule', args: [fixture.base.genesisUniverse] })).activationDeadline
 		return { choice, recap, branch }
 	}
 
@@ -126,7 +126,7 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		const childPool = await owner.readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [fixture.base.questionId, child] })
 		const deadline = await owner.readContract({ ...branch, functionName: 'forkSecurityPoolTime', args: [fixture.base.genesisUniverse] })
 		expect([...(await owner.readContract({ ...branch, functionName: 'inheritedFixedOutcome', args: [child, fixture.base.questionId] }))]).toEqual([true, 1n, deadline])
-		await expect(owner.writeContract({ ...securityPool(), functionName: 'createCompleteSet', args: [child, fixture.base.questionId, unit, owner.account.address, 0n, 2n * unit - unit], value: 0n })).rejects.toThrow()
+		await expect(owner.writeContract({ ...securityPool(), functionName: 'createCompleteSet', args: [child, fixture.base.questionId, unit, owner.account.address, 0n, 2n * unit - unit], value: 0n })).rejects.toThrow('Settlement unavailable')
 		await fixture.base.mockWindow.setTime(firstForkTime + 70n * DAY)
 		await expect(owner.writeContract({ ...forker(), functionName: 'forkZoltarWithOwnEscalationGame', args: [childPool] })).rejects.toThrow('Forked')
 		await approveToken(owner, getRepTokenAddress(child), getZoltarAddress())

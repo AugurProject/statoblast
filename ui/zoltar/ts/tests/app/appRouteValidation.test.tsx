@@ -12,18 +12,15 @@ import { installZoltarRouting } from '@zoltar/ui-zoltar-shared/lib/routing.js'
 import { describe, expect, mock, test } from 'bun:test'
 
 describe('Zoltar App route validation', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
 	let restoreActiveEnvironment: (() => void) | undefined
 	const moduleMocks = installModuleMocks(specifier => import.meta.resolve(specifier))
 
-	installDomTestLifecycle({
+	const { cleanupRendered, trackRendered } = installDomTestLifecycle({
 		beforeTest: () => {
 			installZoltarRouting()
 			restoreActiveEnvironment = installActiveEnvironmentForTesting(createFakeBackend())
 		},
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
+		afterTest: () => {
 			restoreActiveEnvironment?.()
 			restoreActiveEnvironment = undefined
 		},
@@ -135,6 +132,7 @@ describe('Zoltar App route validation', () => {
 				zoltarQuestionLookupError: undefined,
 				zoltarQuestionLookupId: undefined,
 				zoltarQuestionPage: undefined,
+				zoltarQuestionPageFailure: undefined,
 				zoltarQuestions: [],
 				zoltarQuestionsError: undefined,
 				zoltarUniverse: undefined,
@@ -163,8 +161,7 @@ describe('Zoltar App route validation', () => {
 		}))
 		await moduleMocks.mockModule('../../app/onchainStateDependencies.js', () => ({ onchainStateDependencies: {} }))
 		const { App } = await import(`../../app/App.js?case=${crypto.randomUUID()}`)
-		const renderedComponent = await renderIntoDocument(<App />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<App />))
 		return within(document.body)
 	}
 
@@ -176,8 +173,7 @@ describe('Zoltar App route validation', () => {
 		] as const) {
 			const documentQueries = await renderAppForRoute({ hash, route: 'deploy', zoltarView })
 			expect(documentQueries.getByText('route:not-found')).not.toBeNull()
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
+			await cleanupRendered()
 			mock.restore()
 		}
 	})
@@ -186,8 +182,7 @@ describe('Zoltar App route validation', () => {
 		for (const hash of ['#/zoltar?universe=abc', '#/zoltar?universe=-1&zoltarView=questions', '#/zoltar?universe=']) {
 			const documentQueries = await renderAppForRoute({ hash, route: 'zoltar', zoltarView: hash.includes('zoltarView=questions') ? 'questions' : '' })
 			expect(documentQueries.getByText('route:not-found')).not.toBeNull()
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
+			await cleanupRendered()
 			mock.restore()
 		}
 	})

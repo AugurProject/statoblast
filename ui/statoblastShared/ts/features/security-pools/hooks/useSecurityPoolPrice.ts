@@ -2,12 +2,24 @@ import { collateralPresentation } from '../../../protocol/collateral.js'
 import { useSignal } from '@preact/signals'
 import { useEffect, useMemo, useRef } from 'preact/hooks'
 import { formatEther, formatUnits, getAddress, isAddress, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { buildSecurityPoolPriceApprovalRequest, buildSecurityPoolPricePreparationRequest, buildSecurityPoolPriceRequest, buildSecurityPoolPriceWrapRequest, quoteSecurityPoolPriceFunding, type SecurityPoolForkSnapshot, type SecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import {
+	buildSecurityPoolPriceApprovalRequest,
+	buildSecurityPoolPriceRequest,
+	buildSecurityPoolPriceTakeoverRequest,
+	buildSecurityPoolPriceWrapRequest,
+	quoteSecurityPoolPriceFunding,
+	SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS,
+	securityPoolSettlementBountyRampSeconds,
+	type SecurityPoolPriceSnapshot,
+} from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { getActiveBackend, getActiveNetworkProfile } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
+import { formatDuration } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { getErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
 import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction.js'
+import { sameAddress } from '@zoltar/ui-core-shared/lib/address.js'
 import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
+import { reportOperationsSucceeded } from '../../../protocol/securityPoolReportTakeover.js'
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
 import {
 	acceptedSecurityPoolPriceCache,
@@ -22,13 +34,18 @@ import {
 	securityPoolPriceReportCache,
 	submittedSecurityPoolPriceReport,
 	type SecurityPoolPriceBalance,
+	type SecurityPoolPriceToken,
 	type SecurityPoolPriceReport,
 } from '../../../protocol/securityPoolPrice.js'
 import type { SecurityPoolAccountSnapshot, SecurityPoolTransaction } from '../../../protocol/securityPool.js'
 import type { SecurityPoolSharedForkParameters } from './useSecurityPoolSharedFork.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
+import { reportTakeoverData } from '../lib/reportTakeover.js'
+import { useReportTakeoverDraft, useReportTakeoverQuote } from './useReportTakeover.js'
 import { reviewBalance, type ReviewRow } from '../lib/reviewRows.js'
 import * as copy from '../../../copy/securityPoolPrice.js'
+import * as takeoverCopy from '../../../copy/securityPoolReportTakeover.js'
+import { addedUpTo, rewardAtLeast } from '../../../copy/securityPoolTakeover.js'
 import { walletBalance } from '../../../copy/collateral.js'
 
 /** The shared price feed one report funds. */
@@ -37,24 +54,15 @@ export type SecurityPoolPriceTarget = {
 	owner: Address
 	universeId: bigint
 	blockHash: string
-	/** Reporting can open: a branch has started migrating, or the account's universe is not still importing one. */
-	started: boolean
-	/** A branch report must settle before the branch activates. */
-	reportingDeadline: bigint | undefined
+	/** An importing branch accepts no report before it activates. */
+	importing: boolean
 	underwriterLedger?: Address | undefined
 }
-export function branchPriceTarget(fork: SecurityPoolForkSnapshot | undefined): SecurityPoolPriceTarget | undefined {
-	const branch = fork?.branch
-	if (fork === undefined || branch === undefined) return undefined
-	return { securityPool: fork.securityPool, owner: fork.owner, universeId: branch.universeId, blockHash: fork.blockHash, started: branch.started, reportingDeadline: branch.ready ? undefined : fork.activationDeadline, underwriterLedger: branch.underwriterLedger }
-}
-/** A universe still importing a fork reports through its branch, which knows the activation deadline. */
 export function accountPriceTarget(account: Pick<SecurityPoolAccountSnapshot, 'securityPool' | 'owner' | 'universeId' | 'blockHash' | 'importing' | 'underwriterLedger'> | undefined): SecurityPoolPriceTarget | undefined {
 	if (account === undefined) return undefined
-	return { securityPool: account.securityPool, owner: account.owner, universeId: account.universeId, blockHash: account.blockHash, started: !account.importing, reportingDeadline: undefined, underwriterLedger: account.underwriterLedger }
+	return { securityPool: account.securityPool, owner: account.owner, universeId: account.universeId, blockHash: account.blockHash, importing: account.importing, underwriterLedger: account.underwriterLedger }
 }
-const actionNames = {
-	prepare: 'prepareSecurityPoolPrice',
+export const priceActions = {
 	wrap: 'wrapSecurityPoolPrice',
 	approveCollateral: 'approveSecurityPoolPriceCollateral',
 	approveRep: 'approveSecurityPoolPriceRep',
@@ -63,33 +71,30 @@ const actionNames = {
 	recover: 'recoverSecurityPoolPrice',
 	withdrawCollateral: 'withdrawSecurityPoolPriceCollateral',
 	withdrawRep: 'withdrawSecurityPoolPriceRep',
-}
-/** The page shows a universe report and a branch report together, so each owns its action IDs and a pending transaction marks only the button that started it. */
-function securityPoolPriceAction(scope: copy.SecurityPoolPriceScope, name: keyof typeof actionNames) {
-	return scope === 'branch' ? actionNames[name] : `${actionNames[name]}:universe`
+	withdrawEth: 'withdrawSecurityPoolPriceEth',
 }
 export type SecurityPoolPriceParameters = {
-	scope: copy.SecurityPoolPriceScope
 	target: SecurityPoolPriceTarget | undefined
 	displayTarget?: SecurityPoolPriceTarget | undefined
 	bidder?: Address | undefined
 	defaultReportId?: bigint | undefined
 	actions: SecurityPoolSharedForkParameters['actions']
-	/** Compared with the proposed price until this branch's feed has accepted one of its own. */
-	referencePrice?: bigint | undefined
 }
-export function useSecurityPoolPrice({ scope, target, displayTarget = target, bidder, actions, referencePrice, defaultReportId }: SecurityPoolPriceParameters) {
+export function useSecurityPoolPrice({ target, displayTarget = target, bidder, actions, defaultReportId }: SecurityPoolPriceParameters) {
 	const backend = getActiveBackend()
 	const profile = getActiveNetworkProfile()
-	const scoped = copy.scopes[scope]
 	const priceInput = useSignal('')
 	const collateralInput = useSignal('')
 	const reportInput = useSignal('')
 	const recipientInput = useSignal('')
 	const version = useSignal(0)
+	const shownTarget = target ?? displayTarget
+	const shownLedger = shownTarget?.underwriterLedger
+	const takeover = useReportTakeoverDraft(shownLedger === zeroAddress ? undefined : shownLedger)
+	const operationsGas = takeover.attached ? SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS : 0n
+	const takeoverResult = useSignal<{ identity: string | undefined; reportId: bigint; outcome: 'waiting' | 'succeeded' | 'failed' } | undefined>(undefined)
 	const loaded = useSignal<{ backend: typeof backend; key: string; snapshot?: SecurityPoolPriceSnapshot; balance?: SecurityPoolPriceBalance | undefined; readAt?: number; error?: string } | undefined>(undefined)
 	const reports = useSignal<{ backend: typeof backend; key: string; report?: SecurityPoolPriceReport; readAt?: number; error?: string } | undefined>(undefined)
-	const shownTarget = target ?? displayTarget
 	const sponsor = bidder ?? shownTarget?.owner
 	const identity = shownTarget === undefined ? undefined : `${shownTarget.securityPool}:${sponsor}:${shownTarget.universeId}`
 	const previous = useRef<{ backend: typeof backend; identity: string | undefined }>()
@@ -104,6 +109,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 		collateralInput.value = ''
 		reportInput.value = ''
 		recipientInput.value = ''
+		takeover.reset()
 	}, [backend, identity])
 	const key = `${backend.id}:${identity}:${target?.blockHash}:${version.value}`
 	useEffect(() => {
@@ -137,7 +143,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 			backend,
 			identity,
 			collateralToken: observation?.collateralToken,
-			price: observation !== undefined && observation.lastSettlementTimestamp !== 0n ? observation.lastPrice : referencePrice,
+			price: observation !== undefined && observation.lastSettlementTimestamp !== 0n ? observation.lastPrice : undefined,
 			latestReport: pending !== undefined && pending > 0n ? pending : loadedReference.current?.latestReport,
 		}
 	}
@@ -185,56 +191,58 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 	let fundingError: string | undefined
 	if (snapshot?.reportingOpen && snapshot.observation !== undefined && price !== undefined && price > 0n && requestedRawCollateral !== undefined) {
 		try {
-			funding = quoteSecurityPoolPriceFunding(snapshot, price, requestedRawCollateral)
+			funding = quoteSecurityPoolPriceFunding(snapshot, price, requestedRawCollateral, operationsGas)
 			minimumRawCollateral = funding.minimumRawCollateral
 		} catch (error) {
 			fundingError = getErrorMessage(error, copy.invalidReportFunding)
 		}
 	}
-	const baseReason = (bidder === undefined ? actions.ownerReason : undefined) ?? (target === undefined ? scoped.missingTarget : undefined) ?? current?.error ?? (snapshot === undefined ? scoped.loading : undefined)
-	const startReason = baseReason ?? (!target?.started ? scoped.waitForStart : undefined)
-	const prepareReason = startReason ?? (snapshot?.feed !== zeroAddress ? scoped.prepared : undefined)
-	const reportingDeadline = target?.reportingDeadline
-	const earliestSettlement = snapshot?.reportingOpen && snapshot.observation !== undefined ? snapshot.timestamp + snapshot.observation.settlementSeconds : undefined
-	const tooLate = earliestSettlement !== undefined && reportingDeadline !== undefined && earliestSettlement >= reportingDeadline
-	const reportWindowReason = startReason ?? (snapshot?.observation === undefined ? scoped.prepareFirst : undefined) ?? (!snapshot?.reportingOpen ? scoped.closed : undefined) ?? (tooLate ? copy.tooLate : undefined)
+	const baseReason = (bidder === undefined ? actions.ownerReason : undefined) ?? (target === undefined ? copy.missingTarget : undefined) ?? current?.error ?? (snapshot === undefined ? copy.loading : undefined)
+	const startReason = baseReason ?? (target?.importing ? copy.waitForActivation : undefined)
+	const reportWindowReason = startReason ?? (snapshot?.observation === undefined ? copy.noFeed : undefined) ?? (!snapshot?.reportingOpen ? copy.closed : undefined)
 	const fundingReason = reportWindowReason ?? (price === undefined || price <= 0n ? copy.priceInvalid : undefined) ?? (requestedRawCollateral === undefined ? copy.collateralInvalid : undefined) ?? fundingError
+	const takeoverQuote = useReportTakeoverQuote(takeover, snapshot, funding, collateral, fundingReason, `${identity}:${priceInput.value}:${collateralInput.value}`, current?.error !== undefined)
 	const walletReason =
-		fundingReason ?? (snapshot !== undefined && funding !== undefined && snapshot.ethBalanceAttoEth < funding.requiredEth ? copy.insufficientEth : undefined) ?? (snapshot?.observation !== undefined && funding !== undefined && snapshot.observation.repBalanceAttoRep < funding.rep ? scoped.insufficientRep : undefined)
+		fundingReason ?? (snapshot !== undefined && funding !== undefined && snapshot.ethBalanceAttoEth < funding.requiredEth ? copy.insufficientEth : undefined) ?? (snapshot?.observation !== undefined && funding !== undefined && snapshot.observation.repBalanceAttoRep < funding.rep ? copy.insufficientRep : undefined)
 	const wrapReason = walletReason ?? (collateral.symbol !== 'WETH' ? copy.wrappingUnavailable : undefined) ?? (funding?.wrap === 0n ? copy.noWrap : undefined)
+	const pendingReason = (observation: SecurityPoolPriceSnapshot['observation']) => (observation !== undefined && observation.pendingReportId !== 0n ? copy.reportPending(observation.pendingReportId) : undefined)
 	const requestReason =
+		reportWindowReason ??
+		pendingReason(snapshot?.observation) ??
 		walletReason ??
 		(snapshot?.observation !== undefined && funding !== undefined && snapshot.observation.balanceRawCollateral < funding.amountRawCollateral ? copy.insufficientCollateral : undefined) ??
-		(snapshot?.observation !== undefined && funding !== undefined && (snapshot.observation.allowanceRawCollateral < funding.amountRawCollateral || snapshot.observation.repAllowanceAttoRep < funding.rep) ? copy.approvalRequired : undefined)
+		(snapshot?.observation !== undefined && funding !== undefined && (snapshot.observation.allowanceRawCollateral < funding.amountRawCollateral || snapshot.observation.repAllowanceAttoRep < funding.rep) ? copy.approvalRequired : undefined) ??
+		takeoverQuote.reason
 	const selectedReportReason =
 		baseReason ??
-		(snapshot?.observation === undefined ? scoped.prepareFirst : undefined) ??
+		(snapshot?.observation === undefined ? copy.noFeed : undefined) ??
 		(reportInput.value.trim() !== '' && (reportId === undefined || reportId === 0n) ? copy.reportInvalid : undefined) ??
 		(reportId === undefined || reportId === 0n ? copy.noReport : undefined) ??
 		reportState?.error ??
-		(report === undefined ? scoped.reportLoading : undefined)
+		(report === undefined ? copy.reportLoading : undefined)
 	// Nothing loads without a target, so the report waits for one instead of showing a load that never ends.
-	const refreshReason = (target === undefined ? scoped.missingTarget : undefined) ?? (current === undefined ? scoped.loading : undefined)
+	const refreshReason = (target === undefined ? copy.missingTarget : undefined) ?? (current === undefined ? copy.loading : undefined)
 	const feeReason = (selected: SecurityPoolPriceReport | undefined) => (selected?.recoveryBaseFeeBlocked === true ? copy.waitForBaseFee : undefined)
-	const settleReason = selectedReportReason ?? (report?.state.settled ? copy.alreadySettled : undefined) ?? (snapshot !== undefined && report !== undefined && snapshot.timestamp < report.eligibleAt ? copy.waitForSettlement : undefined)
+	// The feed refuses to settle above the ceiling, because the price would only be deferred and pay nothing.
+	const settleFeeReason = (selected: SecurityPoolPriceReport | undefined) => (selected?.baseFeePerGas !== undefined && selected.baseFeePerGas > selected.maxSettlementBaseFee ? copy.waitForBaseFee : undefined)
+	const settleReason = selectedReportReason ?? (report?.state.settled ? copy.alreadySettled : undefined) ?? (snapshot !== undefined && report !== undefined && snapshot.timestamp < report.eligibleAt ? copy.waitForSettlement : undefined) ?? settleFeeReason(report)
 	const recoverReason = selectedReportReason ?? (!report?.state.settled ? copy.notSettled : undefined) ?? (report?.outcome !== 0n ? copy.callbackComplete : undefined) ?? feeReason(report)
 	// The connected wallet withdraws its own OpenOracle balance, which every report it funded shares.
 	const balance = current?.balance
-	const balanceReason = baseReason ?? (snapshot?.observation === undefined || balance === undefined ? scoped.prepareFirst : undefined)
+	const balanceReason = baseReason ?? (snapshot?.observation === undefined || balance === undefined ? copy.noFeed : undefined)
 	const recipientDraft = recipientInput.value.trim()
 	const parsedRecipient = isAddress(recipientDraft) ? getAddress(recipientDraft) : undefined
 	const recipient = recipientDraft === '' ? snapshot?.owner : parsedRecipient
 	const recipientError = recipientDraft !== '' && (recipient === undefined || recipient === zeroAddress || recipient === snapshot?.observation?.openOracle) ? copy.invalidWithdrawalRecipient : undefined
-	const tokenSymbol = (token: 'collateral' | 'rep') => (token === 'collateral' ? collateral.symbol : 'REP')
-	const tokenBalance = (amounts: SecurityPoolPriceBalance | undefined, token: 'collateral' | 'rep') => (token === 'collateral' ? amounts?.collateral : amounts?.rep)
-	const tokenWithdrawReason = (token: 'collateral' | 'rep') => balanceReason ?? recipientError ?? (tokenBalance(balance, token) === 0n ? copy.noTokenFunding(tokenSymbol(token)) : undefined)
+	const tokenSymbol = (token: SecurityPoolPriceToken) => ({ collateral: collateral.symbol, rep: 'REP', eth: 'ETH' })[token]
+	const tokenWithdrawReason = (token: SecurityPoolPriceToken) => balanceReason ?? recipientError ?? (balance?.[token] === 0n ? copy.noTokenFunding(tokenSymbol(token)) : undefined)
 
 	const run = (action: string, label: string, reason: string | undefined, build: (selected: SecurityPoolPriceSnapshot) => SecurityPoolTransaction, check: (latest: SecurityPoolPriceSnapshot, client: ReadClient) => Promise<readonly ReviewRow[] | void> = async () => undefined, captureReport = false) =>
 		actions.runSecurityPoolAction(
 			action,
 			label,
 			() => {
-				if (reason !== undefined || snapshot === undefined) throw new Error(reason ?? scoped.loading)
+				if (reason !== undefined || snapshot === undefined) throw new Error(reason ?? copy.loading)
 				const selected = snapshot
 				let reviewRows: readonly ReviewRow[] = []
 				return {
@@ -254,10 +262,13 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 			async () => undefined,
 			async result => {
 				if (getActiveBackend() !== backend) return
-				const ledger = target?.underwriterLedger
-				if (snapshot?.observation !== undefined && ledger !== undefined && ledger !== zeroAddress) {
-					const accepted = acceptedSecurityPoolPriceReport(result.receipt, snapshot.feed, ledger, snapshot.observation.validitySeconds)
+				if (snapshot !== undefined) {
+					const accepted = acceptedSecurityPoolPriceReport(result.receipt, snapshot.feed)
 					if (accepted !== undefined) acceptedCache?.write({ ...accepted, feed: snapshot.feed }, { number: result.receipt.blockNumber, timestamp: accepted.observedAt })
+				}
+				if (snapshot !== undefined && report !== undefined && sameAddress(report.sponsor, snapshot.owner)) {
+					const succeeded = reportOperationsSucceeded(result.receipt, snapshot.feed, report.reportId)
+					if (succeeded !== undefined) takeoverResult.value = { identity, reportId: report.reportId, outcome: succeeded ? 'succeeded' : 'failed' }
 				}
 				let createdReportId: bigint | undefined
 				if (captureReport && snapshot !== undefined) {
@@ -265,15 +276,21 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 					if (createdReportId !== undefined) rememberSecurityPoolPriceReport(profile, snapshot.securityPool, snapshot.universeId, snapshot.owner, createdReportId, { number: result.receipt.blockNumber, timestamp: snapshot.timestamp })
 				}
 				if (previous.current?.identity !== identity) return
-				if (createdReportId !== undefined) reportInput.value = createdReportId.toString()
+				if (createdReportId !== undefined) {
+					// Only one report can be pending, so the blank field follows this one until the next opens.
+					reportInput.value = ''
+					if (loadedReference.current !== undefined) loadedReference.current.latestReport = createdReportId
+					if (takeover.attached) takeoverResult.value = { identity, reportId: createdReportId, outcome: 'waiting' }
+					// The report now carries this takeover, so a later report must choose its own.
+					takeover.reset()
+				}
 				version.value += 1
 			},
 		)
 	const freshFunding = (latest: SecurityPoolPriceSnapshot, submitsRequest = false) => {
-		if (!latest.reportingOpen) throw new Error(scoped.closed)
-		if (reportingDeadline !== undefined && latest.observation !== undefined && latest.timestamp + latest.observation.settlementSeconds >= reportingDeadline) throw new Error(copy.tooLate)
+		if (!latest.reportingOpen) throw new Error(copy.closed)
 		if (price === undefined || requestedRawCollateral === undefined || funding === undefined) throw new Error(copy.priceInvalid)
-		const fresh = quoteSecurityPoolPriceFunding(latest, price, requestedRawCollateral)
+		const fresh = quoteSecurityPoolPriceFunding(latest, price, requestedRawCollateral, operationsGas)
 		if (fresh.amountRawCollateral !== funding.amountRawCollateral || fresh.rep !== funding.rep || (submitsRequest && fresh.bounty > funding.bounty)) {
 			version.value += 1
 			throw new Error(copy.fundingChanged)
@@ -290,10 +307,10 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 		if (fresh.sponsor !== report.sponsor || fresh.state.stateHash !== report.state.stateHash) throw new Error(copy.reportChanged)
 		return fresh
 	}
-	const withdrawToken = (token: 'collateral' | 'rep') => {
+	const withdrawToken = (token: SecurityPoolPriceToken) => {
 		const symbol = tokenSymbol(token)
 		return run(
-			securityPoolPriceAction(scope, token === 'collateral' ? 'withdrawCollateral' : 'withdrawRep'),
+			{ collateral: priceActions.withdrawCollateral, rep: priceActions.withdrawRep, eth: priceActions.withdrawEth }[token],
 			copy.withdrawToken(symbol),
 			tokenWithdrawReason(token),
 			selected => {
@@ -301,14 +318,20 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 				return { ...buildSecurityPoolPriceTokenWithdrawal(selected, token, recipient), reviewDescription: copy.tokenWithdrawalReview(symbol, recipient) }
 			},
 			async (latest, client) => {
-				const released = tokenBalance(await loadSecurityPoolPriceBalance(client, latest), token)
+				const released = (await loadSecurityPoolPriceBalance(client, latest))?.[token]
 				if (released === undefined || released === 0n) throw new Error(copy.noTokenFunding(symbol))
 				return [reviewBalance(copy.releasedToken(symbol), released, 0n, token === 'collateral' ? collateral.decimals : 18, symbol)]
 			},
 		)
 	}
+	const takeoverRecord = takeoverResult.value
+	const reportTakeover = takeoverRecord !== undefined && takeoverRecord.identity === identity && takeoverRecord.reportId === reportId ? takeoverRecord.outcome : undefined
+	const unattendedOutcome = report?.outcome === 0n ? ('recover' as const) : ('settled' as const)
 	return {
 		collateral,
+		takeover: { ...takeover, ready: takeover.underwriterLedger !== undefined, reason: takeoverQuote.reason, loading: takeoverQuote.loading, fieldErrors: takeoverQuote.fieldErrors, estimate: takeoverQuote.estimate },
+		/** Only this app's own settlement shows whether the takeover ran. After someone else settles, the position does. */
+		takeoverOutcome: reportTakeover === 'waiting' && report?.state.settled ? unattendedOutcome : reportTakeover,
 		proposedPrice: price,
 		comparisonPrice: loadedReference.current?.price,
 		acceptedReportId,
@@ -321,8 +344,6 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 		savedReportTimestamp: savedReport?.timestamp,
 		funding,
 		minimumRawCollateral,
-		reportingDeadline,
-		earliestSettlement,
 		fundingReadError: current?.error ?? fundingError,
 		error: current?.error ?? reportState?.error ?? fundingError,
 		loading,
@@ -338,7 +359,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 		setReportId: (value: string) => {
 			reportInput.value = value
 		},
-		prepareReason,
+		reportWindowReason,
 		fundingReason,
 		wrapReason,
 		requestReason,
@@ -347,6 +368,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 		balance,
 		withdrawCollateralReason: tokenWithdrawReason('collateral'),
 		withdrawRepReason: tokenWithdrawReason('rep'),
+		withdrawEthReason: tokenWithdrawReason('eth'),
 		withdrawToken,
 		recipientInput: recipientInput.value,
 		recipientError,
@@ -364,11 +386,9 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 				refreshWaiters.current.add(resolve)
 				version.value += 1
 			}),
-		actionId: (name: keyof typeof actionNames) => securityPoolPriceAction(scope, name),
-		prepare: () => run(securityPoolPriceAction(scope, 'prepare'), copy.prepare, prepareReason, buildSecurityPoolPricePreparationRequest),
 		wrap: () =>
 			run(
-				securityPoolPriceAction(scope, 'wrap'),
+				priceActions.wrap,
 				copy.wrap,
 				wrapReason,
 				selected => {
@@ -379,18 +399,18 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 					const fresh = freshFunding(latest)
 					if (fresh.wrap !== funding?.wrap || latest.ethBalanceAttoEth < fresh.requiredEth) throw new Error(copy.wrapFundingChanged)
 					const weth = latest.observation?.balanceRawCollateral
-					if (weth === undefined) throw new Error(scoped.loading)
+					if (weth === undefined) throw new Error(copy.loading)
 					return [reviewBalance(walletBalance('ETH'), latest.ethBalanceAttoEth, latest.ethBalanceAttoEth - fresh.wrap, 18, 'ETH'), reviewBalance(walletBalance('WETH'), weth, weth + fresh.wrap, 18, 'WETH')]
 				},
 			),
 		approve: (token: 'collateral' | 'rep', amount: bigint) =>
 			run(
-				securityPoolPriceAction(scope, token === 'collateral' ? 'approveCollateral' : 'approveRep'),
+				token === 'collateral' ? priceActions.approveCollateral : priceActions.approveRep,
 				token === 'collateral' ? copy.approveCollateral : copy.approveRep,
 				fundingReason,
 				selected => ({
 					...buildSecurityPoolPriceApprovalRequest(selected, token, amount),
-					reviewDescription: scoped.formatApprovalReview(selected.feed, formatUnits(amount, token === 'collateral' ? collateral.decimals : 18), token, collateral.symbol),
+					reviewDescription: copy.formatApprovalReview(selected.feed, formatUnits(amount, token === 'collateral' ? collateral.decimals : 18), token, collateral.symbol),
 				}),
 				async latest => {
 					freshFunding(latest)
@@ -398,32 +418,47 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 			),
 		request: () =>
 			run(
-				securityPoolPriceAction(scope, 'request'),
-				scoped.request,
+				priceActions.request,
+				takeover.attached ? takeoverCopy.request : copy.request,
 				requestReason,
 				selected => {
 					if (price === undefined || requestedRawCollateral === undefined || funding === undefined) throw new Error(copy.priceInvalid)
+					const reportReview = copy.formatRequestReview(formatUnits(funding.amountRawCollateral, collateral.decimals), formatEther(funding.rep), formatEther(funding.bounty), collateral.symbol, formatDuration(securityPoolSettlementBountyRampSeconds))
+					if (!takeover.attached) return { ...buildSecurityPoolPriceRequest(selected, price, requestedRawCollateral), reviewDescription: reportReview }
+					const preview = takeoverQuote.preview
+					if (preview === undefined || takeover.underwriterLedger === undefined) throw new Error(takeoverCopy.readFailed)
 					return {
-						...buildSecurityPoolPriceRequest(selected, price, requestedRawCollateral),
-						reviewDescription: scoped.formatRequestReview(formatUnits(funding.amountRawCollateral, collateral.decimals), formatEther(funding.rep), formatEther(funding.bounty), collateral.symbol),
+						...buildSecurityPoolPriceTakeoverRequest(selected, price, funding.amountRawCollateral, preview.uncertainty, reportTakeoverData(selected.owner, takeover.underwriterLedger, preview), operationsGas),
+						reviewDescription: `${reportReview} ${takeoverCopy.review(preview.positionId.toString(), formatUnits(preview.commitment, collateral.decimals), collateral.symbol, formatEther(preview.minimumReward))}`,
 					}
 				},
-				async latest => {
-					const fresh = freshFunding(latest, true)
+				async (latest, client) => {
 					const observation = latest.observation
+					const pending = pendingReason(observation)
+					if (pending !== undefined) throw new Error(pending)
+					const fresh = freshFunding(latest, true)
 					if (observation === undefined || observation.balanceRawCollateral < fresh.amountRawCollateral || observation.repBalanceAttoRep < fresh.rep || latest.ethBalanceAttoEth < fresh.bounty) throw new Error(copy.insufficientReportFunding)
 					if (observation.allowanceRawCollateral < fresh.amountRawCollateral || observation.repAllowanceAttoRep < fresh.rep) throw new Error(copy.approvalRequired)
+					const preview = takeoverQuote.preview
+					if (preview !== undefined) await takeoverQuote.revalidate(preview, latest, client)
 					return [
 						reviewBalance(walletBalance(collateral.symbol), observation.balanceRawCollateral, observation.balanceRawCollateral - fresh.amountRawCollateral, collateral.decimals, collateral.symbol),
-						reviewBalance(scoped.walletRep, observation.repBalanceAttoRep, observation.repBalanceAttoRep - fresh.rep, 18, 'REP'),
+						reviewBalance(copy.walletRep, observation.repBalanceAttoRep, observation.repBalanceAttoRep - fresh.rep, 18, 'REP'),
 						...(fresh.bounty === 0n ? [] : [reviewBalance(walletBalance('ETH'), latest.ethBalanceAttoEth, latest.ethBalanceAttoEth - fresh.bounty, 18, 'ETH')]),
+						...(preview === undefined
+							? []
+							: [
+									{ label: takeoverCopy.reviewCommitment, value: addedUpTo(formatUnits(preview.commitment, collateral.decimals), collateral.symbol) },
+									...(preview.maximumOwnAttoRep === 0n ? [] : [{ label: takeoverCopy.reviewPledge, value: addedUpTo(formatEther(preview.maximumOwnAttoRep), 'REP') }]),
+									{ label: takeoverCopy.reviewReward, value: rewardAtLeast(formatEther(preview.minimumReward), 'REP') },
+								]),
 					]
 				},
 				true,
 			),
 		settle: () =>
 			run(
-				securityPoolPriceAction(scope, 'settle'),
+				priceActions.settle,
 				copy.settle,
 				settleReason,
 				withReport((selected, selectedReport) => ({
@@ -433,10 +468,11 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 				async (latest, client) => {
 					const fresh = await freshReport(latest, client)
 					if (fresh.state.settled || latest.timestamp < fresh.eligibleAt) throw new Error(copy.reportNotReady)
+					if (settleFeeReason(fresh) !== undefined) throw new Error(copy.waitForBaseFee)
 				},
 			),
 		recover: () =>
-			run(securityPoolPriceAction(scope, 'recover'), copy.recover, recoverReason, withReport(buildSecurityPoolPriceRecovery), async (latest, client) => {
+			run(priceActions.recover, copy.recover, recoverReason, withReport(buildSecurityPoolPriceRecovery), async (latest, client) => {
 				const fresh = await freshReport(latest, client)
 				if (!fresh.state.settled || fresh.outcome !== 0n) throw new Error(copy.callbackComplete)
 				if (feeReason(fresh) !== undefined) throw new Error(copy.waitForBaseFee)

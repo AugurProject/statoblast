@@ -1,8 +1,11 @@
-import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { loadOutcomeLabels, readLabelRange } from './outcomeLabels.js'
+import { formatDistribution } from '@zoltar/zoltar-shared/questions/constantSum'
+import { errorChain } from '@zoltar/core-shared/errors/errorChain'
+import { isRateLimitError, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { ReputationToken_ReputationToken, Zoltar_Zoltar, ZoltarQuestionData_ZoltarQuestionData } from '@zoltar/ui-core-shared/contractArtifact.js'
-import type { MarketCreationResult, MarketDetails, MarketDetailsPage, MarketType, QuestionData, ReadClient, WriteClient, ZoltarUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
+import type { MarketCreationResult, MarketDetails, MarketDetailsPage, MarketType, QuestionData, ReadClient, RegistryQuestion, WriteClient, ZoltarUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
 import { readRequiredMulticall, writeContractAndWait } from './core.js'
-import { formatCategoricalOutcomeLabel, getMarketType, getProtocolPageOffset, isStringArray, requireUniverseTupleArray, type UniverseTuple } from './helpers.js'
+import { formatCategoricalOutcomeLabel, getMarketType, isDistribution, getProtocolPageOffset, requireUniverseTupleArray, type UniverseTuple } from './helpers.js'
 import { formatQuestionIdHex } from '@zoltar/ui-core-shared/lib/questionId.js'
 import { formatScalarOutcomeIndexLabel, isValidScalarOutcomeIndex } from '@zoltar/ui-core-shared/lib/scalarOutcome.js'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -10,20 +13,6 @@ import { getDeploymentSteps } from './deployment.js'
 import type { UniverseLineageStep } from '@zoltar/ui-core-shared/lib/universeLineage.js'
 
 const CONTRACT_PAGE_SIZE = 30n
-const ANSWER_OPTION_ABI = [
-	{
-		inputs: [
-			{ name: 'questionId', type: 'uint256' },
-			{ name: 'answer', type: 'uint256' },
-		],
-		name: 'getAnswerOptionName',
-		outputs: [{ name: '', type: 'string' }],
-		stateMutability: 'view',
-		type: 'function',
-	},
-] as const
-
-type QuestionTuple = readonly [string, string, bigint, bigint, bigint, bigint, bigint, string]
 
 async function loadReputationTokenMetadata(client: ReadClient, reputationToken: Address, isGenesis: boolean) {
 	const calls = [
@@ -54,112 +43,80 @@ function getDeploymentStepAddress(id: 'zoltar' | 'zoltarQuestionData') {
 	return step.address
 }
 
-async function loadOutcomeLabels(client: ReadClient, questionId: bigint, blockNumber?: bigint) {
-	let currentIndex = 0n
-	const outcomeLabels: string[] = []
-
-	while (true) {
-		const page = await client.readContract({
-			abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-			functionName: 'getOutcomeLabels',
-			address: getDeploymentStepAddress('zoltarQuestionData'),
-			args: [questionId, currentIndex, CONTRACT_PAGE_SIZE],
-			...(blockNumber === undefined ? {} : { blockNumber }),
-		})
-		if (!isStringArray(page)) throw new Error('Unexpected outcome labels response')
-		outcomeLabels.push(...page)
-		if (BigInt(page.length) !== CONTRACT_PAGE_SIZE) break
-		currentIndex += CONTRACT_PAGE_SIZE
+async function loadQuestionRange(client: ReadClient, start: bigint, count: bigint): Promise<RegistryQuestion[]> {
+	const address = getDeploymentStepAddress('zoltarQuestionData')
+	const registry = { abi: ZoltarQuestionData_ZoltarQuestionData.abi, address }
+	const questions: RegistryQuestion[] = []
+	for (let offset = 0n; offset < count; offset += CONTRACT_PAGE_SIZE) {
+		const size = count - offset < CONTRACT_PAGE_SIZE ? count - offset : CONTRACT_PAGE_SIZE
+		const ids = requireBigintArray(await client.readContract({ ...registry, functionName: 'getQuestions', args: [start + offset, size] }), 'question id page')
+		if (ids.length === 0) break
+		const page = await loadReadableMarketDetails(client, address, ids)
+		for (const entry of page) if ('unreadable' in entry || entry.exists) questions.push(entry)
+		if (BigInt(ids.length) < size) break
 	}
-
-	return outcomeLabels
+	return questions
 }
 
-async function loadQuestionIds(client: ReadClient): Promise<bigint[]> {
-	const questionCount = await client.readContract({
-		abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-		functionName: 'getQuestionCount',
-		address: getDeploymentStepAddress('zoltarQuestionData'),
-		args: [],
-	})
+/** Failures where the node never processed the call: HTTP errors, bodies that are not JSON-RPC, and rate limits. Fetch failures and timeouts are not `RpcError`s at all. */
+const TRANSPORT_FAILURE_PATTERN = /^(HTTP \d+|Malformed JSON-RPC (response|error)) while calling/
 
-	let currentIndex = 0n
-	const questionIds: bigint[] = []
-	while (currentIndex < questionCount) {
-		const page = await client.readContract({
-			abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-			functionName: 'getQuestions',
-			address: getDeploymentStepAddress('zoltarQuestionData'),
-			args: [currentIndex, CONTRACT_PAGE_SIZE],
-		})
-		if (!Array.isArray(page)) throw new Error('Unexpected question id page response')
-		if (!page.every((questionId): questionId is bigint => typeof questionId === 'bigint')) throw new Error('Unexpected question id page response')
-		questionIds.push(...page)
-		if (BigInt(page.length) !== CONTRACT_PAGE_SIZE) break
-		currentIndex += CONTRACT_PAGE_SIZE
-	}
-
-	return questionIds
+/**
+ * Whether a failed question read is down to the questions it asked for. Nodes word an exceeded gas, time, or size limit in
+ * different ways, so no message is matched: the node must have answered with an error of its own, and must still answer a
+ * small read from the same contract. A wallet reports an unreachable endpoint as an ordinary error, which only the second check catches.
+ */
+async function isQuestionReadTooExpensive(client: ReadClient, error: unknown) {
+	if (isRateLimitError(error)) return false
+	const answeredByNode = [...errorChain(error)].some(cause => cause instanceof Error && cause.name === 'RpcError' && !TRANSPORT_FAILURE_PATTERN.test(cause.message))
+	if (!answeredByNode) return false
+	// The original failure is what gets reported, so why the small read failed as well does not matter.
+	return await loadZoltarQuestionCount(client).then(
+		() => true,
+		() => false,
+	)
 }
 
-async function loadQuestionIdsPage(client: ReadClient, startIndex: bigint, count: bigint) {
-	if (count === 0n) return []
-	const page = await client.readContract({
-		abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-		functionName: 'getQuestions',
-		address: getDeploymentStepAddress('zoltarQuestionData'),
-		args: [startIndex, count],
-	})
-	if (!Array.isArray(page)) throw new Error('Unexpected question id page response')
-	if (!page.every((questionId): questionId is bigint => typeof questionId === 'bigint')) throw new Error('Unexpected question id page response')
-	return page
+/**
+ * Reads questions in one call. Description length is unlimited on chain, so a few long questions can exceed what the node
+ * allows for the call; the batch is then halved until the rest loads and only a question that fails by itself is unreadable.
+ * The halves are read one after the other, and an unavailable endpoint fails the whole batch.
+ */
+async function loadReadableMarketDetails(client: ReadClient, address: Address, ids: readonly bigint[]): Promise<RegistryQuestion[]> {
+	try {
+		return await loadMarketDetailsByIds(client, address, ids)
+	} catch (error) {
+		if (!(await isQuestionReadTooExpensive(client, error))) throw error
+		const [firstId] = ids
+		if (firstId === undefined) throw error
+		if (ids.length === 1) return [{ questionId: formatQuestionIdHex(firstId), unreadable: true }]
+		const middle = Math.ceil(ids.length / 2)
+		const firstHalf = await loadReadableMarketDetails(client, address, ids.slice(0, middle))
+		return [...firstHalf, ...(await loadReadableMarketDetails(client, address, ids.slice(middle)))]
+	}
+}
+
+async function loadMarketDetailsByIds(client: ReadClient, address: Address, ids: readonly bigint[], blockNumber?: bigint): Promise<MarketDetails[]> {
+	const results = await client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address, functionName: 'getQuestionsByIds', args: [ids], blockNumber })
+	if (results.length !== ids.length) throw new Error('Unexpected question batch length')
+	return await Promise.all(
+		results.map(async ({ exists, question, createdAt, outcomeCount }, index) => {
+			const id = ids[index]
+			if (id === undefined) throw new Error('Missing question ID')
+			const outcomeLabels = exists ? await readLabelRange(client, address, id, 1n, outcomeCount, blockNumber) : []
+			return { ...question, createdAt, exists, marketType: getMarketType(question, outcomeLabels), outcomeLabels, questionId: formatQuestionIdHex(id) }
+		}),
+	)
 }
 
 export async function loadMarketDetails(client: ReadClient, questionId: bigint, blockNumber?: bigint): Promise<MarketDetails> {
-	const [question, createdAt] = await readRequiredMulticall(
-		client,
-		[
-			{
-				abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-				functionName: 'questions',
-				address: getDeploymentStepAddress('zoltarQuestionData'),
-				args: [questionId],
-			},
-			{
-				abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-				functionName: 'questionCreatedTimestamp',
-				address: getDeploymentStepAddress('zoltarQuestionData'),
-				args: [questionId],
-			},
-		],
-		blockNumber,
-	)
-	const questionData: QuestionTuple = question
-	const [title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit] = questionData
-
-	const exists = createdAt > 0n || title !== '' || description !== '' || startTime !== 0n || endTime !== 0n || numTicks !== 0n
-	const outcomeLabels = exists ? await loadOutcomeLabels(client, questionId, blockNumber) : []
-
-	return {
-		answerUnit,
-		createdAt,
-		description,
-		displayValueMax,
-		displayValueMin,
-		endTime,
-		exists,
-		marketType: getMarketType({ title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit }, outcomeLabels),
-		outcomeLabels,
-		numTicks,
-		questionId: formatQuestionIdHex(questionId),
-		startTime,
-		title,
-	}
+	const [question] = await loadMarketDetailsByIds(client, getDeploymentStepAddress('zoltarQuestionData'), [questionId], blockNumber)
+	if (question === undefined) throw new Error('Missing question result')
+	return question
 }
 
-export async function loadAllZoltarQuestions(client: ReadClient): Promise<MarketDetails[]> {
-	const questionIds = await loadQuestionIds(client)
-	return await Promise.all(questionIds.map(async questionId => await loadMarketDetails(client, questionId)))
+export async function loadAllZoltarQuestions(client: ReadClient): Promise<RegistryQuestion[]> {
+	return await loadQuestionRange(client, 0n, await loadZoltarQuestionCount(client))
 }
 
 export async function loadZoltarQuestionCount(client: ReadClient) {
@@ -183,26 +140,33 @@ export async function loadZoltarQuestionPage(client: ReadClient, pageIndex: numb
 		}
 	}
 	const count = questionCount - startIndex < BigInt(pageSize) ? questionCount - startIndex : BigInt(pageSize)
-	const questionIds = await loadQuestionIdsPage(client, startIndex, count)
 	return {
 		pageIndex,
 		pageSize,
 		questionCount,
-		questions: await Promise.all(questionIds.map(async questionId => await loadMarketDetails(client, questionId))),
+		questions: await loadQuestionRange(client, startIndex, count),
 	}
 }
 
 const MAX_LINEAGE_DEPTH = 64
 
-/** Three labels distinguish categorical choices without enumerating their outcomes. */
-async function loadOutcomeDisplayName(client: ReadClient, questionDataAddress: Address, questionId: bigint, outcomeIndex: bigint) {
-	const [label, probe] = await Promise.all([
-		client.readContract({ abi: ANSWER_OPTION_ABI, address: questionDataAddress, functionName: 'getAnswerOptionName', args: [questionId, outcomeIndex] }),
-		client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionDataAddress, functionName: 'getOutcomeLabels', args: [questionId, 0n, 3n] }),
-	])
-	if (!isStringArray(probe)) throw new Error('Unexpected outcome label probe')
-	const categorical = probe.length > 0 && !(probe.length === 2 && probe[0] === 'Yes' && probe[1] === 'No')
-	return categorical ? formatCategoricalOutcomeLabel(label, outcomeIndex) : label
+async function loadOutcomeDisplayName(client: ReadClient, address: Address, questionId: bigint, answer: bigint) {
+	const contract = { abi: ZoltarQuestionData_ZoltarQuestionData.abi, address }
+	const [, , , , numTicks, displayValueMin, displayValueMax, answerUnit] = await client.readContract({ ...contract, functionName: 'questions', args: [questionId] })
+	if (displayValueMax > displayValueMin) return formatScalarOutcomeIndexLabel({ numTicks, displayValueMin, displayValueMax, answerUnit }, answer)
+	if (numTicks > 1n && answer !== 0n) {
+		const labels = await loadOutcomeLabels(client, address, questionId)
+		return formatCategoricalOutcomeLabel(formatDistribution(labels, numTicks, answer), answer)
+	}
+	const { outcomeCount } = await client.readContract({ ...contract, functionName: 'getQuestionShape', args: [questionId] })
+	if (outcomeCount === 2n && numTicks === 1n) {
+		const labels = await readLabelRange(client, address, questionId, 1n, 2n)
+		const label = answer === 0n ? 'Invalid' : labels[Number(answer - 1n)]
+		if (label === undefined) throw new Error('Unknown outcome')
+		return labels[0] === 'Yes' && labels[1] === 'No' ? label : formatCategoricalOutcomeLabel(label, answer)
+	}
+	const label = await client.readContract({ ...contract, functionName: 'getOutcomeLabel', args: [questionId, answer] })
+	return formatCategoricalOutcomeLabel(label, answer)
 }
 
 /**
@@ -248,43 +212,16 @@ export async function loadZoltarUniverseSummary(
 	zoltarAddress: Address = getDeploymentStepAddress('zoltar'),
 	{ includeRelatedUniverses = true, scalarOutcomeIndexes = [] }: { includeRelatedUniverses?: boolean; scalarOutcomeIndexes?: readonly bigint[] } = {},
 ): Promise<ZoltarUniverseSummary | undefined> {
-	const [repToken, universe, forkTime, forkThresholdAttoRep, forkBurnDivisor] = await readRequiredMulticall(client, [
-		{
-			abi: Zoltar_Zoltar.abi,
-			functionName: 'getRepToken',
-			address: zoltarAddress,
-			args: [universeId],
-		},
-		{
-			abi: Zoltar_Zoltar.abi,
-			functionName: 'universes',
-			address: zoltarAddress,
-			args: [universeId],
-		},
-		{
-			abi: Zoltar_Zoltar.abi,
-			functionName: 'getForkTime',
-			address: zoltarAddress,
-			args: [universeId],
-		},
-		{
-			abi: Zoltar_Zoltar.abi,
-			functionName: 'getForkThresholdAttoRep',
-			address: zoltarAddress,
-			args: [universeId],
-		},
-		{
-			abi: Zoltar_Zoltar.abi,
-			functionName: 'forkBurnDivisor',
-			address: zoltarAddress,
-			args: [],
-		},
+	const [universe, forkBurnDivisor] = await readRequiredMulticall(client, [
+		{ abi: Zoltar_Zoltar.abi, functionName: 'universes', address: zoltarAddress, args: [universeId] },
+		{ abi: Zoltar_Zoltar.abi, functionName: 'forkBurnDivisor', address: zoltarAddress, args: [] },
 	])
-	if (repToken === zeroAddress) return undefined
 	const universeData: UniverseTuple = universe
-	const [storedForkTime, forkQuestionId, forkingOutcomeIndex, , parentUniverseId] = universeData
-	const hasForked = forkTime > 0n || storedForkTime > 0n
-	const [reputationTokenMetadata, totalTheoreticalSupplyAttoRep, lineage] = await Promise.all([
+	const [forkTime, forkQuestionId, forkingOutcomeIndex, repToken, parentUniverseId] = universeData
+	if (repToken === zeroAddress) return undefined
+	const hasForked = forkTime > 0n
+	const [forkThresholdAttoRep, reputationTokenMetadata, totalTheoreticalSupplyAttoRep, lineage] = await Promise.all([
+		client.readContract({ abi: Zoltar_Zoltar.abi, functionName: 'getForkThresholdAttoRep', address: zoltarAddress, args: [universeId] }),
 		loadReputationTokenMetadata(client, repToken, universeId === 0n),
 		client.readContract({ abi: Zoltar_Zoltar.abi, functionName: 'getUniverseTheoreticalSupplyAttoRep', address: zoltarAddress, args: [universeId] }),
 		includeRelatedUniverses ? loadUniverseLineage(client, universeId, universeData, zoltarAddress) : undefined,
@@ -299,8 +236,9 @@ export async function loadZoltarUniverseSummary(
 		const marketDetails = await loadMarketDetails(client, forkQuestionId)
 		forkQuestionDetails = marketDetails
 		const childOutcomeEntries =
-			marketDetails.marketType === 'scalar'
+			marketDetails.marketType === 'scalar' || isDistribution(marketDetails)
 				? [...new Set(scalarOutcomeIndexes)].map(outcomeIndex => {
+						if (isDistribution(marketDetails)) return { outcomeIndex, outcomeLabel: formatDistribution(marketDetails.outcomeLabels, marketDetails.numTicks, outcomeIndex) }
 						if (!isValidScalarOutcomeIndex(marketDetails, outcomeIndex)) throw new Error('Invalid scalar outcome selection')
 						return { outcomeIndex, outcomeLabel: formatScalarOutcomeIndexLabel(marketDetails, outcomeIndex) }
 					})

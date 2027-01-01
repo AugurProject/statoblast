@@ -4,7 +4,7 @@ import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifa
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { getRepTokenAddress, getZoltarAddress, getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
-import { BRANCH_GAS, type CarryLeaf, createE2E, expectedWinningClaim, INVALID, median, NO, YES } from './auditE2EHarness'
+import { BRANCH_GAS, type CarryLeaf, createE2E, expectedWinningClaim, INVALID, secondLargest, NO, YES } from './forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 const K = 1_000n * unit
@@ -117,7 +117,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		expect(await e2e.deposit(r3, child.pool, NO, 15n * K)).toBe(15n * K)
 		const balances = await e2e.balances(child.game)
 		expect(balances).toEqual([130n * K, 70n * K, 65n * K])
-		const binding = median(balances)
+		const binding = secondLargest(balances)
 		await finalize(child.game, INVALID)
 		const inherited = await e2e.lineageLeaves([game0], INVALID)
 		const first = firstLeaf(inherited)
@@ -163,7 +163,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		expect(await e2e.deposit(r4, child.pool, YES, 10n * K)).toBe(10n * K)
 		const balances = await e2e.balances(child.game)
 		expect(balances).toEqual([0n, 80n * K, 50n * K])
-		const binding = median(balances)
+		const binding = secondLargest(balances)
 		await finalize(child.game, YES)
 
 		const inherited = await e2e.lineageLeaves([game0], YES)
@@ -197,7 +197,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 
 		const winners = await e2e.localLeaves(game, NO)
 		expect(winners.length).toBe(2)
-		const entitlement = winners.reduce((sum, leaf) => sum + expectedWinningClaim(leaf.amount, leaf.cumulative, median(balances), balances[NO]).payout, 0n)
+		const entitlement = winners.reduce((sum, leaf) => sum + expectedWinningClaim(leaf.amount, leaf.cumulative, secondLargest(balances), balances[NO]).payout, 0n)
 		expect(entitlement).toBeGreaterThan(80n * K)
 		expect(
 			await e2e.claimLocal(
@@ -228,21 +228,20 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		await finalize(game, YES)
 
 		await burnUntilBelow(U0, [fixture.other(), r4, r5, r6, r3], await nonDecisionOf(game))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.game(game), functionName: 'settleOrdinaryGame', gas: BRANCH_GAS }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.game(game), functionName: 'settleGame', gas: BRANCH_GAS }))
 		const winner = firstLeaf(await e2e.localLeaves(game, YES))
-		const entitlement = expectedWinningClaim(winner.amount, winner.cumulative, median(balances), balances[YES]).payout
+		const entitlement = expectedWinningClaim(winner.amount, winner.cumulative, secondLargest(balances), balances[YES]).payout
 		expect(entitlement).toBeGreaterThan(winner.amount)
 		expect(await e2e.claimLocal(r2, source, YES, [winner.localIndex], winner.depositor)).toBe(entitlement)
 	})
 
-	test('#1866: burning non-chooser backing at branch start does not cut the inherited winner', async () => {
+	test('#1866: burning the backing of a branch that nobody chose does not cut the inherited winner', async () => {
 		const { base } = fixture
-		const owner = fixture.owner()
 		const U0 = base.genesisUniverse
 		const source = fixture.poolFor(base.questionId).questionLedger
 		const [r2, r3, r4, r5, r6] = [e2e.account(2), e2e.account(3), e2e.account(4), e2e.account(5), e2e.account(6)]
 		await fixture.prepare()
-		// Passive providers pledge a majority of supply with the minimum commitment and never choose a branch.
+		// Providers pledge a majority of supply with the minimum commitment, and none of them ever chooses a branch.
 		for (const [provider, keep] of [
 			[fixture.other(), 0n],
 			[r2, 70n * K],
@@ -260,22 +259,21 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		await e2e.deposit(r4, source, INVALID, 40n * K)
 		const game0 = await e2e.gameOf(source)
 		const balances = await e2e.balances(game0)
-		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('non-chooser backing burn'))
-		await e2e.choose(owner, U0, YES)
+		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('unchosen backing burn'))
 		const A = await e2e.startAndActivateBranch(U0, YES)
 		const child = await e2e.materialize(source, A)
-		// The coordinator burned the non-chooser backing in A through Zoltar.
+		// No owner is left to share the unsold backing in A, so the coordinator burned it through Zoltar.
 		expect(await forkThreshold(A)).toBeLessThan(await nonDecisionOf(child.game))
 		await finalize(child.game, YES)
 
 		const inherited = await e2e.lineageLeaves([game0], YES)
 		const winner = firstLeaf(inherited)
-		const entitlement = expectedWinningClaim(winner.amount, winner.cumulative, median(balances), balances[YES]).payout
+		const entitlement = expectedWinningClaim(winner.amount, winner.cumulative, secondLargest(balances), balances[YES]).payout
 		expect(entitlement).toBe(100n * K)
 		expect(await e2e.claimInherited(r6, child.pool, YES, [winner])).toBe(entitlement)
 	})
 
-	test("#1866: another pool's deferred branch start does not cut a running ordinary game", async () => {
+	test("#1866: another pool's deferred burn of an unchosen branch does not cut a running ordinary game", async () => {
 		const { base } = fixture
 		const owner = fixture.owner()
 		const U0 = base.genesisUniverse
@@ -309,11 +307,13 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		const nonDecision = await nonDecisionOf(game)
 		expect(await forkThreshold(A)).toBeGreaterThanOrEqual(nonDecision)
 
-		// Anyone starts the second pool's branch into A long after A went live.
+		// Anyone starts and activates the second pool's branch into A long after A went live. Nobody chose it, so its backing is burned.
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ abi: securityPoolArtifact.abi, address: secondPool, functionName: 'forkController' }) }
 		await writeContractAndWait(r6, () => r6.writeContract({ ...coordinator, functionName: 'freeze', args: [U0], gas: BRANCH_GAS }))
 		await writeContractAndWait(r6, () => r6.writeContract({ ...coordinator, functionName: 'prepareBranch', args: [U0, BigInt(YES)], gas: BRANCH_GAS }))
 		await writeContractAndWait(r6, () => r6.writeContract({ ...coordinator, functionName: 'startBranch', args: [U0, BigInt(YES)], gas: BRANCH_GAS }))
+		expect(await forkThreshold(A)).toBeGreaterThanOrEqual(nonDecision)
+		await writeContractAndWait(r6, () => r6.writeContract({ ...coordinator, functionName: 'activateBranch', args: [A], gas: BRANCH_GAS }))
 		expect(await forkThreshold(A)).toBeLessThan(nonDecision)
 
 		expect(await e2e.deposit(r2, child.pool, YES, 10n * K)).toBe(10n * K)
@@ -321,7 +321,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		expect(balances).toEqual([0n, 110n * K, 50n * K])
 		await finalize(game, YES)
 		const winners = await e2e.localLeaves(game, YES)
-		const entitlement = winners.reduce((sum, leaf) => sum + expectedWinningClaim(leaf.amount, leaf.cumulative, median(balances), balances[YES]).payout, 0n)
+		const entitlement = winners.reduce((sum, leaf) => sum + expectedWinningClaim(leaf.amount, leaf.cumulative, secondLargest(balances), balances[YES]).payout, 0n)
 		expect(entitlement).toBe(140n * K)
 		expect(
 			await e2e.claimLocal(
@@ -359,9 +359,9 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		await finalize(child.game, YES)
 
 		const leaves = await e2e.lineageLeaves([game0], YES)
-		const { paid } = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, median(balances), balances[YES])
+		const { paid } = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, secondLargest(balances), balances[YES])
 		const winner = firstLeaf(leaves)
-		expect(paid).toBe(expectedWinningClaim(winner.amount, winner.cumulative, median(balances), balances[YES]).payout)
+		expect(paid).toBe(expectedWinningClaim(winner.amount, winner.cumulative, secondLargest(balances), balances[YES]).payout)
 		// The fork charged a haircut at the lowered threshold; the sweep burns what remains of the escrow.
 		expect(await e2e.gameBalance(child.game)).toBeGreaterThan(0n)
 		const supplyBefore = await e2e.supply(A)

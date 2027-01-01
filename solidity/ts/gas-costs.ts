@@ -81,7 +81,7 @@ try {
 	const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'underwriterLedger', args: [0n] }) }
 	await approveToken(owner, getRepTokenAddress(0n), capital.address)
 	await measure('2. Shared underwriting and trading', 'Deposit shared REP principal', owner, () => owner.writeContract({ ...capital, functionName: 'deposit', args: [1_000n * unit] }))
-	const coordinator = await owner.readContract({ ...pool, functionName: 'priceFeed' })
+	const coordinator = await owner.readContract({ ...securityPool, functionName: 'priceFeed', args: [0n] })
 	await manipulatePriceOracle(owner, anvil, coordinator, unit, 100n * unit)
 	await measure('2. Shared underwriting and trading', 'Set owner commitment', owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [200n * unit] }))
 	const quote = await trader.readContract({ ...(await settlementOf(trader, securityPool.address)), functionName: 'purchaseQuote', args: [0n, questionId, 100n * unit] })
@@ -90,7 +90,7 @@ try {
 	await wrapWeth(trader, 101n * unit + quote)
 	await approveToken(trader, collateral, services)
 	await measure('2. Shared underwriting and trading', 'Purchase complete sets', trader, () => trader.writeContract({ ...securityPool, functionName: 'createCompleteSet', args: [0n, questionId, 100n * unit, trader.account.address, 0n, 100n * unit + (quote * 10_100n + 9_999n) / 10_000n - 100n * unit], value: 0n }))
-	const shares = await trader.readContract({ ...pool, functionName: 'shareTokenSupplyAttoShares' })
+	const { outcomeSupplyAttoShares: shares } = await trader.readContract({ ...(await settlementOf(trader, securityPool.address)), functionName: 'snapshotQuestion', args: [poolAddress] })
 	await measure('2. Shared underwriting and trading', 'Return half of complete sets', trader, () => trader.writeContract({ ...pool, functionName: 'redeemCompleteSet', args: [shares / 2n, 0n, MAX_UINT256] }))
 	await measure('2. Shared underwriting and trading', 'Checkpoint question accounting', trader, () => trader.writeContract({ ...pool, functionName: 'updateSettlementCollateral' }))
 	// An unrelated native fork leaves this question open. All underwriting moves

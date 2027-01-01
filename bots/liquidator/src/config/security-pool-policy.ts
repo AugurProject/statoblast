@@ -10,6 +10,8 @@ export type SecurityPoolPolicy = {
 	maximumTotalPrincipalAttoRep: bigint
 	maximumCommitmentRawCollateral: bigint
 	maximumOwnFundingAttoRep: bigint
+	/** Largest WETH side of a price report the bot may fund; zero never opens one. */
+	maximumReportRawCollateral: bigint
 	minimumNetRewardAttoEth: bigint
 	walletReserveAttoEth: bigint
 	targetHealthFactorBps: bigint
@@ -24,7 +26,7 @@ export function parseSecurityPoolSelections(value: unknown): SecurityPoolSelecti
 		const address = getAddress(nonemptyString(selection['address'], 'Security pool address'))
 		const universe = selection['universeId']
 		if (address === zeroAddress) throw new Error('Security pool address must be nonzero')
-		if (typeof universe !== 'string' || !/^(0|[1-9]\d*)$/.test(universe) || BigInt(universe) >= 2n ** 248n) throw new Error('Security pool universeId must fit uint248')
+		if (typeof universe !== 'string' || !/^(0|[1-9]\d*)$/.test(universe) || BigInt(universe) >= 2n ** 256n) throw new Error('Security pool universeId must fit uint256')
 		return { address, universeId: BigInt(universe) }
 	})
 	if (new Set(selections.map(selection => `${selection.address}:${selection.universeId}`)).size !== selections.length) throw new Error('Duplicate security pool/universe selection')
@@ -42,6 +44,7 @@ export function parseSecurityPoolPolicy(value: unknown): SecurityPoolPolicy {
 		maximumTotalPrincipalAttoRep: amount('maximumTotalPrincipalRep', '0'),
 		maximumCommitmentRawCollateral: amount('maximumCommitmentCollateral', '0'),
 		maximumOwnFundingAttoRep: amount('maximumOwnFundingRep', '0'),
+		maximumReportRawCollateral: amount('maximumReportCollateral', '0'),
 		minimumNetRewardAttoEth: amount('minimumNetRewardEth', '0.001'),
 		walletReserveAttoEth: amount('walletReserveEth', '0.01'),
 		targetHealthFactorBps: BigInt(integer(policy['targetHealthFactorBps'] ?? 15_000, 'securityPoolPolicy.targetHealthFactorBps', 10_000, 1_000_000)),
@@ -61,6 +64,7 @@ export function serializeSecurityPoolPolicy(policy: SecurityPoolPolicy) {
 		maximumTotalPrincipalRep: formatDecimalAmount(policy.maximumTotalPrincipalAttoRep),
 		maximumCommitmentCollateral: formatDecimalAmount(policy.maximumCommitmentRawCollateral),
 		maximumOwnFundingRep: formatDecimalAmount(policy.maximumOwnFundingAttoRep),
+		maximumReportCollateral: formatDecimalAmount(policy.maximumReportRawCollateral),
 		minimumNetRewardEth: formatDecimalAmount(policy.minimumNetRewardAttoEth),
 		walletReserveEth: formatDecimalAmount(policy.walletReserveAttoEth),
 		targetHealthFactorBps: Number(policy.targetHealthFactorBps),

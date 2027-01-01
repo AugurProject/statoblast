@@ -1,4 +1,4 @@
-import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeAbiParameters, encodeDeployData, encodeFunctionData, parseAbi, getAddress, parseAbiParameters, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -23,10 +23,11 @@ import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { createQuestion, makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { securityPoolEconomics, unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { settlementOf } from '../../testSupport/securityPoolModules'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 // The creator-chosen configuration every security pool clone binds.
 const securityPoolConfigurationInputs = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint256 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 
 // 10% for 7 + 1 days costs ceil(8e18 / 3650); 100% for 30 + 1 days costs ceil(31e18 / 365).
@@ -42,11 +43,11 @@ for (const economics of highestSellableRates)
 		test('an accepted boundary pool sells a new question at any time of day', async () => {
 			await fixture.prepare()
 			const day = 86_400n
-			const now = await fixture.base.mockWindow.getTime()
+			const boundary = ((await fixture.base.mockWindow.getTime()) / day + 2n) * day
 			// Fee ends round down to whole days, so a purchase just after a boundary loses the most.
-			await fixture.base.mockWindow.setTime((now / day + 1n) * day + 1n)
+			await fixture.base.mockWindow.setTime(boundary + 1n)
 			await fixture.mint(unit)
-			await fixture.base.mockWindow.setTime((now / day + 2n) * day - 2n)
+			await fixture.base.mockWindow.setTime(boundary + day - 2n)
 			await fixture.mint(unit, fixture.secondQuestionId)
 			expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'demandRawCollateral' })).toBeGreaterThan(unit)
 		})
@@ -85,7 +86,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		const securityPoolCount = () => fixture.owner().readContract({ ...factory, functionName: 'securityPoolCount' })
 		const before = await securityPoolCount()
 		await expect(deploy(securityPoolEconomics, 0n)).rejects.toThrow('Initial priority fee zero')
-		for (const multiplier of [10_002n, 10_499n]) await expect(deploy(securityPoolEconomics, 10_000_000_000n, multiplier)).rejects.toThrow('Multiplier must be at least 10500 BPS')
+		for (const multiplier of [10_500n, 12_999n]) await expect(deploy(securityPoolEconomics, 10_000_000_000n, multiplier)).rejects.toThrow('Multiplier must be at least 13000 BPS')
 		for (const minimumOutcomeRate of [0n, 10n ** 15n - 1n, unit + 1n]) await expect(deploy({ ...securityPoolEconomics, minimumOutcomeRate })).rejects.toThrow('Invalid minimum exchange rate')
 		await expect(deploy({ ...securityPoolEconomics, annualFeeBps: 10_001n })).rejects.toThrow('Invalid security pool economics')
 		// Each fee period is both the holding time a fee charges for and its vesting duration:
@@ -146,12 +147,12 @@ describe('Statoblast: central security pool and native question integration', ()
 		await fixture.base.mockWindow.impersonateAccount(created)
 		await fixture.base.mockWindow.setBalance(created, unit)
 		const sender = createWriteClient(fixture.base.mockWindow, BigInt(created))
-		await writeContractAndWait(sender, () => sender.writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [created, fixture.base.genesisUniverse] }))
+		await writeContractAndWait(sender, () => sender.writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.base.genesisUniverse] }))
 		expect(await fixture.owner().readContract({ ...factory, functionName: 'sharedPriceFeeds', args: [created, fixture.base.genesisUniverse] })).toBe(getAddress(feed))
 		expect(await count()).toBe(before + 1n)
 		expect(await range(before - 1n, 2n)).toEqual([getAddress(fixture.securityPool), getAddress(created)])
 		// An account the factory did not deploy cannot open a namespace or leave a registry entry.
-		await expect(writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.other().account.address, fixture.base.genesisUniverse] }))).rejects.toThrow('Security pool is not canonical')
+		await expect(writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.base.genesisUniverse] }))).rejects.toThrow('Security pool is not canonical')
 		expect(await count()).toBe(before + 1n)
 		await expect(range(before + 1n, 1n)).rejects.toThrow('Security pool range count too large')
 	})
@@ -204,22 +205,10 @@ describe('Statoblast: central security pool and native question integration', ()
 		}
 	})
 
-	test('native redemption pays the current entitlement with an explicit zero minimum', async () => {
-		await fixture.prepare()
-		await fixture.mint()
-		const trader = fixture.other()
-		const pool = fixture.poolFor(fixture.base.questionId)
-		const before = await balanceOfShares(trader, pool.shareToken, fixture.base.genesisUniverse, trader.account.address)
-		const abi = parseAbi(['function redeemCompleteSet(uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)'])
-		const redeem = () => writeContractAndWait(trader, () => trader.writeContract({ abi, address: pool.questionLedger, functionName: 'redeemCompleteSet', args: [before[0], 0n, MAX_UINT256] }))
-		await redeem()
-		expect(await balanceOfShares(trader, pool.shareToken, fixture.base.genesisUniverse, trader.account.address)).toEqual([0n, 0n, 0n])
-	})
-
 	test('two questions consume one capacity budget while REP remains in one ledger', async () => {
 		await fixture.prepare(1_000n * unit, 100n * unit)
 		await fixture.mint(60n * unit)
-		await expect(fixture.mint(41n * unit, fixture.secondQuestionId)).rejects.toThrow('Purchase exceeds healthy capacity')
+		await expect(fixture.mint(41n * unit, fixture.secondQuestionId)).rejects.toThrow('Healthy commitment insufficient')
 		await fixture.mint(39n * unit, fixture.secondQuestionId)
 		expect(await demand()).toBeLessThanOrEqual(99n * unit)
 		expect(await demand()).toBeGreaterThan(98n * unit)
@@ -239,9 +228,9 @@ describe('Statoblast: central security pool and native question integration', ()
 		const before = await balance()
 		expect(before[0]).toBeGreaterThan(0n)
 		const target = { abi: shareArtifact.abi, address: shareToken }
-		const id = base.genesisUniverse << 8n
+		const id = getShareId(base.genesisUniverse, 0)
 		await expect(trader.writeContract({ ...target, functionName: 'safeTransferFrom', args: [trader.account.address, services, id, 1n, '0x'] })).rejects.toThrow('does not implement ERC1155Receiver for single transfers')
-		await expect(trader.writeContract({ ...target, functionName: 'safeBatchTransferFrom', args: [trader.account.address, services, [id, id | 1n], [1n, 1n], '0x'] })).rejects.toThrow('does not implement ERC1155Receiver for batch transfers')
+		await expect(trader.writeContract({ ...target, functionName: 'safeBatchTransferFrom', args: [trader.account.address, services, [id, getShareId(base.genesisUniverse, 1)], [1n, 1n], '0x'] })).rejects.toThrow('does not implement ERC1155Receiver for batch transfers')
 		expect(await balance()).toEqual(before)
 	})
 
@@ -269,7 +258,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		// The simulator executes and reports reverting transactions before mining them.
 		await expect(fixture.owner().sendTransaction({ to: pool, data, gas: 1_000_000n })).rejects.toThrow('execution reverted')
 		expect(await fixture.owner().readContract({ ...capital(), functionName: 'totalFreeAttoRep' })).toBe(0n)
-		await expect(fixture.other().writeContract({ ...capital(), functionName: 'acceptPrice', args: [unit, 1, 1n, 0n] })).rejects.toThrow('Only canonical shared feed')
+		await expect(fixture.other().writeContract({ ...capital(), functionName: 'acceptPrice', args: [unit, 1, zeroAddress, 0n] })).rejects.toThrow('Only canonical shared feed')
 		await expect(fixture.other().writeContract({ ...capital(), functionName: 'setDemandForPurchase', args: [0n] })).rejects.toThrow('Only demand accounting')
 		await expect(fixture.other().writeContract({ ...capital(), functionName: 'applySettlement', args: [1n, 0n] })).rejects.toThrow('Only capital settlement')
 	})
@@ -310,17 +299,19 @@ describe('Statoblast: central security pool and native question integration', ()
 		expect(await demand()).toBe(beforeDemand + unit)
 	})
 
-	test('price expiry preserves existing purchase capacity and blocks pledged withdrawals while idle owners can exit', async () => {
+	test('price expiry preserves purchase capacity and blocks pledged withdrawals while idle owners can exit', async () => {
 		await fixture.deposit(1_100n * unit)
 		await fixture.refreshPrice()
 		await fixture.authorize(100n * unit)
 		await fixture.deposit(100n * unit, fixture.other())
-		await fixture.base.mockWindow.setTime(await fixture.owner().readContract({ ...capital(), functionName: 'priceValidUntil' }))
+		const expiry = await fixture.owner().readContract({ ...capital(), functionName: 'priceValidUntil' })
 		const settlement = await settlementOf(fixture.owner(), securityPool().address)
 		const capacity = () => fixture.owner().readContract({ ...settlement, functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
+		await fixture.base.mockWindow.setTime(expiry)
 		expect(await capacity()).toBe(100n * unit)
 		await fixture.mint(100n * unit)
 		expect(await capacity()).toBe(0n)
+		await expect(fixture.mint(unit)).rejects.toThrow('Healthy commitment insufficient')
 		await expect(fixture.owner().writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [100n * unit, fixture.owner().account.address] })).rejects.toThrow('Capital price stale')
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [100n * unit, fixture.other().account.address] }))
 		expect((await ownerAccount()).freeAttoRep).toBe(0n)
@@ -329,7 +320,7 @@ describe('Statoblast: central security pool and native question integration', ()
 	test('late question registration cannot reprice, dilute or move existing positions', async () => {
 		await fixture.prepare()
 		const accountBefore = await ownerAccount()
-		const acceptedPrice = await fixture.owner().readContract({ ...capital(), functionName: 'acceptedPrice' })
+		const acceptedPrice = await readLedgerPrice(fixture.owner(), capital().address, 'accepted')
 		const validUntil = await fixture.owner().readContract({ ...capital(), functionName: 'priceValidUntil' })
 		for (let i = 0; i < 8; i++) {
 			const question = makeQuestion(`Permissionless late question ${i}`, fixture.base.questionData.endTime + BigInt(i + 1))
@@ -338,7 +329,7 @@ describe('Statoblast: central security pool and native question integration', ()
 			await fixture.register(id)
 		}
 		expect(await ownerAccount()).toEqual(accountBefore)
-		expect(await fixture.owner().readContract({ ...capital(), functionName: 'acceptedPrice' })).toBe(acceptedPrice)
+		expect(await readLedgerPrice(fixture.owner(), capital().address, 'accepted')).toBe(acceptedPrice)
 		expect(await fixture.owner().readContract({ ...capital(), functionName: 'priceValidUntil' })).toBe(validUntil)
 		const receipt = await fixture.owner().waitForTransactionReceipt({ hash: await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...capital(), functionName: 'claimEarnings', args: [fixture.owner().account.address] })) })
 		expect(receipt.gasUsed).toBeLessThan(500_000n)
@@ -351,7 +342,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		const secondPool = fixture.poolFor(fixture.base.questionId, fixture.base.genesisUniverse, zeroAddress, second)
 		expect(secondPool.questionLedger).not.toBe(fixture.poolFor(fixture.base.questionId).questionLedger)
 		await fixture.refreshPrice(fixture.base.questionId, unit, second)
-		await expect(fixture.mint(unit, fixture.base.questionId, { namespace: second })).rejects.toThrow('Purchase exceeds healthy capacity')
+		await expect(fixture.mint(unit, fixture.base.questionId, { namespace: second })).rejects.toThrow('Healthy commitment insufficient')
 		await fixture.refreshPrice()
 		await fixture.mint(unit)
 		expect(await balanceOfShares(fixture.owner(), secondPool.shareToken, fixture.base.genesisUniverse, fixture.other().account.address)).toEqual([0n, 0n, 0n])
@@ -366,12 +357,12 @@ describe('Statoblast: central security pool and native question integration', ()
 		await fixture.refreshPrice()
 		const before = await fixture.owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })
 		expect(before).toMatchObject({ commitment: 100n * unit, targetCommitment: 90n * unit })
-		expect(before.batch).not.toBe(0n)
+		expect(before.queued).toBe(true)
 		const capacity = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
 		expect(capacity).toBe(90n * unit - (await demand()))
 		await fixture.mint(10n * unit)
 		expect(await fixture.owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })).toMatchObject({ commitment: 100n * unit, targetCommitment: 90n * unit })
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...capital(), functionName: 'tryExecuteReduction', args: [id] }))
-		expect(await fixture.owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })).toMatchObject({ rep: 1_000n * unit, commitment: 90n * unit, targetCommitment: 0n, batch: 0n })
+		expect(await fixture.owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })).toMatchObject({ rep: 1_000n * unit, commitment: 90n * unit, targetCommitment: 0n, queued: false })
 	})
 })

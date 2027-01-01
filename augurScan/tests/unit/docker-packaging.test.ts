@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { cp, mkdir, mkdtemp, readFile, rm, stat, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
-import { dockerInstructions, parseDockerfile, requireDockerStage } from '../../../tooling/testing/packaging-parsers.ts'
+import { dockerInstructions, expectComposeLauncher, parseDockerfile, requireDockerStage } from '../../../tooling/testing/packaging-parsers.ts'
 import { augurScanMetadataOutputs } from '../../../tooling/repo/projects.ts'
 
 const windowsLauncher = join(import.meta.dir, '..', '..', 'start.bat')
@@ -166,9 +166,7 @@ describe('Docker packaging', () => {
 	}, 120_000)
 
 	test('provides a location-independent Windows launcher', async () => {
-		const source = (await readFile(windowsLauncher, 'utf8')).replaceAll('\r\n', '\n')
-		expect(source).toContain('pushd "%~dp0"')
-		expect(source).toContain('docker compose stop || goto finish\ndocker compose build || goto finish\ndocker compose up --no-build --force-recreate\n:finish\nset "exit_code=%errorlevel%"\npopd\npause\nexit /b %exit_code%')
+		await expectComposeLauncher(windowsLauncher)
 	})
 
 	test('excludes local environment secrets from the repository build context', async () => {

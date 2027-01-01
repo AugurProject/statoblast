@@ -1,3 +1,5 @@
+import { isDistribution } from '@zoltar/ui-zoltar-shared/protocol/helpers.js'
+import { formatDistribution, maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import * as tradingCopy from '../../../copy/trading.js'
 import * as forkTargetCopy from '@zoltar/ui-zoltar-shared/copy/forkTargets.js'
@@ -26,6 +28,11 @@ function childTargetOption(child: Pick<ZoltarChildUniverseSummary, 'exists' | 'o
 function scalarTargetOption(childUniverseByOutcomeIndex: ReadonlyMap<string, ZoltarChildUniverseSummary>, scalarQuestion: MarketDetails, outcomeIndex: bigint): ForkTargetOption {
 	const childUniverse = childUniverseByOutcomeIndex.get(outcomeIndex.toString())
 	if (childUniverse !== undefined) return childTargetOption(childUniverse)
+	if (isDistribution(scalarQuestion)) {
+		const { outcomeLabels, numTicks } = scalarQuestion
+		const label = outcomeIndex >= 0n && outcomeIndex <= maxAnswer(numTicks, outcomeLabels.length) ? formatDistribution(outcomeLabels, numTicks, outcomeIndex) : tradingCopy.formatMalformedOutcomeLabel(outcomeIndex.toString())
+		return { label, outcomeIndex, status: { label: tradingCopy.childNotDeployed, tone: 'warning' } }
+	}
 	const descriptor = getScalarOutcomeIndexDescriptor(scalarQuestion, outcomeIndex)
 	const label = descriptor.kind === 'malformed' ? tradingCopy.formatMalformedOutcomeLabel(outcomeIndex.toString()) : formatScalarOutcomeIndexLabel(scalarQuestion, outcomeIndex)
 	return { label, outcomeIndex, status: { label: tradingCopy.childNotDeployed, tone: 'warning' } }
@@ -49,7 +56,7 @@ export function ShareMigrationTargetsSection({ disabled, loading = false, forkUn
 			{tradingCopy.clear}
 		</button>
 	)
-	if (forkUniverse.forkQuestionDetails.marketType !== 'scalar') {
+	if (forkUniverse.forkQuestionDetails.marketType !== 'scalar' && !isDistribution(forkUniverse.forkQuestionDetails)) {
 		const childUniverses = forkUniverse.childUniverses
 		return (
 			<ForkTargetPicker

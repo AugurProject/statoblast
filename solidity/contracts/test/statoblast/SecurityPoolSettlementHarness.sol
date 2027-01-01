@@ -11,6 +11,13 @@ contract SecurityPoolSettlementHarness is SecurityPoolCollateralCustody {
 	function redeem(address questionLedger, address recipient, uint256 shares, uint48 timestamp) external onlySecurityPool returns (uint256 cashRawCollateral, Snapshot memory snapshot) {
 		return _redeem(questionLedger, recipient, shares, timestamp);
 	}
+	/// @notice Quote at the last collateral state checkpoint, without projecting later fees.
+	function redemptionValueAtCheckpoint(address questionLedger, uint256 shares) external view returns (uint256 rawCash) {
+		(QuestionSource memory source, uint64 collateralStateId) = _question(questionLedger);
+		(, , , uint48 checkpoint, , ) = claimLedger.totals(collateralStateId);
+		(rawCash, ) = claimLedger.previewRedemption(collateralStateId, source.questionId, shares, checkpoint);
+	}
+
 	function checkpointQuestion(address questionLedger, uint48 timestamp) external onlySecurityPool returns (Snapshot memory snapshot) {
 		return _checkpointQuestion(questionLedger, timestamp);
 	}
@@ -20,15 +27,15 @@ contract SecurityPoolSettlementHarness is SecurityPoolCollateralCustody {
 	function scheduleFinality(address questionLedger, uint48 finalAfter, uint48 timestamp, uint256 resolutionFeeNumerator) external onlySecurityPool returns (Snapshot memory snapshot, uint256 resolutionFeeRawCollateral) {
 		return _scheduleFinality(questionLedger, finalAfter, timestamp, resolutionFeeNumerator);
 	}
-	function checkpointUniverse(uint248 universeId, uint48 timestamp) external onlySecurityPool custodyLock returns (uint256 earnedFeesRawCollateral, uint256 demandRawCollateral) {
+	function checkpointUniverse(uint256 universeId, uint48 timestamp) external onlySecurityPool custodyLock returns (uint256 earnedFeesRawCollateral, uint256 demandRawCollateral) {
 		uint64 collateralStateId = _collateralStateId(universeId);
 		claimLedger.checkpointFees(collateralStateId, timestamp);
 		(earnedFeesRawCollateral, demandRawCollateral, ) = _reserveCapitalFees(universeId, collateralStateId);
 	}
-	function reserveMatured(uint248 universeId, uint48 timestamp) external onlySecurityPool custodyLock {
+	function reserveMatured(uint256 universeId, uint48 timestamp) external onlySecurityPool custodyLock {
 		claimLedger.freezeMatured(_collateralStateId(universeId), timestamp);
 	}
-	function setFeesEnabled(uint248 universeId, bool enabled, uint48 timestamp) external onlySecurityPool returns (uint256 earnedFeesRawCollateral, uint256 demandRawCollateral) {
+	function setFeesEnabled(uint256 universeId, bool enabled, uint48 timestamp) external onlySecurityPool returns (uint256 earnedFeesRawCollateral, uint256 demandRawCollateral) {
 		return _setFeeMode(universeId, enabled, timestamp);
 	}
 }

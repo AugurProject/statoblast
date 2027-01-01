@@ -14,9 +14,8 @@ describe('transaction failure explanations', () => {
 		['Minimum long shares', 'The price moved past your slippage limit.'],
 		['Liquidity price slippage', 'The price moved past your slippage limit.'],
 		['Deadline expired', 'The transaction deadline passed.'],
-		['LP permit or allowance', 'The liquidity permit expired or was already used.'],
 		['Question ended', 'Trading has ended for this market.'],
-		['Purchase exceeds healthy capacity', 'This question does not have enough minting capacity for this size.'],
+		['Healthy commitment insufficient', 'This question does not have enough minting capacity for this size.'],
 		['Security pool backing insufficient', 'The security pool does not have enough backing for this size.'],
 		['Already initialized', 'Someone already added the first liquidity.'],
 	])('explains the %s revert string with a cause and a next step', (reason, cause) => {

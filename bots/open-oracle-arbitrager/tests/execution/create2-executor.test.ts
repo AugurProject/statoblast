@@ -272,7 +272,7 @@ test('verifies the executor bytecode without holding the journal lock and defers
 				verifications += 1
 				return true
 			}
-			await expect(acquireScanSignerOperation(createSignerOperationGate(), deploymentRecovery, intentPath, { onReconciled: () => undefined, verifyExecutorDeployed })).rejects.toThrow()
+			await expect(acquireScanSignerOperation(createSignerOperationGate(), deploymentRecovery, intentPath, { onReconciled: () => undefined, verifyExecutorDeployed })).rejects.toThrow('EISDIR')
 			await expect(acquireScanSignerOperation(createSignerOperationGate(), deploymentRecovery, intentPath, { onReconciled: () => undefined, verifyExecutorDeployed })).rejects.not.toThrow('already locked')
 			expect(verifications).toBe(2)
 			expect(deploymentRecovery.pending).toBe(true)
@@ -306,7 +306,7 @@ test('keeps the signer blocker active when deployment intent persistence is unce
 		const deploymentRecovery = deploymentRecoveryState()
 		const parentFile = join(directory, 'not-a-directory')
 		await writeFile(parentFile, 'occupied', 'utf8')
-		await expect(persistExecutorDeploymentIntentForRecovery(join(parentFile, 'deployment.json'), intent, deploymentRecovery)).rejects.toThrow()
+		await expect(persistExecutorDeploymentIntentForRecovery(join(parentFile, 'deployment.json'), intent, deploymentRecovery)).rejects.toThrow('not-a-directory')
 		expect(deploymentRecovery).toEqual({ pending: true, transactionHash: intent.transactionHash })
 		expect(await acquireScanSignerOperation(createSignerOperationGate(), deploymentRecovery, join(parentFile, 'deployment.json'))).toBeUndefined()
 	} finally {
@@ -423,6 +423,7 @@ async function runDeploymentScenario(options: {
 	matchingExistingReceipt?: boolean
 	primaryPreparationFails: boolean
 	primaryReceiptFails: boolean
+	primaryReceiptRefused?: boolean
 	receiptsUnavailable?: boolean
 	rpcQuorum?: 1 | 2
 	storedReceiptMissing?: boolean
@@ -476,6 +477,7 @@ async function runDeploymentScenario(options: {
 		}
 		if (body.method === 'eth_getTransactionReceipt') {
 			if (options.receiptsUnavailable || (name === 'primary' && options.primaryReceiptFails)) return new Response(`${name} receipt unavailable`, { status: 503 })
+			if (name === 'primary' && options.primaryReceiptRefused) return Response.json({ id: 1, jsonrpc: '2.0', error: { code: -32001, message: 'project disabled' } })
 			if (options.storedReceiptMissing) return rpcResponse(null)
 			const lagging = tertiaryLagging(name)
 			if (name === 'tertiary') tertiaryReceiptPolls += 1
@@ -573,6 +575,11 @@ test('confirms through the secondary when the primary fails receipt polling afte
 	expect(result).toEqual(expected)
 	expect(broadcastRequests).toHaveLength(2)
 	expect(broadcastRequests[0]?.transaction).toBe(broadcastRequests[1]?.transaction)
+})
+
+test('confirms under quorum 2 while the primary refuses receipt polling with an ordinary JSON-RPC error', async () => {
+	const { expected, result } = await runDeploymentScenario({ primaryPreparationFails: false, primaryReceiptFails: false, primaryReceiptRefused: true, rpcQuorum: 2 })
+	expect(result).toEqual(expected)
 })
 
 test('completes deployment once the receipt is included without waiting for confirmations', async () => {

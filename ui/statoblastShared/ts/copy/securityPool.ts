@@ -1,3 +1,5 @@
+import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
+import { minimumSecurityMultiplierBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { formatConnectWalletBefore } from '@zoltar/ui-core-shared/copy/common.js'
 
 export const title = 'Security pools'
@@ -28,7 +30,7 @@ export const mintSharesBelowLimit = 'The quote is below your minimum complete se
 export const mintAmountTooLow = 'This amount would mint no complete sets.'
 export const maximumMintAmountUnavailable = 'Couldn’t check the maximum mint amount. Try again.'
 export const maximumMintAmountNotFunded = 'No mint amount fits the current wallet funds and pool capacity.'
-export const insufficientMintCapacity = 'Insufficient shared REP backing after queued commitment reductions.'
+export const insufficientMintCapacity = 'Not enough capacity at the last accepted REP price after queued exits.'
 export const mintFeeChanged = 'Purchase fee changed. Review the amount again.'
 export const mintSharesChanged = 'The shares received changed. Review the mint amount again.'
 export const mintReview = ({ amount, purchaseFee, feeCap, minimum }: { amount: string; purchaseFee: string | undefined; feeCap: string; minimum: string }) =>
@@ -55,7 +57,7 @@ export const fixedQuestionLimit = (maximum: number) => `A fixed question list ca
 export const questionRulesDisallowRegistration = 'This question is not allowed by the security pool’s rules.'
 export const questionMissingForRegistration = 'This question does not exist.'
 export const questionEndedForRegistration = 'This question has ended.'
-export const questionOutcomeRegistrationRequired = 'Only questions with Yes and No outcomes can be registered.'
+export const questionOutcomeRegistrationRequired = 'Only one-tick Yes and No questions can be registered.'
 export const registrationForkThresholdTooLow = 'This universe’s fork threshold is too low to register questions.'
 export const formatRegisterQuestionReview = (questionId: string) => `Add question ${questionId} to this security pool.`
 export const questionPoolVerificationFailed = 'Could not verify that this question belongs to this security pool.'
@@ -94,7 +96,7 @@ export const questionUnavailable = 'Question unavailable'
 
 export const securityMultiplier = 'Security multiplier (%)'
 
-export const securityMultiplierHint = 'REP value required per unit of committed collateral. Position owners can choose a higher health target.'
+export const securityMultiplierHint = `REP value required per unit of committed collateral, at least ${formatUnits(minimumSecurityMultiplierBps, 2)}%. Position owners can choose a higher health target.`
 
 export const loadForkCostFailed = 'Could not check the REP needed to fork.'
 export const approveForkCostAction = 'approving REP for the fork'

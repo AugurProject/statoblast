@@ -186,7 +186,6 @@ export async function ensureProxyDeployerDeployed(client: WriteClient): Promise<
 
 export const contractExists = async (client: ReadClient, contract: Address) => (await client.getCode({ address: contract })) !== undefined
 
-const uint248BitMask = (1n << 248n) - 1n
 export function getChildUniverseId(parentUniverseId: bigint, outcome: bigint | QuestionOutcome): bigint {
-	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [parentUniverseId, BigInt(outcome)]))) & uint248BitMask
+	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [parentUniverseId, BigInt(outcome)])))
 }

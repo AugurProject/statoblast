@@ -260,7 +260,7 @@ export async function createChaosAnvilFixture(): Promise<ChaosAnvilFixture> {
 			displayValueMax: 0n,
 			displayValueMin: 0n,
 			endTime: now + YEAR,
-			numTicks: 0n,
+			numTicks: 1n,
 			startTime: 0n,
 			title: 'Chaos integration binary question',
 		}

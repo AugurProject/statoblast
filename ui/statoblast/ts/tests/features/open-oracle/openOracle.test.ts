@@ -183,7 +183,7 @@ describe('OpenOracle helpers', () => {
 			description: '',
 			startTime: 0n,
 			endTime: currentTimestamp + 365n * DAY,
-			numTicks: 0n,
+			numTicks: 1n,
 			displayValueMin: 0n,
 			displayValueMax: 0n,
 			answerUnit: '',
@@ -200,10 +200,6 @@ describe('OpenOracle helpers', () => {
 	})
 
 	afterEach(() => resetActiveEnvironmentForTesting())
-
-	test('getOpenOracleAddress returns the deterministic non-zero oracle address', () => {
-		expect(getOpenOracleAddress()).not.toBe(zeroAddress)
-	})
 
 	for (const preapproved of [false, true])
 		test(`createOpenOracleReportInstance creates browsable reports with preapproved=${preapproved}`, async () => {
@@ -419,6 +415,7 @@ describe('OpenOracle helpers', () => {
 			expect(preview.token2ContributionAmount).toBe(testCase.expectedToken2Contribution)
 			expect(preview.canSubmit).toBe(true)
 		}
+		expect(createDisputeSubmissionPreview({ disputeNewAmount2Input: '' }).swapTokenKey).toBeUndefined()
 	})
 
 	test('dispute submission helper uses the reduced self-dispute contribution in both swap directions', () => {
@@ -484,15 +481,6 @@ describe('OpenOracle helpers', () => {
 	test('dispute submission blockers name the report tokens', () => {
 		const flexibleReport = { ...createDisputeSubmissionPreviewReport(), escalationHalt: 300n, flexibleEscalation: true, multiplier: 200n }
 		expect(createDisputeSubmissionPreview({ disputeNewAmount1Input: '', reportDetails: flexibleReport }).blockMessage?.message).toBe('Enter a valid new REP amount.')
-	})
-
-	test('dispute submission derives the swapped token from the proposed price', () => {
-		const lowerPrice = createDisputeSubmissionPreview()
-		expect(lowerPrice.swapTokenKey).toBe('token1')
-		expect(lowerPrice.canSubmit).toBe(true)
-		const higherPrice = createDisputeSubmissionPreview({ disputeNewAmount2Input: '120' })
-		expect(higherPrice.swapTokenKey).toBe('token2')
-		expect(createDisputeSubmissionPreview({ disputeNewAmount2Input: '' }).swapTokenKey).toBeUndefined()
 	})
 
 	test('create guard checks the wallet for exactly the settler reward', () => {

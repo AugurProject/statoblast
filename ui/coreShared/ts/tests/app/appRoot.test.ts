@@ -341,20 +341,34 @@ test('shows an initialization error and retries once even when retry is clicked 
 	}
 })
 
-test('replaces the static loading placeholder with the initialization error instead of leaving both on the page', async () => {
-	// The same static fallback every app's index.html ships.
-	document.body.innerHTML = '<div class="app-frame"><main>Loading…</main></div>'
-	const errorLog = spyOn(console, 'error').mockImplementation(() => undefined)
-	try {
-		await mountWithFailedInitialization('Read RPC unavailable')
-		expect(within(document.body).getByRole('alert').textContent).toContain('Read RPC unavailable')
-		expect(document.querySelectorAll('main')).toHaveLength(1)
-		expect(document.querySelectorAll('.app-frame')).toHaveLength(1)
-		expect(document.body.textContent).not.toContain('Loading…')
-	} finally {
-		errorLog.mockRestore()
-	}
-})
+for (const initializationFails of [false, true]) {
+	test(`keeps the static loading placeholder until initialization ${initializationFails ? 'fails' : 'succeeds'}, then replaces it with one application landmark`, async () => {
+		// The same static fallback every app's index.html ships.
+		document.body.innerHTML = '<div class="app-frame"><main>Loading…</main></div>'
+		const placeholder = document.querySelector('.app-frame')
+		const ready = createDeferred<void>()
+		const errorLog = spyOn(console, 'error').mockImplementation(() => undefined)
+		try {
+			const mounted = mountApp({ applicationTitle, initialize: () => ready.promise, root: () => createElement('main', {}, 'Application ready') })
+			expect(placeholder?.isConnected).toBe(true)
+			expect(document.body.textContent).toBe('Loading…')
+			await act(async () => {
+				if (initializationFails) ready.reject(new Error('Read RPC unavailable'))
+				else ready.resolve()
+				await mounted
+			})
+			expect(placeholder?.isConnected).toBe(false)
+			expect(document.querySelectorAll('main')).toHaveLength(1)
+			expect(document.body.textContent).not.toContain('Loading…')
+			if (initializationFails) {
+				expect(within(document.body).getByRole('alert').textContent).toContain('Read RPC unavailable')
+				expect(document.querySelectorAll('.app-frame')).toHaveLength(1)
+			} else expect(document.body.textContent).toBe('Application ready')
+		} finally {
+			errorLog.mockRestore()
+		}
+	})
+}
 
 test('keeps the initialization error and its Retry when a retry fails again', async () => {
 	document.body.innerHTML = '<div class="app-frame"><main>Loading…</main></div>'

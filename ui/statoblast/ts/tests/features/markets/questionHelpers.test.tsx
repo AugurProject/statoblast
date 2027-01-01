@@ -22,22 +22,15 @@ const questionBase = {
 	title: 'Question title',
 } satisfies MarketDetails
 
+const { trackRendered } = installDomTestLifecycle()
+
 // Renders the question summary and reads back the metric labels and values the component shows.
 async function renderQuestionSummaryFields(question: MarketDetails) {
-	const rendered = await renderIntoDocument(<Question question={question} />)
-	cleanupRendered = rendered.cleanup
+	const rendered = trackRendered(await renderIntoDocument(<Question question={question} />))
 	return [...rendered.container.querySelectorAll('.metric-label')].map(labelElement => ({ label: labelElement.textContent ?? '', value: labelElement.nextElementSibling?.textContent ?? '' }))
 }
-let cleanupRendered: (() => Promise<void>) | undefined
 
 void describe('question helpers', () => {
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
-	})
-
 	void test('falls back to Untitled question when the title is empty', () => {
 		expect(getQuestionTitle({ ...questionBase, title: '' })).toBe('Untitled question')
 	})
@@ -62,12 +55,12 @@ void describe('question helpers', () => {
 			displayValueMin: 1n * 10n ** 18n,
 			marketType: 'scalar',
 			numTicks: 100n,
-			outcomeLabels: [],
+			outcomeLabels: ['Lower', 'Upper'],
 		})
 
 		expect(fields.map(field => field.label)).toEqual(['Question type', 'Question ID', 'Created', 'End time', 'Outcomes', 'Ticks', 'Display range', 'Answer unit'])
 		expect(fields.find(field => field.label === 'Question type')?.value).toBe('Scalar')
-		expect(fields.find(field => field.label === 'Outcomes')?.value).toBe('ScalarInvalid')
+		expect(fields.find(field => field.label === 'Outcomes')?.value).toBe('LowerUpperInvalid')
 		expect(fields.find(field => field.label === 'Ticks')?.value).toBe('100')
 		expect(fields.find(field => field.label === 'Display range')?.value).toBe('1 to 10\u00a0USD')
 		expect(fields.find(field => field.label === 'Answer unit')?.value).toBe('USD')

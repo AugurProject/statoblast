@@ -39,14 +39,7 @@ const withLookupClock = async (body: (waitForLookup: () => Promise<void>) => Pro
 	)
 
 describe('useExistingQuestionCheck', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	async function renderCheck(loadQuestion: UseExistingQuestionCheckDependencies['loadQuestion'], props: { enabled: boolean; form: MarketFormState }) {
 		const results: (ExistingQuestionCheck | undefined)[] = []
@@ -54,8 +47,7 @@ describe('useExistingQuestionCheck', () => {
 			results.push(useExistingQuestionCheck({ enabled, environmentRefreshKey: 0, form }, { loadQuestion }))
 			return h('div', {})
 		}
-		const rendered = await renderIntoDocument(h(Harness, props))
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(Harness, props)))
 		return { latest: () => results.at(-1), rerender: async (next: { enabled: boolean; form: MarketFormState }) => await act(() => render(h(Harness, next), rendered.container)) }
 	}
 
@@ -100,6 +92,15 @@ describe('useExistingQuestionCheck', () => {
 			)
 			await waitForLookup()
 			expect(check.latest()).toEqual({ status: 'unavailable' })
+			const alerts: unknown[] = []
+			window.addEventListener('zoltar:flow-alert', event => {
+				if (event instanceof CustomEvent) alerts.push(event.detail)
+			})
+			for (let i = 1; i <= 5; i++) {
+				await check.rerender({ enabled: true, form: { ...validForm, title: validForm.title + i.toString() } })
+				await waitForLookup()
+				expect(alerts).toEqual(i < 4 ? [] : ['question_duplicate_check_unavailable'])
+			}
 		})
 	})
 })

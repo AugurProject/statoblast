@@ -11,7 +11,7 @@ import { executeForkAuctionAction, readQuestionLedgerUniverseId } from './questi
 import { claimStateChanged } from './claimActionState.js'
 import { withClaimReadContext } from './claimReadContext.js'
 import { CONTRACT_PAGE_SIZE } from './pagination.js'
-import { escalationDepositId } from './reportingDepositSearch.js'
+import { escalationDepositId, reportingDepositsClaim } from './reportingDepositSearch.js'
 import * as copy from '../copy/reporting.js'
 import { ABIS } from '@zoltar/ui-core-shared/abis.js'
 import { rep } from '@zoltar/ui-core-shared/copy/common.js'
@@ -118,33 +118,27 @@ export async function verifyForkCarriedEscalationClaims(client: Parameters<typeo
 	})
 }
 
-export function getForkedEscalationWithdrawal(questionLedgerAddress: Address, outcome: ReportingOutcomeKey, claims: readonly Pick<CarriedDepositClaim, 'originGame' | 'depositIndex'>[]) {
-	return {
-		address: questionLedgerAddress,
-		abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
-		functionName: 'withdrawForkedEscalationDeposits',
-		args: [getReportingOutcomeValue(outcome), claims.map(({ originGame, depositIndex }) => ({ originGame, depositIndex }))],
-	} as const
-}
-
-export async function withdrawForkedEscalationDeposits(client: WriteClient, questionLedgerAddress: Address, outcome: ReportingOutcomeKey, claims: readonly Pick<CarriedDepositClaim, 'depositor' | 'originGame' | 'depositIndex'>[], gas?: bigint) {
+export async function withdrawForkedEscalationDeposits(client: WriteClient, questionLedgerAddress: Address, escalationGameAddress: Address, claims: readonly Pick<CarriedDepositClaim, 'depositor' | 'depositId'>[], gas?: bigint) {
 	const universeId = await readQuestionLedgerUniverseId(client, questionLedgerAddress)
 	const claim = {
-		...getForkedEscalationWithdrawal(questionLedgerAddress, outcome, claims),
+		...reportingDepositsClaim(
+			escalationGameAddress,
+			claims.map(({ depositId }) => depositId),
+		),
 		reviewTitle: claims.length === 1 ? copy.settleInheritedClaim : copy.settleInheritedClaims,
 	}
 	let rows: readonly { label: string; value: string }[] = []
 	client.onTransactionPlan?.([
 		{
 			...claim,
-			contractAddress: questionLedgerAddress,
+			contractAddress: escalationGameAddress,
 			readReviewRows: () => rows,
 			validateBeforeSubmit: async () => {
 				const owner = client.account.address
 				if (claims.some(item => !sameAddress(item.depositor, owner))) throw new Error(copy.inheritedClaimDepositChanged)
-				const repToken = await client.readContract({ address: questionLedgerAddress, abi: claim.abi, functionName: 'repToken' })
+				const repToken = await client.readContract({ address: questionLedgerAddress, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'repToken' })
 				const balance = { address: repToken, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [owner] } as const
-				// The ledger pays the depositor regardless of caller. One eth_call runs the whole
+				// The game pays the depositor regardless of caller. One eth_call runs the whole
 				// claim batch and measures its wallet effect without repeating the ancestor scan.
 				const [before, , after] = await readRequiredMulticall(client, [balance, claim, balance])
 				const formatRep = (amount: bigint) => formatCurrencyBalanceWithUnit(amount, rep)

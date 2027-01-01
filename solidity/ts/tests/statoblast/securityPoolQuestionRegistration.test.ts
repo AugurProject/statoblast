@@ -6,6 +6,7 @@ import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { DAY } from '../../testSupport/simulator/utils/constants'
 import { ensureChild, forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
+import { readQuestionSnapshot } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { approveToken, getChildUniverseId, sortStringArrayByKeccak } from '../../testSupport/simulator/utils/utilities'
 import {
@@ -45,17 +46,18 @@ describe('Statoblast: security pool canonical question registration', () => {
 		const questionId = getQuestionId(question, fixture.base.outcomes)
 		const hash = await fixture.register(questionId)
 		const ledger = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'getQuestionLedger', args: [questionId, fixture.base.genesisUniverse] })
-		const time = await owner.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'lastSettlementSecurityPoolTime' })
+		const { poolTime: time } = await readQuestionSnapshot(owner, ledger)
 		expect(time).toBeGreaterThan(0n)
-		// Registration's settlement sync reproduces these figures, so it adds no second checkpoint.
-		expect(await deploymentEvents(hash, ledger)).toEqual([{ name: 'QuestionAccountingCheckpoint', args: { reason: 1n, settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 0n, lastSettlementSecurityPoolTime: time } }, { name: 'DeployQuestionLedger' }])
+		// Registration then settles the question once, which reports the same figures as a reconciliation.
+		const figures = { settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 0n, lastSettlementSecurityPoolTime: time }
+		expect(await deploymentEvents(hash, ledger)).toEqual([{ name: 'QuestionAccountingCheckpoint', args: { reason: 1n, ...figures } }, { name: 'DeployQuestionLedger' }, { name: 'QuestionAccountingCheckpoint', args: { reason: 2n, ...figures } }])
 	})
 
 	test.each([0n, 1n])('rejects registration at question end plus %s seconds', async offset => {
 		const question = { ...fixture.base.questionData, title: `Ended registration ${offset}` }
 		await createQuestion(fixture.owner(), question, fixture.base.outcomes)
 		await fixture.base.mockWindow.setTime(question.endTime + offset)
-		await expect(fixture.register(getQuestionId(question, fixture.base.outcomes))).rejects.toThrow()
+		await expect(fixture.register(getQuestionId(question, fixture.base.outcomes))).rejects.toThrow('Question rejected by admission policy')
 	})
 
 	test.each([
@@ -69,10 +71,19 @@ describe('Statoblast: security pool canonical question registration', () => {
 		await expect(fixture.register(getQuestionId(question, outcomes))).rejects.toThrow(error)
 	})
 
+	test('rejects fractional Yes/No even though the labels match', async () => {
+		const question = { ...fixture.base.questionData, title: 'Fractional Yes/No', numTicks: 2n }
+		await createQuestion(fixture.owner(), question, fixture.base.outcomes)
+		await expect(fixture.register(getQuestionId(question, fixture.base.outcomes))).rejects.toThrow('Binary question must have one tick')
+	})
+
 	test('rejects scalar questions and nonexistent question IDs', async () => {
 		const scalar = { ...fixture.base.questionData, title: 'Scalar registration', numTicks: 100n, displayValueMax: 100n, answerUnit: 'dollars' }
-		await createQuestion(fixture.owner(), scalar, [])
-		await expect(fixture.register(getQuestionId(scalar, []))).rejects.toThrow('Question must have two outcomes')
+		await createQuestion(fixture.owner(), scalar, ['Lower', 'Upper'])
+		await expect(fixture.register(getQuestionId(scalar, ['Lower', 'Upper']))).rejects.toThrow('Binary question must have one tick')
+		const oneTick = { ...scalar, numTicks: 1n }
+		await createQuestion(fixture.owner(), oneTick, ['Lower', 'Upper'])
+		await expect(fixture.register(getQuestionId(oneTick, ['Lower', 'Upper']))).rejects.toThrow('First outcome must be Yes')
 		await expect(fixture.register(999999999999n)).rejects.toThrow('Question rejected by admission policy')
 		const fixed = await deployContract(fixture.owner(), encodeDeployData({ abi: fixedArtifact.abi, bytecode: `0x${fixedArtifact.evm.bytecode.object}`, args: [fixture.base.genesisUniverse, [999999999999n]] }))
 		const pool = await fixture.deploySecurityPool(fixed)
@@ -90,13 +101,13 @@ describe('Statoblast: security pool canonical question registration', () => {
 		expect(deployments.map(deployment => getAddress(deployment.questionLedger))).toContain(getAddress(ledger))
 		const source = fixture.base.genesisUniverse
 		const child = getChildUniverseId(source, 1)
-		// Only the pool itself may create a feed for a universe its fork coordinator does not know yet.
-		await expect(owner.simulateContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child] })).rejects.toThrow('Unknown security pool universe')
+		// Only a security pool may create its own feeds.
+		await expect(owner.simulateContract({ ...factory, functionName: 'ensurePriceFeed', args: [child] })).rejects.toThrow('Security pool is not canonical')
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
 		await approveToken(owner, getRepTokenAddress(source), getZoltarAddress())
 		await forkUniverse(owner, source, fixture.base.questionId)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'initiateQuestionLedgerFork', args: [ledger] }))
-		// A fork child also checkpoints at deployment; registration adds a reconciliation only for settlement its universe already holds.
+		// A fork child also checkpoints at deployment; registration then reports the settlement its universe already holds.
 		const forker = { abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker }
 		const other = fixture.other()
 		// The child REP must exist before the forker readies the branch.
@@ -104,17 +115,18 @@ describe('Statoblast: security pool canonical question registration', () => {
 		await fixture.base.mockWindow.setTime((await getUniverseData(owner, source)).forkTime + 63n * DAY)
 		const { result: childLedger } = await other.simulateContract({ ...forker, functionName: 'materialize', args: [ledger, child, false] })
 		const preparation = await writeContractAndWait(other, () => other.writeContract({ ...forker, functionName: 'materialize', args: [ledger, child, false] }))
-		const childRead = { abi: ledgerArtifact.abi, address: childLedger }
-		// Deploying the child ledger creates its branch's shared feed.
+		// Activating the branch created its shared feed.
 		const feed = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [child] })
 		expect(getAddress(feed)).not.toBe(zeroAddress)
-		expect(getAddress(await owner.readContract({ ...childRead, functionName: 'priceFeed' }))).toBe(getAddress(feed))
-		const [childCash, childSupply, childTime] = await Promise.all([owner.readContract({ ...childRead, functionName: 'settlementRawCollateral' }), owner.readContract({ ...childRead, functionName: 'shareTokenSupplyAttoShares' }), owner.readContract({ ...childRead, functionName: 'lastSettlementSecurityPoolTime' })])
+		const childSnapshot = await readQuestionSnapshot(owner, childLedger)
 		const [initialization, deployment, ...rest] = await deploymentEvents(preparation, childLedger)
 		expect(initialization).toEqual({ name: 'QuestionAccountingCheckpoint', args: { reason: 1n, settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 0n, lastSettlementSecurityPoolTime: expect.any(BigInt) } })
 		expect(deployment).toEqual({ name: 'DeployQuestionLedger' })
-		const initializationTime = initialization?.args?.lastSettlementSecurityPoolTime
-		const reconciled = childCash !== 0n || childSupply !== 0n || childTime !== initializationTime
-		expect(rest).toEqual(reconciled ? [{ name: 'QuestionAccountingCheckpoint', args: { reason: 2n, settlementRawCollateral: childCash, shareTokenSupplyAttoShares: childSupply, lastSettlementSecurityPoolTime: childTime } }] : [])
+		// Registration reconciles, then activation refreshes the fee stream.
+		const childFigures = { settlementRawCollateral: childSnapshot.questionCash, shareTokenSupplyAttoShares: childSnapshot.outcomeSupplyAttoShares, lastSettlementSecurityPoolTime: BigInt(childSnapshot.poolTime) }
+		expect(rest).toEqual([2n, 0n].map(reason => ({ name: 'QuestionAccountingCheckpoint', args: { reason, ...childFigures } })))
+		// Anyone may repeat the registration later. The child has left fork migration, so nothing is reconciled again.
+		const repeated = await writeContractAndWait(other, () => other.writeContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'registerChildQuestionLedger', args: [childLedger] }))
+		expect(await deploymentEvents(repeated, childLedger)).toEqual([])
 	})
 })

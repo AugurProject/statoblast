@@ -36,10 +36,10 @@ test('a question unprepared in the forked universe resolves the origin ledger it
 	expect(reads.length).toBeLessThan(12)
 })
 
-test('question preparation deploys the forked universe question ledger without activating it', () => {
+test('question preparation deploys the forked universe question ledger without requiring activation', () => {
 	const request = buildForkQuestionPreparationRequest({ owner, universeId: 42n }, { source: token })
 	expect(request.to).toBe(getInfraContractAddresses().questionForker)
 	expect(request.account).toBe(owner)
-	// Migration needs only the ledger: `materialize` would also activate a question already final there.
-	expect(decodeFunctionData({ abi: parseAbi(['function prepare(address questionLedger,uint248 targetUniverse) returns (address)']), data: request.data })).toEqual({ functionName: 'prepare', args: [token, 42n] })
+	// Migration needs only the ledger, and a live question cannot activate in a forked universe.
+	expect(decodeFunctionData({ abi: parseAbi(['function materialize(address questionLedger,uint256 targetUniverse,bool requireActivation) returns (address)']), data: request.data })).toEqual({ functionName: 'materialize', args: [token, 42n, false] })
 })

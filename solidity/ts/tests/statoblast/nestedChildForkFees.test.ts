@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 } from '../../types/contractArtifact'
@@ -8,7 +9,7 @@ import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
 import { manipulatePriceOracle } from '../../testSupport/simulator/utils/contracts/statoblastTestUtils'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { createE2E, NO, WEEK, YES } from '../auditE2EHarness'
+import { createE2E, NO, WEEK, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 // The other nested fork tests run without fees. Here the holding fee is live, so the fee clock,
@@ -34,7 +35,7 @@ describe('nested child fork with holding fees', () => {
 		const target = await e2e.coordinator()
 		const settlement = { abi: settlementArtifact.abi, address: await e2e.settlement() }
 		const feeTimestamp = (universe: bigint) => owner.readContract({ ...settlement, functionName: 'feeTimestamp', args: [universe] })
-		const collateralStateCash = async (universe: bigint) => (await e2e.collateralStateTotals(universe))[0]
+		const collateralStateCash = async (universe: bigint) => (await e2e.collateralStateTotals(universe)).rawCash
 		const [, , sealedCash] = await owner.readContract({ ...target, functionName: 'forks', args: [U0] })
 		// One day of holding fees left the collateral state before the fork sealed it.
 		expect(sealedCash).toBeLessThan(10n * unit)
@@ -77,7 +78,7 @@ describe('nested child fork with holding fees', () => {
 		await refresh()
 		// Fees accrue even before the first accepted price.
 		expect(await collateralStateCash(G)).toBeLessThan(initial)
-		await manipulatePriceOracle(owner, base.mockWindow, await owner.readContract({ ...ledger, functionName: 'priceFeed' }), unit, 100n * unit)
+		await manipulatePriceOracle(owner, base.mockWindow, await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [G] }), unit, 100n * unit)
 		await refresh()
 		const live = await collateralStateCash(G)
 		await base.mockWindow.advanceTime(DAY)

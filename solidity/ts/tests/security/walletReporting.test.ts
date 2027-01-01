@@ -1,0 +1,83 @@
+import { describe, expect, test } from 'bun:test'
+import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { deployStandaloneEscalationGame } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
+import { approveToken, getERC20Balance } from '../../testSupport/simulator/utils/utilities'
+import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
+import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_escalation_EscalationGame_EscalationGame as gameArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../../types/contractArtifact'
+import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
+
+describe('Wallet reporting without standalone vault backing', () => {
+	const fixture = useSecurityPoolFixture()
+	const pool = () => ({ abi: poolArtifact.abi, address: fixture.poolFor(fixture.base.questionId).questionLedger })
+	const token = () => getRepTokenAddress(fixture.base.genesisUniverse)
+	const game = () => fixture.owner().readContract({ ...pool(), functionName: 'escalationGame' })
+	const report = (sender = fixture.other(), outcome = 1, amount = 100n * unit) => writeContractAndWait(sender, () => sender.writeContract({ ...pool(), functionName: 'depositWalletRepToEscalationGame', args: [outcome, amount] }))
+	const snapshot = async (sender: WriteClient) => ({
+		wallet: await getERC20Balance(sender, token(), sender.account.address),
+		capital: await getERC20Balance(sender, token(), fixture.underwriterLedger),
+		game: await game(),
+		totals: await sender.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'totals' }),
+	})
+
+	test('a wallet funds the first report at question end without acquiring any pool capital', async () => {
+		const reporter = fixture.other()
+		await approveToken(reporter, token(), pool().address)
+		const before = await snapshot(reporter)
+		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime - 1n)
+		await report()
+		const after = await snapshot(reporter)
+		expect(after.wallet).toBe(before.wallet - 100n * unit)
+		expect(after.capital).toBe(before.capital)
+		expect(after.totals).toEqual(before.totals)
+		expect(after.game).not.toBe(zeroAddress)
+		const end = await reporter.readContract({ abi: gameArtifact.abi, address: after.game, functionName: 'getEscalationGameEndDate' })
+		await fixture.base.mockWindow.setTime(end + 1n)
+		await writeContractAndWait(reporter, () => submitDepositClaims(reporter, pool().address, 1, [0n]))
+		expect(await getERC20Balance(reporter, token(), reporter.account.address)).toBe(before.wallet)
+		expect((await snapshot(reporter)).totals).toEqual(before.totals)
+	})
+
+	test('first reports enforce question end and failed funding rolls back game deployment', async () => {
+		const reporter = fixture.other()
+		const before = await snapshot(reporter)
+		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime - 2n)
+		await expect(report()).rejects.toThrow('Question active')
+		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime)
+		await expect(report()).rejects.toThrow('SafeERC20Ops token call reverted')
+		expect(await snapshot(reporter)).toEqual(before)
+		await approveToken(reporter, token(), pool().address)
+		await expect(report(reporter, 3)).rejects.toThrow('Invalid deposit preview')
+		await expect(report(reporter, 1, 0n)).rejects.toThrow('Invalid deposit preview')
+		expect(await snapshot(reporter)).toEqual(before)
+		await report()
+	})
+
+	test('a prepared first report can challenge another report, but cannot deposit after finality', async () => {
+		await approveToken(fixture.other(), token(), pool().address)
+		await approveToken(fixture.owner(), token(), pool().address)
+		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime)
+		await report(fixture.owner())
+		const before = await snapshot(fixture.other())
+		await report(fixture.other(), 2, 200n * unit)
+		expect((await snapshot(fixture.other())).wallet).toBe(before.wallet - 200n * unit)
+		expect((await snapshot(fixture.other())).totals).toEqual(before.totals)
+		const end = await fixture.owner().readContract({ abi: gameArtifact.abi, address: await game(), functionName: 'getEscalationGameEndDate' })
+		await fixture.base.mockWindow.setTime(end + 1n)
+		const final = await snapshot(fixture.other())
+		await expect(report()).rejects.toThrow('Invalid deposit preview')
+		expect(await snapshot(fixture.other())).toEqual(final)
+	})
+
+	test('an orphan game cannot accept wallet deposits or mutate canonical accounting', async () => {
+		const sender = fixture.other()
+		const orphan = await deployStandaloneEscalationGame(sender, pool().address)
+		await writeContractAndWait(sender, () => sender.writeContract({ abi: gameArtifact.abi, address: orphan, functionName: 'start', args: [100n * unit, 200n * unit] }))
+		await approveToken(sender, token(), orphan)
+		const before = await snapshot(sender)
+		// Deposits enter a game only through its question ledger, which records them only in its own game.
+		await expect(sender.writeContract({ abi: gameArtifact.abi, address: orphan, functionName: 'recordDepositFromQuestionLedger', args: [sender.account.address, 1, 100n * unit, 100n * unit] })).rejects.toThrow('Only question ledger')
+		expect(await snapshot(sender)).toEqual(before)
+	})
+})

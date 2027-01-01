@@ -1,3 +1,4 @@
+import { getShareId, shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { type Address, decodeEventLog, getAddress, type Hex, parseAbiItem, toEventSelector, type TransactionLog, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	decodeOpenOracleStatePreimage,
@@ -95,29 +96,32 @@ export const requestPrice = async (client: WriteClient, priceFeed: Address) => {
 export const requestPriceWithValue = async (client: WriteClient, priceFeed: Address, value: bigint, proposedRepPerCollateralPrice?: bigint, requestedInitialRawCollateral = 0n, bountyAttoEth = value) => {
 	const resolvedInitialReportPrice = proposedRepPerCollateralPrice ?? (await getDefaultInitialReportPrice(client, priceFeed))
 	const { minimumToken1ReportRawCollateral } = await fundCoordinatorInitialReport(client, priceFeed, resolvedInitialReportPrice, requestedInitialRawCollateral)
+	const inclusionDeadline = (await client.getBlock()).timestamp + 120n
 	const budget = requestedInitialRawCollateral > minimumToken1ReportRawCollateral ? requestedInitialRawCollateral : minimumToken1ReportRawCollateral
 	return await writeContractAndWait(client, () =>
 		client.writeContract({
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 			functionName: 'requestSecurityPoolPrice',
 			address: priceFeed,
-			args: [resolvedInitialReportPrice, budget, bountyAttoEth],
+			args: [resolvedInitialReportPrice, budget, bountyAttoEth, inclusionDeadline],
 			value,
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)
 }
 
-export const recoverSettledPendingReport = async (client: WriteClient, priceFeed: Address) =>
-	await writeContractAndWait(client, () =>
+export const recoverPendingReport = async (client: WriteClient, priceFeed: Address) => {
+	const reportId = await getPendingReportId(client, priceFeed)
+	return await writeContractAndWait(client, () =>
 		client.writeContract({
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
-			functionName: 'recoverSettledPendingReport',
+			functionName: 'recoverReport',
 			address: priceFeed,
-			args: [],
+			args: [reportId],
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)
+}
 
 export const getPendingReportId = async (client: ReadClient, priceFeed: Address) =>
 	await client.readContract({
@@ -250,6 +254,20 @@ export const openOracleSettle = async (client: WriteClient, reportId: bigint) =>
 	)
 }
 
+/// Settles through the shared feed that created the report, which pays the caller part of its bounty.
+export const sharedFeedSettle = async (client: WriteClient, reportId: bigint) => {
+	const { game, helper } = (await loadOpenOracleEventState(client, reportId)).latest
+	return await writeContractAndWait(client, () =>
+		client.writeContract({
+			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
+			functionName: 'settle',
+			address: helper.creator,
+			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
+			args: [reportId, getOpenOracleGameTuple(game), getOpenOracleHelperTuple(helper)],
+		}),
+	)
+}
+
 /// Withdraws a settled, undisputed shared-feed report's funding from the sponsor's OpenOracle
 /// internal balance. Only the exact settled amounts are withdrawn, so credit from other reports stays.
 export const withdrawSettledReportFunding = async (client: WriteClient, reportId: bigint) => {
@@ -355,18 +373,13 @@ export const balanceOfShares = async (client: ReadClient, shareTokenAddress: Add
 		args: [universeId, account],
 	})
 
-const getTokenId = (universeId: bigint, outcome: QuestionOutcome) => {
-	const universeMask = (1n << 248n) - 1n
-	return ((universeId & universeMask) << 8n) | (BigInt(outcome) & 255n)
-}
-
 export const migrateShares = async (client: WriteClient, shareTokenAddress: Address, fromUniverseId: bigint, outcome: QuestionOutcome, targetOutcomeIndexes: (number | bigint)[]) =>
 	await writeContractAndWait(client, () =>
 		client.writeContract({
 			abi: statoblast_tokens_ShareToken_ShareToken.abi,
 			functionName: 'migrate',
 			address: shareTokenAddress,
-			args: [getTokenId(fromUniverseId, outcome), targetOutcomeIndexes.map(value => BigInt(value))],
+			args: [fromUniverseId, shareOutcome(outcome), targetOutcomeIndexes.map(value => BigInt(value))],
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)
@@ -401,4 +414,4 @@ export const shareTokenSupply = async (client: Pick<WriteClient, 'getLogs'>, sha
 }
 
 /** Supply of one outcome's shares in `universeId`, rebuilt from mint and burn events. */
-export const outcomeShareSupply = async (client: Pick<WriteClient, 'getLogs'>, shareTokenAddress: Address, universeId: bigint, outcome: number | bigint) => await shareTokenSupply(client, shareTokenAddress, (universeId << 8n) | BigInt(outcome))
+export const outcomeShareSupply = async (client: Pick<WriteClient, 'getLogs'>, shareTokenAddress: Address, universeId: bigint, outcome: number | bigint) => await shareTokenSupply(client, shareTokenAddress, getShareId(universeId, outcome))

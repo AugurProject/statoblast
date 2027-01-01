@@ -11,7 +11,7 @@ library SecurityPoolBindings {
 	struct OriginConfig {
 		IERC20 collateralToken;
 		uint256 minimumReportCollateral;
-		uint248 universeId;
+		uint256 universeId;
 		uint256 securityMultiplierBps;
 		uint256 reportPriorityFeeAttoEthPerGas;
 	}

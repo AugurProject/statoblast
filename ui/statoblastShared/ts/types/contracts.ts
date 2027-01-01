@@ -38,14 +38,7 @@ type StagedOracleQueuedResult = {
 	operationId: bigint
 }
 
-type AcceptedPriceCandidate = {
-	candidatePrice: bigint
-	canonicalPrice: bigint
-	observationTimestamp: bigint
-	canonicalUpdated: boolean
-}
-
-export type OpenOraclePriceSettlement = { status: 'accepted'; candidate?: AcceptedPriceCandidate } | { status: 'unconfirmed' } | { status: 'deferred'; maxSettlementBaseFee: bigint } | { status: 'rejected'; reason: string }
+export type OpenOraclePriceSettlement = { status: 'accepted'; price: bigint } | { status: 'unconfirmed' } | { status: 'deferred'; maxSettlementBaseFee: bigint } | { status: 'rejected'; reason: string }
 
 export type OpenOracleActionResult = ActionResult & {
 	action: 'approveToken1' | 'approveToken2' | 'createReportInstance' | 'dispute' | 'executeStagedOperation' | 'queueOperation' | 'requestPrice' | 'settle' | 'withdrawBalance' | 'wrapWeth'
@@ -110,6 +103,8 @@ export type OpenOracleReportDetails = OpenOracleReportSummary & {
 	callbackGasLimit: number
 	/** True only when the callback is the settlement relay of the factory-registered shared price feed that opened this report, so settlement needs no return-data gas allowance. */
 	trustedSettlementCallback: boolean
+	/** The bounty a shared price feed holds for this report and what settling pays now, if the base fee allows settling. */
+	feedSettlement?: { bountyAttoEth: bigint; paymentAttoEth: bigint | undefined } | undefined
 	protocolFeeRecipient: Address
 	trackDisputes: boolean
 	/** OpenOracle FLAG_FEES_ONLY_AT_HALT: disputes pay no fees until the current base amount reaches escalationHalt. */
@@ -237,7 +232,6 @@ type EscalationMigrationEntitlementStatus = {
 type ReportingDetailsBase = {
 	reportingBlockedReason?: string
 	canTriggerOwnFork?: boolean
-	settlementRawCollateral: bigint
 	currentTime: bigint
 	forkThresholdAttoRep: bigint
 	marketDetails: MarketDetails
@@ -262,17 +256,16 @@ export type ActiveReportingDetails = ReportingDetailsBase & {
 	reportingQuestionId?: bigint
 	bindingCapital: bigint
 	currentRequiredBond: bigint
+	/** Meaningless while an unresolved dispute has `hasReachedNonDecision`: an undecided dispute has no end date. */
 	escalationEndTime: bigint
 	latestEscalationEndTime?: bigint | undefined
 	escalationGameAddress: Address
 	hasReachedNonDecision: boolean
 	sides: EscalationSide[]
-	/** Native time the attrition curve starts; a continuation's lies on its branch's native timeline. Undefined while
-	 * the game has no deadline: a fork continuation not yet resumed. */
-	activationTime: bigint | undefined
+	/** Native time the attrition curve starts; a continuation's lies on its branch's native timeline. */
+	activationTime: bigint
 	requiredSupportAttoRep: bigint
 	forkContinuation?: boolean | undefined
-	forkResumed?: boolean | undefined
 }
 
 export type ReportingDetails =

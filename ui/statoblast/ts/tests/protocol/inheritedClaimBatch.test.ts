@@ -3,23 +3,24 @@ import { RpcError, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
 import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { sizeInheritedClaimBatch } from '@zoltar/ui-statoblast-shared/protocol/inheritedClaimBatch.js'
+import { escalationDepositId } from '@zoltar/ui-statoblast-shared/protocol/reportingDepositSearch.js'
 
 const account = '0x00000000000000000000000000000000000000c1' satisfies Address
-const question = '0x00000000000000000000000000000000000000a1' satisfies Address
+const game = '0x00000000000000000000000000000000000000b1' satisfies Address
 const originGame: Address = '0x00000000000000000000000000000000000000f1'
 const cap = 16_777_216n
-const claims = Array.from({ length: 54 }, (_, index) => ({ originGame, depositIndex: BigInt(index) }))
+const claims = Array.from({ length: 54 }, (_, index) => escalationDepositId(originGame, 'yes', BigInt(index)))
 
 async function size(estimate: (count: number) => bigint, items = claims) {
 	const requested: number[] = []
 	const client = testDouble<Pick<ReadClient, 'estimateContractGas'>>({
-		estimateContractGas: async (request: { account: Address; address: Address; args: readonly [number, readonly unknown[]] }) => {
-			expect(request).toMatchObject({ account, address: question, args: [1, items.slice(0, request.args[1].length)] })
-			requested.push(request.args[1].length)
-			return estimate(request.args[1].length)
+		estimateContractGas: async (request: { account: Address; address: Address; args: readonly [readonly bigint[]] }) => {
+			expect(request).toMatchObject({ account, address: game, args: [items.slice(0, request.args[0].length)] })
+			requested.push(request.args[0].length)
+			return estimate(request.args[0].length)
 		},
 	})
-	const result = await sizeInheritedClaimBatch(client, question, account, 'yes', items).then(
+	const result = await sizeInheritedClaimBatch(client, game, account, items).then(
 		batch => ({ batch, error: undefined }),
 		(error: unknown) => ({ batch: undefined, error }),
 	)

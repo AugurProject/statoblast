@@ -132,6 +132,6 @@ bun run metadata:build
 bun run metadata:check
 ```
 
-For a dependency upgrade, review and copy its ABI into `config/dependency-abis.json`, update the source URL, version, and checksums in `config/dependency-abi-sources.json`, and run `bun run metadata:check`. Commit the ABI and pins together. Source URLs record provenance; builds do not fetch them. Do not edit the generated scanner metadata.
+For a dependency upgrade, review and copy its ABI into `config/dependency-abis.json`, update the source URL, version, and checksums in `config/dependency-abi-sources.json`, and run `bun run metadata:check`. Commit the ABI and pins together. Source URLs record provenance; builds do not fetch them. The `usdc` entry keeps only the ERC-20, ERC-2612 and ERC-3009 members of Circle's token, so its administration events stay undecoded. Do not edit the generated scanner metadata.
 
 Generated scanner metadata lives under `augurScan/config`. The production image uses those outputs and the repository's shared Ethereum adapter; it does not require Solidity or deployment sources at runtime.

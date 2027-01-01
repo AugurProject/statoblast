@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { privateKeyToAccount, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
 import { createSignerOperationGate } from '@zoltar/bot-shared/execution/signer-operation-gate'
 import { loadConfiguration } from '#config/configuration'
-import { loadOperatorSettings, parseOperatorSettings, saveOperatorSettings } from '#config/settings-store'
+import { loadOperatorSettings, loadOperatorSettingsWithRevision, parseOperatorSettings, saveOperatorSettings, serializeOperatorSettings } from '#config/settings-store'
 import type { ExecutionLockManager } from '#execution/execution-locks'
 import type { OperatorSnapshotFixedState, OperatorState } from '#state/operator-state'
 import type { ExclusiveProcessLock } from '#state/position-store'
@@ -16,8 +16,11 @@ import { executorDeploymentIntentPath, saveExecutorDeploymentIntent } from '#exe
 import { deterministicDeploymentProxy, executorDeploymentPlan } from '#execution/executor-deployment-primitives'
 import { keccak256 } from '@zoltar/bot-shared/ethereum'
 import { applyQueuedExecutionSettings, applyQueuedSigner } from '../../src/runtime/operator-execution-state.ts'
+import { PAUSE_NOT_SAVED, RESUME_SUPERSEDED } from '#state/executor-deployment-recovery'
+import { createPauseControls } from '../../src/runtime/pause-controls.ts'
 import { operatorStateFixture } from '../support/operator-state.ts'
 import { serveSepoliaChainIdRpc } from '../support/sepolia-rpc.ts'
+import { waitFor } from '../../../shared/tests/support/wait-for.ts'
 
 const temporaryDirectories: string[] = []
 const dashboards: { stop: (closeActiveConnections?: boolean) => void }[] = []
@@ -117,11 +120,11 @@ async function startControlPlane(parameters: { deploymentRecovery?: DeploymentRe
 	const put = async (pathname: string, body: unknown) =>
 		await fetch(`${origin}${pathname}`, {
 			body: JSON.stringify(body),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 	const publicState = async () => (await (await fetch(`${origin}/api/state`)).json()) as Record<string, unknown>
-	return { config, fixedState, locks, pending, publicState, put, settingsFile, state }
+	return { config, fixedState, locks, origin, pending, publicState, put, settingsFile, state }
 }
 
 test('focused settlement, risk-limit, and market-source forms persist their section and queue it for the scan boundary', async () => {
@@ -400,6 +403,188 @@ test('resume names the pending executor deployment recovery and the snapshot rep
 	expect((await publicState())['executorDeploymentRecovery']).toBeUndefined()
 })
 
+/** A control plane for a bot that is running, both live and in its saved settings, plus an RPC endpoint that holds every save checking it. */
+async function startRunningControlPlane() {
+	const opened = Promise.withResolvers<void>()
+	const contacted = Promise.withResolvers<void>()
+	const rpc = Bun.serve({
+		fetch: async request => {
+			contacted.resolve()
+			await opened.promise
+			const { id, method } = (await request.json()) as { id: number; method: string }
+			if (method === 'eth_sendRawTransaction') return Response.json({ error: { code: -32000, message: 'rlp: value size exceeds available input length' }, id, jsonrpc: '2.0' })
+			return Response.json({ id, jsonrpc: '2.0', result: '0xaa36a7' })
+		},
+		hostname: '127.0.0.1',
+		port: 0,
+	})
+	rpcServers.push(rpc)
+	const controlPlane = await startControlPlane({ readRpcUrl: rpc.url.href })
+	const { config, put, settingsFile, state } = controlPlane
+	const saved = await loadOperatorSettings(settingsFile)
+	if (saved === undefined) throw new Error('Expected saved operator settings')
+	await saveOperatorSettings(settingsFile, { ...saved, paused: false })
+	config.paused = false
+	state.paused = false
+	state.status = 'running'
+	/** Starts a connectivity save and returns once it is waiting for the endpoint. */
+	const startSlowSave = async () => {
+		const response = put('/api/connectivity', { connectivity: { publicRpcUrls: [rpc.url.href], readRpcUrl: rpc.url.href }, network: 'sepolia', quorumRpcUrls: [], rpcQuorum: 1 })
+		await contacted.promise
+		return { response }
+	}
+	return { ...controlPlane, contacted: contacted.promise, openRpc: () => opened.resolve(), startSlowSave }
+}
+
+async function savedPaused(settingsFile: string) {
+	return (await loadOperatorSettings(settingsFile))?.paused
+}
+
+test('pause stops the bot while another save still waits for its RPC endpoint', async () => {
+	const { config, openRpc, pending, put, settingsFile, startSlowSave, state } = await startRunningControlPlane()
+	const slowSave = await startSlowSave()
+	const pause = put('/api/paused', { paused: true })
+	await waitFor(() => state.paused, 'the bot to pause')
+	expect(state.status).toBe('paused')
+	// The save is still queued, and a scan boundary reached meanwhile keeps the pause.
+	expect(await savedPaused(settingsFile)).toBe(false)
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+	expect(config.paused).toBe(true)
+
+	openRpc()
+	expect((await slowSave.response).status).toBe(200)
+	expect((await pause).status).toBe(200)
+	expect(await savedPaused(settingsFile)).toBe(true)
+})
+
+test('a resume queued or saved before the pause cannot start the bot again', async () => {
+	const { config, openRpc, pending, put, settingsFile, startSlowSave, state } = await startRunningControlPlane()
+	// A resume that was saved but not applied yet is overridden at once.
+	expect((await put('/api/paused', { paused: false })).status).toBe(200)
+	const slowSave = await startSlowSave()
+	// The dashboard refuses a resume while another save is pending, before it reaches the queue.
+	expect((await put('/api/paused', { paused: false })).status).toBe(409)
+	const pause = put('/api/paused', { paused: true })
+	await waitFor(() => state.paused, 'the bot to pause')
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+
+	openRpc()
+	await slowSave.response
+	expect((await pause).status).toBe(200)
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+	expect(await savedPaused(settingsFile)).toBe(true)
+
+	// A resume requested after the pause keeps working and still applies only at the scan boundary.
+	expect((await put('/api/paused', { paused: false })).status).toBe(200)
+	expect(state.paused).toBe(true)
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(false)
+	expect(await savedPaused(settingsFile)).toBe(false)
+})
+
+test.each(['queued', 'saving'] as const)('a pause supersedes a resume that is still %s', async stage => {
+	const { config, pending, settingsFile, state } = await startControlPlane()
+	const held = Promise.withResolvers<void>()
+	const saving = Promise.withResolvers<void>()
+	let queue = stage === 'queued' ? held.promise : Promise.resolve()
+	const controls = createPauseControls({
+		config,
+		getCursor: () => undefined,
+		pending,
+		persistFocusedSettings: async update => {
+			const saved = await loadOperatorSettings(settingsFile)
+			if (saved === undefined) throw new Error('Expected saved operator settings')
+			const next = update(saved)
+			if (!next.paused) {
+				saving.resolve()
+				await held.promise
+			}
+			await saveOperatorSettings(settingsFile, next)
+			return next
+		},
+		queueSettingsUpdate: update => {
+			const result = queue.then(update)
+			queue = result.then(
+				() => undefined,
+				() => undefined,
+			)
+			return result
+		},
+		state,
+	})
+	const resume = controls.setPaused(false).catch((error: unknown) => error)
+	if (stage === 'saving') await saving.promise
+	const pause = controls.setPaused(true)
+	held.resolve()
+	expect(await resume).toEqual(new Error(RESUME_SUPERSEDED))
+	await pause
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+	expect(await savedPaused(settingsFile)).toBe(true)
+})
+
+test('a complete configuration save already under way cannot start the bot again', async () => {
+	const { config, contacted, openRpc, pending, put, settingsFile, state } = await startRunningControlPlane()
+	const loaded = await loadOperatorSettingsWithRevision(settingsFile)
+	if (loaded === undefined) throw new Error('Expected saved operator settings')
+	const save = put('/api/configuration', { configuration: serializeOperatorSettings(loaded.settings, true), revision: loaded.revision })
+	await contacted
+	const pause = put('/api/paused', { paused: true })
+	await waitFor(() => state.paused, 'the bot to pause')
+	openRpc()
+	const saved = await save
+	expect(saved.status, await saved.clone().text()).toBe(200)
+	expect((await pause).status).toBe(200)
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+	expect(await savedPaused(settingsFile)).toBe(true)
+})
+
+test('a pause that cannot be saved still stops the bot and says so', async () => {
+	const { config, openRpc, pending, publicState, put, settingsFile, state } = await startRunningControlPlane()
+	openRpc()
+	const loaded = await loadOperatorSettingsWithRevision(settingsFile)
+	if (loaded === undefined) throw new Error('Expected saved operator settings')
+	await writeFile(settingsFile, '{ "unfinished edit": ')
+	const pause = await put('/api/paused', { paused: true })
+	expect(pause.status).toBe(400)
+	expect(await pause.json()).toEqual({ error: PAUSE_NOT_SAVED })
+	expect(state.paused).toBe(true)
+	expect(state.status).toBe('paused')
+	expect((await publicState())['pauseNotSaved']).toBe(true)
+	expect(state.operationLog[0]).toMatchObject({ level: 'error', message: 'Operator paused, but the pause was not saved' })
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+
+	// The repaired file still says running. Saving another setting from it keeps the bot paused and saves the pause.
+	await saveOperatorSettings(settingsFile, loaded.settings)
+	const save = await put('/api/configuration', { configuration: serializeOperatorSettings(loaded.settings, true), revision: loaded.revision })
+	expect(save.status, await save.clone().text()).toBe(200)
+	expect((await publicState())['pauseNotSaved']).toBeUndefined()
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+	expect(await savedPaused(settingsFile)).toBe(true)
+
+	expect((await put('/api/paused', { paused: false })).status).toBe(200)
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(false)
+})
+
+test('a pause pressed during a chain switch counts as saved because the switch saves both profiles paused', async () => {
+	const { put, settingsFile, state } = await startRunningControlPlane()
+	const profileSwitch = put('/api/network-profile', { network: 'mainnet' })
+	const pause = put('/api/paused', { paused: true })
+	const [switched, paused] = await Promise.all([profileSwitch, pause])
+	expect(switched.status, await switched.clone().text()).toBe(200)
+	expect(paused.status, await paused.clone().text()).toBe(200)
+	expect(state.paused).toBe(true)
+	expect(state.pauseNotSaved).toBeUndefined()
+	expect(await loadOperatorSettings(settingsFile)).toMatchObject({ network: 'mainnet', paused: true })
+})
+
 test('resume names the missing chain configuration instead of the generic run-state fallback', async () => {
 	const { publicState, put, state } = await startControlPlane({ networkConfigured: false })
 	expect((await publicState())['networkConfigured']).toBe(false)
@@ -409,4 +594,22 @@ test('resume names the missing chain configuration instead of the generic run-st
 	expect(state.paused).toBe(true)
 	// Pausing never needs a configured chain.
 	expect((await put('/api/paused', { paused: true })).status).toBe(200)
+})
+
+async function mutationHeaders(origin: string) {
+	const state = await fetch(origin + '/api/state')
+	return { 'content-type': 'application/json', origin, 'x-operator-revision': state.headers.get('x-operator-revision') ?? '' }
+}
+
+test('replaying a reviewed resume cannot undo an emergency pause', async () => {
+	const { origin, pending, state, settingsFile } = await startControlPlane({})
+	const headers = await mutationHeaders(origin)
+	const send = (paused: boolean) => fetch(origin + '/api/paused', { method: 'PUT', headers, body: JSON.stringify({ paused }) })
+	expect((await send(false)).status).toBe(200)
+	expect(pending.paused).toBe(false)
+	expect((await send(true)).status).toBe(200)
+	expect((await send(false)).status).toBe(409)
+	expect(pending.paused).toBe(true)
+	expect(state.paused).toBe(true)
+	expect((await loadOperatorSettings(settingsFile))?.paused).toBe(true)
 })

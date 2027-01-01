@@ -56,7 +56,7 @@ describe('pool and capital binding schemas', () => {
 					if (field.type === 'uint256') continue
 					const dirty: Hex = `0x${bindings.slice(2, 2 + index * 64)}${'ff'.repeat(32)}${bindings.slice(2 + (index + 1) * 64)}`
 					const address = await deployContract(client, boundCloneInitCode(implementation, dirty))
-					await expect(client.readContract({ abi: artifact.abi, address, functionName: 'readPool' })).rejects.toThrow()
+					await expect(client.readContract({ abi: artifact.abi, address, functionName: 'readPool' })).rejects.toThrow(/^execution reverted$/)
 				}
 				expect(encodeAbiParameters(encoder.inputs, [await client.readContract({ abi: artifact.abi, address, functionName: 'readPool' })])).toBe(bindings)
 			}
@@ -66,13 +66,13 @@ describe('pool and capital binding schemas', () => {
 	test('shared TypeScript encoders agree with Solidity pool and capital schemas', async () => {
 		const client = fixture.owner()
 		const address = await deployContract(client, encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}` }))
-		const origin = { collateralToken: one, minimumReportCollateral: 100n, universeId: 3n, securityMultiplierBps: 12500n, reportPriorityFeeAttoEthPerGas: 5n }
+		const origin = { collateralToken: one, minimumReportCollateral: 100n, universeId: 3n, securityMultiplierBps: 13000n, reportPriorityFeeAttoEthPerGas: 5n }
 		const economics = { annualFeeBps: 321n, minimumPurchaseFeeRawCollateral: 17n, minimumCommitmentRawCollateral: 12345n, minimumOutcomeRate: 1234567890123456n, purchaseFeePeriod: 2n * 86400n, resolutionFeePeriod: 9n * 86400n }
 		const request = buildSecurityPoolDeploymentRequest({ owner: one, factory: two, origin, questionAdmissionPolicy: two, economics })
 		const decoded = decodeFunctionData({ abi: factoryArtifact.abi, data: request.data })
 		if (decoded.functionName !== 'deploySecurityPool') throw new Error('Unexpected deployment request')
 		expect(decoded.args[0]).toBe(await client.readContract({ abi: artifact.abi, address, functionName: 'encodePool', args: [{ origin, questionAdmissionPolicy: two, economics }] }))
-		const capital = { universeId: 6n, repToken: one, securityPool: two, zoltar: one, securityMultiplierBps: 12500n, minimumCommitmentRawCollateral: 8n, underwriterOperationsDelegate: two, settlement: one, forkAuthority: two }
+		const capital = { universeId: 6n, repToken: one, securityPool: two, zoltar: one, securityMultiplierBps: 13000n, minimumCommitmentRawCollateral: 8n, underwriterOperationsDelegate: two, settlement: one, forkAuthority: two }
 		expect(capitalCloneBindings({ ...capital, settlementAuthority: capital.settlement })).toBe(await client.readContract({ abi: artifact.abi, address, functionName: 'encodeCapital', args: [capital] }))
 	})
 })

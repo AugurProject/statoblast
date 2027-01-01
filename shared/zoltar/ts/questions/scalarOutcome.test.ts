@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { formatScalarOutcomeIndexLabel, formatScalarOutcomeLabel, getScalarOutcomeIndex, getScalarOutcomeIndexDescriptor, isValidScalarOutcomeIndex } from './scalarOutcome'
-import { combineScalarParityOutcomeIndex, getScalarParityQuestion, SCALAR_PARITY_ENCODING_FIXTURES, SCALAR_PARITY_LABEL_FIXTURES } from '../testing/scalarOutcomeParityFixtures'
+import { getScalarParityQuestion, SCALAR_PARITY_ENCODING_FIXTURES, SCALAR_PARITY_LABEL_FIXTURES } from '../testing/scalarOutcomeParityFixtures'
 
 describe('shared scalar outcome codec', () => {
 	for (const fixture of SCALAR_PARITY_LABEL_FIXTURES) {
@@ -14,7 +14,7 @@ describe('shared scalar outcome codec', () => {
 	for (const fixture of SCALAR_PARITY_ENCODING_FIXTURES) {
 		test(`decodes ${fixture.name}`, () => {
 			const question = getScalarParityQuestion(fixture.questionName)
-			const outcomeIndex = combineScalarParityOutcomeIndex(fixture.invalid, fixture.firstPart, fixture.secondPart)
+			const outcomeIndex = fixture.answer
 			expect(getScalarOutcomeIndexDescriptor(question, outcomeIndex)).toEqual(fixture.expectedDescriptor)
 			if (fixture.expectedDescriptor.kind === 'malformed') expect(() => formatScalarOutcomeIndexLabel(question, outcomeIndex)).toThrow('malformed')
 			else expect(formatScalarOutcomeIndexLabel(question, outcomeIndex)).toBe(fixture.expectedLabel)
@@ -22,15 +22,15 @@ describe('shared scalar outcome codec', () => {
 	}
 })
 
-describe('scalar uint120 question boundary', () => {
-	const question = { answerUnit: '', displayValueMin: 0n, displayValueMax: 1n, numTicks: 1n << 120n }
+describe('scalar uint256 question boundary', () => {
+	const question = { answerUnit: '', displayValueMin: 0n, displayValueMax: 1n, numTicks: (1n << 256n) - 1n }
 
-	test('rejects tick counts that would silently truncate both answer parts', () => {
+	test('rejects tick counts that leave no room for Invalid', () => {
 		expect(() => getScalarOutcomeIndex(question, 0n)).toThrow('The number of scalar ticks is out of range.')
 		expect(() => getScalarOutcomeIndex(question, question.numTicks)).toThrow('The number of scalar ticks is out of range.')
 	})
 
-	test('rejects an impossible question even when two encodable parts sum to its tick count', () => {
+	test('rejects an impossible question even for an in-range rank', () => {
 		const answer = (1n << 255n) | (1n << 239n) | (1n << 119n)
 		expect(getScalarOutcomeIndexDescriptor(question, answer)).toEqual({ kind: 'malformed' })
 	})

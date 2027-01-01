@@ -18,14 +18,12 @@ const REVERT_EXPLANATIONS: readonly RevertExplanation[] = [
 		nextStep: 'Try again at the new price, or raise the slippage tolerance in Settings.',
 	},
 	{ reasons: ['Deadline expired', 'Transaction deadline has passed'], cause: 'The transaction deadline passed.', nextStep: 'Try again, or allow more time in Settings.' },
-	// The router refuses an expired or already used liquidity permit before the pair checks the deadline.
-	{ reasons: ['LP permit or allowance'], cause: 'The liquidity permit expired or was already used.', nextStep: 'Try again to sign a new permit, or allow more time in Settings.' },
 	{
-		reasons: ['Question ended', 'Question resolved', 'Universe forked', 'Pool inactive', 'Forked'],
+		reasons: ['Question ended', 'Universe forked', 'Pool inactive', 'Forked'],
 		cause: 'Trading has ended for this market.',
 		nextStep: 'Reload the market to see its current status.',
 	},
-	{ reasons: ['Purchase exceeds healthy capacity'], cause: 'This question does not have enough minting capacity for this size.', nextStep: 'Try a smaller amount.' },
+	{ reasons: ['Healthy commitment insufficient'], cause: 'This question does not have enough minting capacity for this size.', nextStep: 'Try a smaller amount.' },
 	{ reasons: ['Security pool backing insufficient'], cause: 'The security pool does not have enough backing for this size.', nextStep: 'Try a smaller amount.' },
 	{
 		reasons: ['Insufficient output', 'Input is zero', 'Complete set is zero', 'Exchange rate undefined', 'Liquidity rounds to zero', 'Liquidity output is zero', 'Liquidity is zero', 'Initial reserves round to zero', 'Initial liquidity too small'],

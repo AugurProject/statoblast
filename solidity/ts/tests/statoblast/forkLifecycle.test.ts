@@ -5,7 +5,7 @@ import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { loadSecurityPoolForkSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { createE2E, YES, NO, WEEK } from '../auditE2EHarness'
+import { createE2E, YES, NO, WEEK } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 describe('Security pool fork schedules and incoming branch stages', () => {
@@ -20,12 +20,8 @@ describe('Security pool fork schedules and incoming branch stages', () => {
 		const schedule = (id: bigint) => owner.readContract({ ...coordinator, functionName: 'getForkSchedule', args: [id] })
 		const status = (id: bigint) => owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [id] })
 		const expectStage = async (id: bigint, stage: bigint) => {
-			const branch = await owner.readContract({ ...coordinator, functionName: 'branches', args: [id] })
-			const clock = await owner.readContract({ ...coordinator, functionName: 'clocks', args: [id] })
 			expect((await status(id)).stage).toBe(stage)
-			expect(branch.prepared).toBe(id !== root && stage >= 1n)
-			expect(branch.started).toBe(id !== root && stage >= 2n)
-			expect(clock.ready).toBe(stage === 3n)
+			expect(await owner.readContract({ ...coordinator, functionName: 'isReady', args: [id] })).toBe(stage === 3n)
 		}
 		const yes = getChildUniverseId(root, YES)
 		const no = getChildUniverseId(root, NO)
@@ -45,7 +41,7 @@ describe('Security pool fork schedules and incoming branch stages', () => {
 		await chain.choose(owner, root, YES)
 		await expectStage(yes, 1n)
 		const prepared = await status(yes)
-		expect(prepared).toMatchObject({ stage: 1n, parent: root, outcome: 1n, chosenPledgedAttoRep: 1000n * unit, chosenCommitment: 200n * unit, parentCash: 10n * unit, repairAuction: zeroAddress, reportingOpen: false })
+		expect(prepared).toMatchObject({ stage: 1n, parent: root, outcome: 1n, chosenPledgedAttoRep: 1000n * unit, chosenCommitment: 200n * unit, collateralFromParent: 10n * unit, repairAuction: zeroAddress, reportingOpen: false })
 		await chain.mock().setTime(choice - 1n)
 		expect((await snapshot()).phase).toBe('choosing')
 		await expect(owner.simulateContract({ ...coordinator, functionName: 'startBranch', args: [root, 1n] })).rejects.toThrow('Fork choices still open')
@@ -58,7 +54,7 @@ describe('Security pool fork schedules and incoming branch stages', () => {
 		await chain.startBranch(root, NO)
 		expect((await status(no)).repairAuction).not.toBe(zeroAddress)
 		await chain.mock().setTime(activation - 1n)
-		expect((await snapshot()).branch).toMatchObject({ stage: 'started', reportingOpen: true, ready: false })
+		expect((await snapshot()).branch).toMatchObject({ stage: 'started', reportingOpen: false, ready: false })
 		await expect(owner.simulateContract({ ...coordinator, functionName: 'activateBranch', args: [yes] })).rejects.toThrow('Fork activation window still open')
 		await chain.mock().setTime(activation)
 		expect(await poolState()).toMatchObject({ forkTime, forkChoiceDeadline: choice, forkRecapitalizationDeadline: activation })
@@ -71,7 +67,7 @@ describe('Security pool fork schedules and incoming branch stages', () => {
 		expect((await status(no)).stage).toBe(2n)
 		await chain.mock().advanceTime(WEEK)
 		await chain.activateBranch(root, NO)
-		expect(await status(no)).toMatchObject({ stage: 3n, parentCash: 0n, chosenPledgedAttoRep: 0n, reportingOpen: true })
+		expect(await status(no)).toMatchObject({ stage: 3n, collateralFromParent: 0n, chosenPledgedAttoRep: 0n, reportingOpen: true })
 		expect((await schedule(root)).phase).toBe(4n)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [yes] }))
 		expect(await status(yes)).toEqual(active)

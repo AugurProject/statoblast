@@ -58,7 +58,7 @@ describe('immutable topology planning capacity', () => {
 		for (const [definitionId, addedItems] of [
 			['zoltar.question.create-binary', 3],
 			['zoltar.question.create-categorical', 4],
-			['zoltar.question.create-scalar', 1],
+			['zoltar.question.create-scalar', 3],
 		] as const) {
 			const snapshot = snapshotFixture()
 			snapshot.securityPoolCapital = [{ ...capitalFixture(snapshot), admissibleQuestionIds: ['78', '79'] }]
@@ -75,7 +75,7 @@ describe('immutable topology planning capacity', () => {
 
 			const existing = snapshot.questions[0]
 			if (existing === undefined) throw new Error('Question fixture is missing')
-			snapshot.questions.push({ ...existing, id: '78', kind: 'scalar', outcomeLabels: [] })
+			snapshot.questions.push({ ...existing, id: '78', kind: 'scalar', outcomeLabels: ['Lower', 'Upper'] })
 			const blocked = operation(snapshot, definitionId, options)
 			expect(blocked.plan, definitionId).toBeUndefined()
 			expect(blocked.eligibility.blockers.join(' '), definitionId).toContain(`${maximumAggregateItems.toString()}-item discovery aggregate limit`)

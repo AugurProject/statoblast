@@ -6,28 +6,26 @@ library RepairAuctionBindings {
 	struct Config {
 		address forkAuthority;
 		address securityPool;
-		uint248 universeId;
+		uint256 universeId;
 		uint256 closesAt;
 		uint256 inventoryAttoRep;
 		uint256 shortfallRawCollateral;
 		address capital;
 		address collateralToken;
 		uint256 minimumLotRawCollateral;
-		uint256 securityMultiplierBps;
 		uint256 repGrid;
 	}
 
 	// Getter offsets mirror Config in ABI words.
-	uint256 internal constant WORDS = 11;
+	uint256 internal constant WORDS = 10;
 	uint256 internal constant FORK_AUTHORITY = 0;
 	uint256 internal constant SECURITY_POOL = 1;
 	uint256 internal constant UNIVERSE_ID = 2;
 	uint256 internal constant CLOSES_AT = 3;
 	uint256 internal constant INVENTORY_ATTO_REP = 4;
-	uint256 internal constant SHORTFALL_ATTO_ETH = 5;
+	uint256 internal constant SHORTFALL_RAW_COLLATERAL = 5;
 	uint256 internal constant CAPITAL = 6;
 	uint256 internal constant COLLATERAL_TOKEN = 7;
-	uint256 internal constant MINIMUM_LOT_ATTO_ETH = 8;
-	uint256 internal constant SECURITY_MULTIPLIER_BPS = 9;
-	uint256 internal constant REP_GRID = 10;
+	uint256 internal constant MINIMUM_LOT_RAW_COLLATERAL = 8;
+	uint256 internal constant REP_GRID = 9;
 }

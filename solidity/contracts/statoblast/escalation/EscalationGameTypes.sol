@@ -10,12 +10,6 @@ uint256 constant MAX_ATANH_ITERATIONS = 16;
 uint256 constant MAX_EXP_ITERATIONS = 16;
 uint256 constant EXCESS_REWARD_WINDOW_DIVISOR = 2;
 
-enum NonDecisionState {
-	None,
-	Local,
-	InheritedThresholdTie
-}
-
 /// @dev One accepted deposit in the game that received it. Deposits are never edited or removed:
 /// claims and settlement record consumption separately, keyed by `depositId`.
 struct Deposit {
@@ -44,17 +38,15 @@ struct OutcomeStateView {
 	uint256 depositCount;
 }
 
-/// @dev A winning claim of a deposit made in an ancestor game: the deposit is
-/// `originGame`'s deposit number `depositIndex` on the claimed outcome.
-struct CarriedDeposit {
-	address originGame;
-	uint256 depositIndex;
-}
-
 uint256 constant MAX_DEPOSITS_PER_OUTCOME = 1 << 88;
 
 /// @dev One id for a deposit across every game that holds or carries it: 160-bit game address |
 /// 8-bit outcome | 88-bit index in that game's deposit list for the outcome.
 function depositIdOf(address game, uint8 outcomeIndex, uint256 depositIndex) pure returns (uint256) {
 	return (uint256(uint160(game)) << 96) | (uint256(outcomeIndex) << 88) | depositIndex;
+}
+
+/// @dev Splits an id built by `depositIdOf`. Every id splits into some game, outcome and index, so callers check all three.
+function splitDepositId(uint256 depositId) pure returns (address game, uint8 outcomeIndex, uint256 depositIndex) {
+	return (address(uint160(depositId >> 96)), uint8(depositId >> 88), depositId % MAX_DEPOSITS_PER_OUTCOME);
 }

@@ -8,7 +8,7 @@ type QuestionLedgerCoreAddresses = {
 }
 
 type QuestionLedgerAddressConfig = {
-	getEscalationGameInitCode: (questionLedger: Address, repToken: Address) => Hex
+	getEscalationGameInitCode: (questionLedger: Address) => Hex
 	getInfraContracts: () => QuestionLedgerCoreAddresses
 	getPriceFeedAddress: (securityPool: Address, universeId: bigint) => Address
 	getRepTokenAddress: (universeId: bigint) => Address
@@ -23,16 +23,13 @@ export function getQuestionLedgerImplementationAddress(securityPoolFactory: Addr
 }
 
 /** Bindings of a question ledger clone, in `QuestionLedger`'s order, as the security pool factory appends them. */
-export function questionLedgerCloneBindings(ledger: { securityPool: Address; parent: Address; shareToken: Address; priceFeed: Address; repToken: Address; universeId: bigint; questionId: bigint; statoblastSecurityMultiplierBps: bigint }): Hex {
-	return encodeAbiParameters(
-		[{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'uint248' }, { type: 'uint256' }, { type: 'uint256' }],
-		[ledger.securityPool, ledger.parent, ledger.shareToken, ledger.priceFeed, ledger.repToken, ledger.universeId, ledger.questionId, ledger.statoblastSecurityMultiplierBps],
-	)
+export function questionLedgerCloneBindings(ledger: { securityPool: Address; parent: Address; shareToken: Address; repToken: Address; universeId: bigint; questionId: bigint }): Hex {
+	return encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'uint256' }, { type: 'uint256' }], [ledger.securityPool, ledger.parent, ledger.shareToken, ledger.repToken, ledger.universeId, ledger.questionId])
 }
 
 export function createQuestionLedgerAddressHelper(config: QuestionLedgerAddressConfig) {
 	/** Addresses the security pool factory derives for `securityPool`'s question ledger of `questionId` in `universeId`. */
-	const getQuestionLedgerAddresses = (parent: Address, universeId: bigint, questionId: bigint, statoblastSecurityMultiplierBps: bigint, securityPool: Address) => {
+	const getQuestionLedgerAddresses = (parent: Address, universeId: bigint, questionId: bigint, securityPool: Address) => {
 		const infraContracts = config.getInfraContracts()
 		const repToken = config.getRepTokenAddress(universeId)
 		const priceFeed = config.getPriceFeedAddress(securityPool, universeId)
@@ -43,12 +40,12 @@ export function createQuestionLedgerAddressHelper(config: QuestionLedgerAddressC
 			salt: keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [securityPool, questionId])),
 		})
 		const questionLedger = getCreate2Address({
-			bytecode: config.getBoundCloneInitCode(getQuestionLedgerImplementationAddress(infraContracts.securityPoolFactory), questionLedgerCloneBindings({ securityPool, parent, shareToken, priceFeed, repToken, universeId, questionId, statoblastSecurityMultiplierBps })),
+			bytecode: config.getBoundCloneInitCode(getQuestionLedgerImplementationAddress(infraContracts.securityPoolFactory), questionLedgerCloneBindings({ securityPool, parent, shareToken, repToken, universeId, questionId })),
 			from: infraContracts.securityPoolFactory,
-			salt: keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }, { type: 'uint248' }], [securityPool, questionId, universeId])),
+			salt: keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }, { type: 'uint256' }], [securityPool, questionId, universeId])),
 		})
 		const escalationGame = getCreate2Address({
-			bytecode: config.getEscalationGameInitCode(questionLedger, repToken),
+			bytecode: config.getEscalationGameInitCode(questionLedger),
 			from: infraContracts.escalationGameFactory,
 			salt: toHex(0, { size: 32 }),
 		})

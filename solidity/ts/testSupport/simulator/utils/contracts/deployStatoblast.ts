@@ -31,6 +31,7 @@ import {
 	Zoltar_Zoltar,
 	ZoltarQuestionData_ZoltarQuestionData,
 } from '../../../../types/contractArtifact'
+import { once } from '../once'
 import { objectEntries } from '../typescript'
 import { getRepTokenAddress } from './zoltar'
 import { boundCloneInitCode, priceFeedCloneBindings } from '../../../boundClones'
@@ -94,14 +95,16 @@ const getZoltarQuestionDataByteCode = (): Hex =>
 		bytecode: `0x${ZoltarQuestionData_ZoltarQuestionData.evm.bytecode.object}`,
 	})
 
-const { getZoltarAddress, getZoltarQuestionDataAddress } = createZoltarAddressHelpers({
+const zoltarHelpers = createZoltarAddressHelpers({
 	getZoltarInitCode,
 	proxyDeployerAddress: addressString(PROXY_DEPLOYER_ADDRESS),
 	zeroSalt: ZERO_SALT,
 	zoltarQuestionDataBytecode: getZoltarQuestionDataByteCode,
 })
 
-export const getInfraContractAddresses = statoblastInitCodes.createInfraContractAddresses(MAINNET_WETH_ADDRESS, { getZoltarAddress, getZoltarQuestionDataAddress })
+// Deriving the addresses hashes every contract's init code, and tests ask for them on most calls.
+const infraAddresses = once(statoblastInitCodes.createInfraContractAddresses(MAINNET_WETH_ADDRESS, zoltarHelpers))
+export const getInfraContractAddresses = () => ({ ...infraAddresses() })
 
 const { getDeploymentStatusReaderAddress } = createDeploymentStatusReaderAddressHelper({
 	deploymentStatusReaderBytecode: getDeploymentStatusReaderByteCode,
@@ -109,16 +112,19 @@ const { getDeploymentStatusReaderAddress } = createDeploymentStatusReaderAddress
 	zeroSalt: ZERO_SALT,
 })
 
+/** The address of `securityPool`'s price feed in `universeId`, known before the pool creates the feed. */
+export const getPriceFeedAddress = (securityPool: Address, universeId: bigint) => {
+	const infra = getInfraContractAddresses()
+	const bindings = priceFeedCloneBindings({ securityPool, universeId, repToken: getRepTokenAddress(universeId) })
+	const salt = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [securityPool, universeId]))
+	return getCreate2Address({ from: infra.securityPoolFactory, bytecode: boundCloneInitCode(infra.sharedPoolPriceFeedImplementation, bindings), salt })
+}
+
 export const { getQuestionLedgerAddresses } = createQuestionLedgerAddressHelper({
-	// Every game is a clone of the implementation the escalation game factory's constructor created, binding its ledger and REP.
-	getEscalationGameInitCode: (questionLedger, repToken) => boundCloneInitCode(getCreateAddress({ from: getInfraContractAddresses().escalationGameFactory, nonce: 1n }), encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [questionLedger, repToken])),
+	// Every game is a clone of the implementation the escalation game factory's constructor created, binding its ledger.
+	getEscalationGameInitCode: questionLedger => boundCloneInitCode(getCreateAddress({ from: getInfraContractAddresses().escalationGameFactory, nonce: 1n }), encodeAbiParameters([{ type: 'address' }], [questionLedger])),
 	getInfraContracts: () => getInfraContractAddresses(),
-	getPriceFeedAddress: (securityPool, universeId) => {
-		const infra = getInfraContractAddresses()
-		const bindings = priceFeedCloneBindings({ securityPool, universeId, repToken: getRepTokenAddress(universeId) })
-		const salt = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint248' }], [securityPool, universeId]))
-		return getCreate2Address({ from: infra.securityPoolFactory, bytecode: boundCloneInitCode(infra.sharedPoolPriceFeedImplementation, bindings), salt })
-	},
+	getPriceFeedAddress,
 	getRepTokenAddress,
 	getBoundCloneInitCode: boundCloneInitCode,
 	getShareTokenInitCode: (securityPoolFactory, zoltarAddress, questionId) =>
@@ -210,7 +216,7 @@ export async function ensureInfraDeployed(client: WriteClient): Promise<void> {
 		})
 		await deployBytecode('zoltar', initCode)
 	}
-	if (!existence['shareTokenFactory']) await deployBytecode('shareTokenFactory', getShareTokenFactoryByteCode(getZoltarAddress()))
+	if (!existence['shareTokenFactory']) await deployBytecode('shareTokenFactory', getShareTokenFactoryByteCode(getInfraContractAddresses().zoltar))
 	if (!existence['sharedPoolPriceFeedImplementation']) await deployBytecode('sharedPoolPriceFeedImplementation', getSharedPoolPriceFeedImplementationByteCode(MAINNET_WETH_ADDRESS, contractAddresses.openOracle))
 	if (!existence['questionForker']) await deployBytecode('questionForker', getQuestionForkerByteCode(contractAddresses.zoltar))
 	if (!existence['escalationGameFactory']) await deployBytecode('escalationGameFactory', escalationGameFactoryByteCode)

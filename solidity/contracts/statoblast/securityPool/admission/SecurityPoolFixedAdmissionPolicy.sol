@@ -8,17 +8,17 @@ import { ISecurityPoolQuestionAdmissionPolicy } from '../../interfaces/ISecurity
 /// @notice Curated, permanently fixed question membership for one origin universe.
 /// @dev There is no administrator or mutation API. A security pool can deploy its allowed ledgers lazily.
 contract SecurityPoolFixedAdmissionPolicy is ISecurityPoolQuestionAdmissionPolicy {
-	uint248 public immutable universeId;
+	uint256 public immutable universeId;
 	uint256[] private questions;
 
-	constructor(uint248 _universeId, uint256[] memory questionIds) {
+	constructor(uint256 _universeId, uint256[] memory questionIds) {
 		require(questionIds.length > 0, 'Question list empty');
 		universeId = _universeId;
 		for (uint256 index = 1; index < questionIds.length; index++) require(questionIds[index] > questionIds[index - 1], 'Choose increasing unique questions');
 		questions = questionIds;
 	}
 
-	function isQuestionAllowed(address, uint248 requestedUniverseId, uint256 questionId) external view returns (bool) {
+	function isQuestionAllowed(address, uint256 requestedUniverseId, uint256 questionId) external view returns (bool) {
 		if (requestedUniverseId != universeId) return false;
 		uint256 low;
 		uint256 high = questions.length;

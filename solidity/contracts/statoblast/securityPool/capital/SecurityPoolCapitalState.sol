@@ -2,16 +2,15 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
-import { Collateral } from '../../../Collateral.sol';
-import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
-import { ICapitalFeeStreams } from '../../interfaces/ICapitalAccounting.sol';
+import { ICapitalFeeStreams, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
+import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPoolCapitalBindings.sol';
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
 import { IERC20 } from '../../../IERC20.sol';
 import { Zoltar } from '../../../Zoltar.sol';
-import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
 /// @dev Exact shared storage for the custody ledger and its delegates.
 /// Under delegatecall the delegates read their bindings from the clone's code; only the
@@ -22,7 +21,15 @@ abstract contract SecurityPoolCapitalState {
 		uint256 maximumOwnerCommitment;
 		uint256 expectedTargetHealthFactorBps;
 		uint256 expectedAcceptedPriceEpoch;
-		uint96 expectedSourceBatch;
+	}
+
+	// The three amounts and exposure bounds have the same static ABI layout
+	// after either a uint96 position ID or a full-width auction bid ID.
+	struct TakeoverRequest {
+		uint256 commitment;
+		uint256 minimumReward;
+		uint256 maximumOwnAttoRep;
+		TakeoverBounds bounds;
 	}
 
 	// The ledger and its underwriter operations delegate share these events: the delegate
@@ -31,27 +38,24 @@ abstract contract SecurityPoolCapitalState {
 	event PrincipalWithdrawn(address indexed owner, address indexed recipient, uint256 amountAttoRep);
 	event EarningsClaimed(address indexed owner, uint256 amountRawCollateral);
 	event CommitmentAuthorized(address indexed owner, uint96 indexed positionId, uint256 rep, uint256 commitment, uint256 targetHealthFactorBps);
-	/// @dev Claiming a winning auction bid pledged the owner's free REP. Anyone can claim, so the owner may not have called.
+	/// @dev Claiming a winning auction bid pledged the owner's free REP. Only the owner's own claim, sent directly or as a report's sponsor, does this.
 	event FreePrincipalPledged(address indexed owner, uint96 indexed positionId, uint256 amountAttoRep, uint256 rep, uint256 commitment);
 	event CapitalPriceAccepted(uint256 price, uint48 validUntil);
 	event UnbackedCommitmentRemoved(uint96 indexed positionId, uint256 removedCommitment);
 	event CommitmentTakenOver(uint96 indexed sourceId, uint96 indexed receiverId, uint256 commitment, uint256 takeoverRewardAttoRep);
+	/// @dev Not emitted when the reporter is the receiver: takeoverRewardAttoRep then includes the fee.
+	event ReporterFeePaid(uint96 indexed sourceId, address indexed reporter, uint256 amountAttoRep);
 	SecurityPoolCommitmentIndex public commitmentIndex;
 	/// @dev Purchase fees and resolution fees vest over their own periods, in two schedules of one module.
 	ICapitalFeeStreams public feeStreams;
-	uint256 public acceptedPrice;
-	uint256 public conservativePrice;
-	uint256 public liquidationPrice;
-	uint256 public acceptedPriceEpoch;
+	/// @dev The commitment index stores the accepted price and its number.
 	uint48 public priceValidUntil;
 	uint256 public demandRawCollateral;
 	uint256 public pendingBurnCash;
 	uint256 public totalFreeAttoRep;
-	uint256 public pendingCreditAttoRep;
 	bool public frozen;
 	bool public importing;
 	bool internal entered;
-	bool internal checkpointing;
 
 	struct Owner {
 		uint256 freeAttoRep;
@@ -64,14 +68,9 @@ abstract contract SecurityPoolCapitalState {
 	struct ChoicePosition {
 		uint256 rep;
 		uint256 commitment;
-		uint96 batch;
 		uint256 targetCommitment;
+		/// @dev Zero unless a reduction is queued.
 		uint64 reductionOrder;
-	}
-
-	struct FundingPrice {
-		uint256 floor;
-		uint256 epoch;
 	}
 
 	/// @dev `unclaimedRepairAuctionBids` counts the owner's repair auction bids
@@ -79,7 +78,6 @@ abstract contract SecurityPoolCapitalState {
 	/// It shares `forkChoiceExported`'s slot.
 	struct OwnerState {
 		Owner account;
-		FundingPrice fundingPrice;
 		bool forkChoiceExported;
 		uint64 unclaimedRepairAuctionBids;
 	}
@@ -90,8 +88,8 @@ abstract contract SecurityPoolCapitalState {
 		return owners[owner].forkChoiceExported;
 	}
 
-	function universeId() public view returns (uint248) {
-		return uint248(SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.UNIVERSE_ID, SecurityPoolCapitalBindings.WORDS));
+	function universeId() public view returns (uint256) {
+		return SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.UNIVERSE_ID, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function repToken() public view returns (IERC20) {
@@ -112,7 +110,7 @@ abstract contract SecurityPoolCapitalState {
 	}
 
 	function minimumCommitmentRawCollateral() public view returns (uint256) {
-		return SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.MINIMUM_COMMITMENT_ATTO_ETH, SecurityPoolCapitalBindings.WORDS);
+		return SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.MINIMUM_COMMITMENT_RAW_COLLATERAL, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function collateralCustody() public view returns (address) {
@@ -130,12 +128,6 @@ abstract contract SecurityPoolCapitalState {
 	/// @dev Only an accepted positive price sets a nonzero validity end.
 	function isPriceValid() public view returns (bool) {
 		return block.timestamp < priceValidUntil;
-	}
-
-	/// @notice A funded growth proof keeps its collateral floor until a newer
-	/// canonical report covers the enlarged security pool. No owner scan is needed.
-	function ownerConservativePrice(address owner) public view returns (uint256) {
-		return owners[owner].fundingPrice.epoch == acceptedPriceEpoch ? Math.max(conservativePrice, owners[owner].fundingPrice.floor) : conservativePrice;
 	}
 
 	struct UnclaimedAuctionPosition {
@@ -163,22 +155,11 @@ abstract contract SecurityPoolCapitalState {
 	event RepairAuctionBidIsolated(uint256 indexed bidId, address indexed bidder, uint96 positionId);
 	event RepairAuctionBidClaimed(uint256 indexed bidId, address indexed bidder, uint96 indexed positionId, uint256 principal, uint256 commitment);
 
-	/// @dev Owner changes must check the old threshold before replacing it.
-	function _replaceAndClear(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice) internal {
-		require(commitmentIndex.liquidationStarted(id) == 0, 'Liquidation active');
-		commitmentIndex.updatePosition(id, rep, commitment, maxPrice);
-		if (commitment == 0 || maxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
-	}
-
 	function _creditOwner(address owner) internal {
-		require(owner != address(unclaimedAuctionPosition.adapter), 'Claim an individual repair auction bid');
 		Owner storage account = owners[owner].account;
 		uint96 id = account.positionId;
 		if (id == 0) return;
-		(uint256 rep, uint256 collateralFees, uint256 commitment) = commitmentIndex.claim(id);
-		account.freeAttoRep += rep;
-		totalFreeAttoRep += rep;
-		pendingCreditAttoRep -= rep;
+		(uint256 collateralFees, uint256 commitment) = commitmentIndex.claim(id);
 		account.feesRawCollateral += collateralFees;
 		if (commitment == 0) account.positionId = 0;
 	}
@@ -187,11 +168,9 @@ abstract contract SecurityPoolCapitalState {
 		return owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 	}
 
+	/// @dev Settlement holds all fee cash and pays the recipient from what it owes this ledger.
 	function _sendCollateral(address recipient, uint256 amount) internal {
 		if (amount == 0) return;
-		// Earned timed and resolution fees stay in settlement until a payout needs them.
-		ISecurityPool pool = ISecurityPool(securityPool());
-		pool.collateralCustody().withdrawCapitalFees(universeId());
-		Collateral.send(pool.collateralToken(), recipient, amount);
+		ICapitalSettlementAccounting(collateralCustody()).payCapitalFees(universeId(), recipient, amount);
 	}
 }

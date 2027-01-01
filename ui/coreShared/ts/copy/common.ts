@@ -79,6 +79,7 @@ export const blocked = 'Blocked'
 export const formatCopyAddressValue = (address: CopyTemplateValue) => `Copy address ${address}`
 export const formatCopyIdentifierValue = (identifier: CopyTemplateValue) => `Copy identifier ${identifier}`
 export const formatExactValueLabel = (exactValue: CopyTemplateValue) => `(exact ${exactValue})`
+export const formatBelowValue = (limit: CopyTemplateValue) => `< ${limit}`
 export const metricUnavailablePlaceholder = '—'
 export const loadMore = 'Show more'
 export const nextPage = 'Next page'

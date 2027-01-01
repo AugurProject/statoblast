@@ -1,15 +1,15 @@
 import { getReportingSubmissionTimingGuard } from '../../../protocol/reportingTiming.js'
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { ReportingDepositPreview } from './ReportingDepositPreview.js'
-import { getDisplayedLeadingEscalationOutcome, getReportingOutcomeLabel, hasReportingOpened, deriveReportingStage, isReportingOutcomeEnabled, isWithdrawEscalationEnabled } from '../lib/reporting.js'
+import { getDisplayedLeadingEscalationOutcome, getReportingOutcomeLabel, getShortReplyAfterReport, hasReportingOpened, deriveReportingStage, isReportingOutcomeEnabled, isWithdrawEscalationEnabled } from '../lib/reporting.js'
 import { getOutcomeSides, ReportingOutcomePicker } from './ReportingOutcomePicker.js'
 import { useKeyedConfirmation } from '../hooks/useKeyedConfirmation.js'
 import { getReportingMaxContribution } from '../lib/reportingMaxContribution.js'
 import * as commonCopy from '@zoltar/ui-core-shared/copy/common.js'
 import * as reportingCopy from '../../../copy/reporting.js'
 import { useId, useRef } from 'preact/hooks'
-import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
 import { RepAmount } from './RepAmount.js'
+import { ShortReplyWarning } from './ShortReplyWarning.js'
 import { RetryableNotice } from '@zoltar/ui-core-shared/components/RetryableNotice.js'
 import { AmountField } from '@zoltar/ui-core-shared/components/AmountField.js'
 import { LoadingText } from '@zoltar/ui-core-shared/components/LoadingText.js'
@@ -23,17 +23,7 @@ import { pickFirstReason } from '@zoltar/ui-core-shared/transactions/actionAvail
 import { formatCurrencyBalance, formatCurrencyInputBalance, formatDuration } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { parseOptionalRepAmountInput } from '@zoltar/ui-core-shared/forms/formInputs.js'
 import { getWrongNetworkReason, isActiveAppChain } from '@zoltar/ui-core-shared/wallet/network.js'
-import {
-	reportingReplyWindow,
-	REPORT_REPLY_DAY,
-	getEscalationPhase,
-	getReportingMaxProfitContribution,
-	getReportingMinimumOutcomeChangeContribution,
-	getRemainingSelectedOutcomeContributionCapacity,
-	isPoolQuestionFinalized,
-	previewReportingContribution,
-	reportingContributionTriggersFork,
-} from '../lib/reportingDomain.js'
+import { reportingReplyWindow, getEscalationPhase, getReportingMaxProfitContribution, getReportingMinimumOutcomeChangeContribution, getRemainingSelectedOutcomeContributionCapacity, isPoolQuestionFinalized, previewReportingContribution, reportingContributionTriggersFork } from '../lib/reportingDomain.js'
 import { getReportingReportGuardMessage, getReportingWithdrawGuardMessage } from '../lib/reportingGuards.js'
 import type { ReportingDetails } from '../../../types/contracts.js'
 import { ReportingSettlementSection } from './ReportingSettlementSection.js'
@@ -114,11 +104,7 @@ export function ReportingSection({
 	const selectedOutcome = reportingForm.selectedOutcome
 	const reply = reportingReplyWindow(effectiveReportingDetails, selectedOutcome)
 	const replyPreview = selectedAmount === undefined ? undefined : reply?.preview(selectedAmount)
-	let replyWarning
-	if (replyPreview !== undefined && replyPreview.seconds < REPORT_REPLY_DAY) {
-		const topUp = reply?.day === undefined || selectedAmount === undefined ? undefined : <RepAmount rounding='up' value={reply.day - selectedAmount} />
-		replyWarning = reportingCopy.replyWarning(replyPreview.seconds, topUp)
-	}
+	const shortReply = getShortReplyAfterReport(effectiveReportingDetails, selectedOutcome, selectedAmount)
 	const defaultAmount = useRef<string>()
 	const outcomeSides = getOutcomeSides(effectiveReportingDetails)
 	const finalized = isPoolQuestionFinalized(effectiveReportingDetails)
@@ -137,23 +123,37 @@ export function ReportingSection({
 	const takingLeadWouldFork = reportingContributionTriggersFork(effectiveReportingDetails, selectedOutcome, minimumOutcomeChangeContribution.amountAttoRep)
 	const maxProfitContribution = selectedOutcome === undefined ? { amountAttoRep: undefined, reason: SELECT_OUTCOME_PRESET_REASON } : getReportingMaxProfitContribution(effectiveReportingDetails, selectedOutcome)
 	const remainingSelectedOutcomeCapacity = effectiveReportingDetails === undefined || selectedOutcome === undefined ? undefined : getRemainingSelectedOutcomeContributionCapacity(effectiveReportingDetails, selectedOutcome)
-	const depositMinimum = effectiveReportingDetails?.status === 'not-started' ? minimumOutcomeChangeContribution.amountAttoRep : effectiveReportingDetails?.startBondAttoRep
-	const minimumAmount = remainingSelectedOutcomeCapacity !== undefined && remainingSelectedOutcomeCapacity > 0n ? depositMinimum : undefined
+	const hasSelectedOutcomeCapacity = remainingSelectedOutcomeCapacity !== undefined && remainingSelectedOutcomeCapacity > 0n
 	const minimumReason = remainingSelectedOutcomeCapacity === 0n ? reportingCopy.selectedSideCapacityEmpty : minimumOutcomeChangeContribution.reason
 	const takeLeadAmount = reportingStatus === 'active' && !takingLeadWouldFork ? minimumOutcomeChangeContribution.amountAttoRep : undefined
 	let takeLeadReason = minimumOutcomeChangeContribution.reason
 	if (takingLeadWouldFork) takeLeadReason = reportingCopy.takeLeadForkReason
 	else if (reportingStatus === 'not-started' && selectedOutcome !== undefined) takeLeadReason = reportingCopy.takeLeadBeforeFirstReport
-	const replyReason = minimumAmount === undefined ? minimumReason : reportingCopy.replyUnavailable
+	const replyPreset = (kind: 'day' | 'twoDays') => {
+		const amount = reply?.[kind]
+		if (amount === 0n) return { kind, amount: undefined, reason: reportingCopy.replyAlreadyCovered(reply?.twoDays === 0n ? 48 : 24) }
+		const unavailableReason = hasSelectedOutcomeCapacity ? reportingCopy.replyUnavailable : minimumReason
+		return { kind, amount, reason: amount === undefined ? unavailableReason : undefined }
+	}
 	const outcomePresets = [
-		{ kind: 'day', amount: reply?.day, reason: reply?.day === undefined ? replyReason : undefined },
-		{ kind: 'twoDays', amount: reply?.twoDays, reason: reply?.twoDays === undefined ? replyReason : undefined },
-		{ kind: 'min', amount: minimumAmount, reason: minimumAmount === undefined ? minimumReason : undefined },
+		replyPreset('day'),
+		replyPreset('twoDays'),
+		// Only the first report has a minimum.
+		...(reportingStatus === 'active' ? [] : [{ kind: 'min' as const, amount: hasSelectedOutcomeCapacity ? minimumOutcomeChangeContribution.amountAttoRep : undefined, reason: minimumReason }]),
 		{ kind: 'takeLead', amount: takeLeadAmount, reason: takeLeadReason },
 	] as const
-	const presetBlocker = reportControlsLocked ? undefined : [...outcomePresets.map(preset => preset.reason), maxProfitContribution.reason].find(reason => reason !== undefined && !isRedundantPresetReason(reason))
+	const presetBlockers = reportControlsLocked
+		? []
+		: [...outcomePresets, { kind: 'reward', reason: maxProfitContribution.reason }]
+				.filter(({ reason }, index, presets) => reason !== undefined && !isRedundantPresetReason(reason) && presets.findIndex(preset => preset.reason === reason) === index)
+				// One line explains the unavailable shortcuts, except that both reply shortcuts always state their own reason.
+				.filter(({ kind }, index) => index === 0 || kind === 'twoDays')
+	const describePreset = (reason: string | undefined) => {
+		const blocker = presetBlockers.find(preset => preset.reason === reason)
+		return blocker === undefined ? undefined : `${presetBlockerId}-${blocker.kind}`
+	}
 	const maxContributionAmount = getReportingMaxContribution({ availableReportingRep, details: effectiveReportingDetails, forkConfirmed: forkConfirmation.confirmed, selectedOutcome, usesWalletFunding: true })
-	const presetReasons = [minimumOutcomeChangeContribution.reason, maxProfitContribution.reason, maxContributionAmount.reason].filter((reason, index, reasons) => reason !== undefined && !isRedundantPresetReason(reason) && reason !== presetBlocker && reasons.indexOf(reason) === index)
+	const presetReasons = [minimumOutcomeChangeContribution.reason, maxProfitContribution.reason, maxContributionAmount.reason].filter((reason, index, reasons) => reason !== undefined && !isRedundantPresetReason(reason) && !presetBlockers.some(blocker => blocker.reason === reason) && reasons.indexOf(reason) === index)
 	const reportGuardParameters = {
 		actualDepositAmount: actualReportDepositAmount,
 		accountAddress: accountState.address,
@@ -295,7 +295,7 @@ export function ReportingSection({
 										return
 									}
 									const amount = reportingReplyWindow(effectiveReportingDetails, outcome)?.day
-									defaultAmount.current = amount === undefined ? '' : formatCurrencyInputBalance(amount)
+									defaultAmount.current = amount === undefined || amount === 0n ? '' : formatCurrencyInputBalance(amount)
 									onReportingFormChange({ selectedOutcome: outcome, reportAmount: defaultAmount.current })
 								}}
 							/>
@@ -327,7 +327,7 @@ export function ReportingSection({
 											onReportingFormChange({ reportAmount })
 										}}
 										disabled={reportControlsLocked || amount === undefined}
-										aria-describedby={presetBlocker !== undefined && reason === presetBlocker ? presetBlockerId : undefined}
+										aria-describedby={describePreset(reason)}
 										title={reportControlsLocked ? reportControlsLockedReason : reason}
 									>
 										{reportingCopy.minimumPreset(kind, amount === undefined ? undefined : <RepAmount rounding='up' value={amount} />)}
@@ -342,7 +342,7 @@ export function ReportingSection({
 										onReportingFormChange({ reportAmount: formatCurrencyInputBalance(maxProfitContribution.amountAttoRep) })
 									}}
 									disabled={reportControlsLocked || maxProfitContribution.amountAttoRep === undefined}
-									aria-describedby={presetBlocker !== undefined && maxProfitContribution.reason === presetBlocker ? presetBlockerId : undefined}
+									aria-describedby={describePreset(maxProfitContribution.reason)}
 									title={reportControlsLocked ? reportControlsLockedReason : maxProfitContribution.reason}
 								>
 									{reportingCopy.rewardPreset(maxProfitContribution.amountAttoRep === undefined ? undefined : <RepAmount value={maxProfitContribution.amountAttoRep} />)}
@@ -355,10 +355,12 @@ export function ReportingSection({
 									</div>
 									<div className='detail'>{reportingCopy.replyStake(<RepAmount rounding='up' value={reply.minimum} />, <RepAmount value={replyPreview.extra} />)}</div>
 									{reportingStatus === 'not-started' && <UserMessage detail={reportingCopy.replyFirst} />}
-									{replyWarning !== undefined && <UserMessage tone='warning' detail={replyWarning} />}
+									{shortReply !== undefined && <ShortReplyWarning shortReply={shortReply} />}
 								</div>
 							)}
-							{presetBlocker === undefined ? undefined : <UserMessage id={presetBlockerId} className='detail' detail={presetBlocker} />}
+							{presetBlockers.map(({ kind, reason }) => (
+								<UserMessage key={kind} id={`${presetBlockerId}-${kind}`} className='detail' detail={reason} />
+							))}
 
 							{actualReportDepositAmount === undefined || selectedAmount === undefined || actualReportDepositAmount === selectedAmount ? undefined : (
 								<UserMessage
@@ -366,7 +368,7 @@ export function ReportingSection({
 									detail={
 										<>
 											{reportingCopy.currentEscalationDisputeStakeLead}
-											<CurrencyValue value={actualReportDepositAmount} suffix={commonCopy.rep} />
+											<RepAmount value={actualReportDepositAmount} />
 											{reportingCopy.formatAcceptedAmountTail(reportContributionPreview?.tieAdjusted === true)}
 										</>
 									}

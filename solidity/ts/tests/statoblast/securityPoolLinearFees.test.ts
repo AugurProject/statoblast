@@ -12,7 +12,7 @@ import {
 } from '../../types/contractArtifact'
 import { loadSecurityPoolCapitalSnapshot, loadSecurityPoolClaimableEarnings } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { redeemCompleteSet } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { redeemCompleteSet, getShareTokenSupplyAttoShares } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { balanceOfShares } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
@@ -27,7 +27,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		const settlement = await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await fixture.owner().readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await fixture.owner().readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
-		return (await fixture.owner().readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] }))[0]
+		return (await fixture.owner().readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })).state
 	}
 
 	test('#1706 public fee schedule matches the applied rounded end', async () => {
@@ -233,7 +233,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		await redeemCompleteSet(fixture.other(), pool.questionLedger, balances[0])
 		expect(await fixture.owner().readContract({ ...capital(), functionName: 'demandRawCollateral' })).toBe(0n)
 		expect((await question()).feePrincipalCash).toBe(0n)
-		expect(await fixture.owner().readContract({ abi: poolArtifact.abi, address: pool.questionLedger, functionName: 'shareTokenSupplyAttoShares' })).toBe(0n)
+		expect(await getShareTokenSupplyAttoShares(fixture.owner(), pool.questionLedger)).toBe(0n)
 		const streams = await fixture.owner().readContract({ ...capital(), functionName: 'feeStreams' })
 		expect(await fixture.owner().readContract({ abi: streamArtifact.abi, address: streams, functionName: 'outstandingRawCollateral', args: [0] })).toBeGreaterThan(0n)
 	})

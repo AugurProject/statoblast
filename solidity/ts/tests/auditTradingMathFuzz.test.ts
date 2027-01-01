@@ -1,5 +1,7 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { waitForRawReceipt } from '../testSupport/waitForRawReceipt'
-import { positiveFuzzInteger } from './auditFuzzBudget'
+import { auditFuzzSeed, fuzzBudget, fuzzReplay, fuzzScenarios, positiveFuzzInteger } from './auditFuzzBudget'
+import { createFractionStream } from './auditFuzzRandom'
 import { isSolidityBytecodeCoverageEnabled } from '../testSupport/coverage/coverageConfig'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, getAddress, type Abi, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
@@ -12,7 +14,6 @@ import {
 	trading_test_TwoWayConstantProductMathHarness_TwoWayConstantProductMathHarness as mathArtifact,
 	trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory as factoryArtifact,
 	trading_TwoWayConstantProductPair_TwoWayConstantProductPair as pairArtifact,
-	trading_TwoWayConstantProductRouter_TwoWayConstantProductRouter as routerArtifact,
 	trading_test_TradingProtocolMocks_TradingMockCoreFactory as coreFactoryArtifact,
 	trading_test_TradingProtocolMocks_TradingMockForker as forkerArtifact,
 	trading_test_TradingProtocolMocks_TradingMockQuestionData as questionDataArtifact,
@@ -26,29 +27,21 @@ const NO_DEADLINE = 2n ** 64n
 
 // Section E of the audit brief: the constant-product math against exact bigint models
 // (including wide intermediate products) and a real pair driven by random operations.
-// Long run: AUDIT_FUZZ_ROUNDS=100 AUDIT_FUZZ_SEED=<n> bun ./tooling/testing/bun-test.mts --timeout 600000 solidity/ts/tests/auditTradingMathFuzz.test.ts
+// Long run: AUDIT_FUZZ_SECONDS=60 (per property; or AUDIT_FUZZ_ROUNDS=100) AUDIT_FUZZ_SEED=<n> bun ./tooling/testing/bun-test.mts --timeout 600000 solidity/ts/tests/auditTradingMathFuzz.test.ts
 
 // Instruction traces of the full-word fallback are much larger than ordinary RPC results.
 // Coverage is a bounded smoke run; the untraced domain retains the full fuzz budget.
 const tracing = isSolidityBytecodeCoverageEnabled()
-const roundsPerProperty = positiveFuzzInteger('AUDIT_FUZZ_ROUNDS', tracing ? 1 : 24)
+const FILE = 'auditTradingMathFuzz'
+const BUDGET = fuzzBudget({ rounds: tracing ? 1 : 24 })
 const casesPerRound = positiveFuzzInteger('AUDIT_FUZZ_CASES_PER_ROUND', tracing ? 1 : 60)
-const initialSeed = Number(BigInt(process.env['AUDIT_FUZZ_SEED'] ?? '20261113') % 0xffffffffn)
-let seed = initialSeed
-const random = () => {
-	seed = (seed + 0x6d2b79f5) | 0
-	let value = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-	value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value
-	return ((value ^ (value >>> 14)) >>> 0) / 4294967296
-}
-const below = (limit: number) => Math.floor(random() * limit)
-const pick = <T>(values: readonly T[]): T => {
-	const value = values[below(values.length)]
-	if (value === undefined) throw new Error('Cannot pick from an empty list')
-	return value
-}
+const SEED = auditFuzzSeed()
+const { below, pick, restart } = createFractionStream(SEED)
+const replay = (round: number) => fuzzReplay(FILE, { AUDIT_FUZZ_SEED: SEED, AUDIT_FUZZ_ROUNDS: round, AUDIT_FUZZ_CASES_PER_ROUND: casesPerRound })
 const MAX = (1n << 256n) - 1n
 const BPS = 10_000n
+// Settlement cash stays below 2^128, and a complete set stays worth a thousandth of a raw unit per share unit.
+const LARGEST_SHARES = 1n << 138n
 const randomBits = (bits: number) => {
 	let value = 0n
 	for (let index = 0; index < bits; index += 16) value = (value << 16n) | BigInt(below(65536))
@@ -66,12 +59,14 @@ const ceilDivide = (numerator: bigint, denominator: bigint) => (numerator + deno
 const modelExactInput = (reserveIn: bigint, reserveOut: bigint, amountIn: bigint, feeBps: bigint) => {
 	if (reserveIn === 0n || reserveOut === 0n || amountIn === 0n || feeBps >= BPS) return undefined
 	const net = amountIn * (BPS - feeBps)
+	if (reserveIn * BPS + net > MAX) return undefined
 	const amountOut = (reserveOut * net) / (reserveIn * BPS + net)
 	if (amountOut === 0n || amountOut >= reserveOut) return undefined
 	return { first: amountOut, second: undefined, net }
 }
 const modelExactOutput = (reserveIn: bigint, reserveOut: bigint, amountOut: bigint, feeBps: bigint) => {
 	if (reserveIn === 0n || reserveOut === 0n || amountOut === 0n || amountOut >= reserveOut || feeBps >= BPS) return undefined
+	if (reserveIn * BPS > MAX || (reserveOut - amountOut) * (BPS - feeBps) > MAX) return undefined
 	const amountIn = ceilDivide(reserveIn * amountOut * BPS, (reserveOut - amountOut) * (BPS - feeBps))
 	const net = amountIn * (BPS - feeBps)
 	if (amountIn > MAX) return undefined
@@ -134,8 +129,8 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 	let pool: Address
 	let coreFactory: Address
 	const raw = (method: string, params: unknown[]) => getAnvilWindowEthereum().requestRaw({ method, params })
-	const sendRaw = async (to: Address | undefined, data: Hex) => {
-		const hash = await raw('eth_sendTransaction', [to === undefined ? { from: account, data, gas: '0x1000000' } : { from: account, to, data, gas: '0x1000000' }])
+	const sendRaw = async (to: Address | undefined, data: Hex, from = account) => {
+		const hash = await raw('eth_sendTransaction', [to === undefined ? { from, data, gas: '0x1000000' } : { from, to, data, gas: '0x1000000' }])
 		const receipt = await waitForRawReceipt(hash, () => raw('eth_getTransactionReceipt', [hash]))
 		return { succeeded: receipt.status === '0x1', created: 'contractAddress' in receipt && typeof receipt.contractAddress === 'string' ? receipt.contractAddress : undefined }
 	}
@@ -190,20 +185,20 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 	})
 
 	test('math: random and edge-case parity with exact models, k monotonicity and exact-output safety', async () => {
-		seed = initialSeed
-		let wideDenominator = 0
+		restart()
 		const fail = (kind: Kind, values: readonly bigint[], actual: unknown, expected: unknown): never => {
 			throw new Error(`${kind}(${values.join(', ')}) = ${JSON.stringify(actual, (_, value) => (typeof value === 'bigint' ? value.toString() : value))}, model ${JSON.stringify(expected, (_, value) => (typeof value === 'bigint' ? value.toString() : value))}`)
 		}
-		let rounds = 0
-		while (rounds < roundsPerProperty) {
-			rounds++
+		await fuzzScenarios(replay, BUDGET.start(), async () => {
 			const cases: { kind: Kind; values: bigint[] }[] = [
+				// The largest share amounts a real pool can hold, and amounts that must revert on overflow.
+				{ kind: 'exactInput', values: [LARGEST_SHARES, LARGEST_SHARES, LARGEST_SHARES, 30n] },
+				{ kind: 'exactOutput', values: [LARGEST_SHARES, LARGEST_SHARES, LARGEST_SHARES / 2n, 30n] },
 				{ kind: 'exactInput', values: [MAX, 3n, MAX, 30n] },
 				{ kind: 'exactOutput', values: [1n, MAX, 1n, 0n] },
 			]
 			for (let index = 0; index < casesPerRound; index++) {
-				// Realistic reserves, wide reserves, and sums that overflow 256 bits.
+				// Realistic reserves, wide reserves, and amounts that overflow 256 bits.
 				const reserveIn = anyWord()
 				const reserveOut = anyWord()
 				const amountIn = below(4) === 0 ? MAX - randomBits(1 + below(250)) : anyWord()
@@ -235,7 +230,6 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 					const expected = modelExactInput(a, b, c, d)
 					if (expected?.first !== actual?.first || expected?.second !== actual?.second) fail(item.kind, item.values, actual, expected)
 					if (expected !== undefined) {
-						if (a * BPS + expected.net > MAX) wideDenominator++
 						// k never decreases, with or without the fee kept in the reserve.
 						if ((a * BPS + expected.net) * (b - expected.first) < a * b * BPS) throw new Error(`k decreases after exactInput(${item.values.join(', ')})`)
 						// One more unit of output would break the invariant: the output is the largest safe one.
@@ -246,7 +240,8 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 					if (expected?.first !== actual?.first || expected?.second !== actual?.second) fail(item.kind, item.values, actual, expected)
 					if (expected !== undefined) {
 						if ((a * BPS + expected.net) * (b - c) < a * b * BPS) throw new Error(`k decreases after exactOutput(${item.values.join(', ')})`)
-						followUps.push({ kind: 'exactInput', values: [a, b, expected.first, d], requested: c, charged: expected.first })
+						// An input too large for the forward quote reverts there.
+						if (a * BPS + expected.net <= MAX) followUps.push({ kind: 'exactInput', values: [a, b, expected.first, d], requested: c, charged: expected.first })
 					}
 				} else {
 					const expected = modelProportionalDeposit(a, b, c, d)
@@ -262,15 +257,13 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 				const outcome = delivered[index]
 				if (outcome === undefined || outcome.first < item.requested) throw new Error(`exact output undercharges: paying ${item.charged} into (${item.values.slice(0, 2).join(', ')}) fee ${item.values[3]} delivers ${outcome?.first} < ${item.requested}`)
 			})
-		}
-		// Explicit witnesses keep the wide fallback covered even with a small smoke budget.
-		expect(wideDenominator).toBeGreaterThan(0)
+		})
 	})
 
 	test('pair: random liquidity, swaps, donations and round trips never leak value', async () => {
-		seed = initialSeed
-		const yesId = (17n << 8n) | 1n
-		const noId = (17n << 8n) | 2n
+		restart()
+		const yesId = getShareId(17n, 1)
+		const noId = getShareId(17n, 2)
 		const snapshot = async () => {
 			const id = await raw('evm_snapshot', [])
 			if (typeof id !== 'string') throw new Error('Snapshot identifier missing')
@@ -281,11 +274,13 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 		}
 		const balance = (owner: Address, id: bigint) => client.readContract({ abi: shareArtifact.abi, address: share, functionName: 'balanceOf', args: [owner, id] })
 		const mint = (owner: Address, id: bigint, amount: bigint) => send(share, encodeFunctionData({ abi: shareArtifact.abi, functionName: 'mint', args: [owner, id, amount] }))
-		for (let round = 0; round < roundsPerProperty; round++) {
+		await fuzzScenarios(replay, BUDGET.start(), async () => {
 			const baseline = await snapshot()
 			const feeBps = pick([0n, 1n, 30n, 300n, 5_000n, 9_999n])
 			const factory = await deploy(factoryArtifact, [coreFactory, feeBps])
-			await deploy(routerArtifact, [factory])
+			const second = addressString(TEST_ADDRESSES[1])
+			await getAnvilWindowEthereum().impersonateAccount(second)
+			await getAnvilWindowEthereum().setBalance(second, 10n ** 20n)
 			await send(factory, encodeFunctionData({ abi: factoryArtifact.abi, functionName: 'createPair', args: [pool] }))
 			const pair = getAddress(await client.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'getPair', args: [pool] }))
 			await send(share, encodeFunctionData({ abi: shareArtifact.abi, functionName: 'setApprovalForAll', args: [pair, true] }))
@@ -298,9 +293,14 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 			let supply = yes < no ? yes : no
 			await send(pair, encodeFunctionData({ abi: pairArtifact.abi, functionName: 'initialize', args: [yes, no, 0n, account, NO_DEADLINE] }))
 			let ownLiquidity = supply - 1000n
+			let secondLiquidity = 0n
+			let secondYes = 0n
+			let secondNo = 0n
 			const context = () => `fee=${feeBps} yes=${yes} no=${no} supply=${supply}`
 			const assertState = async (label: string) => {
 				const [reserves, total, yesBalance, noBalance] = await Promise.all([client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'getReserves' }), client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'totalSupply' }), balance(pair, yesId), balance(pair, noId)])
+				const lp = (holder: Address) => client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'balanceOf', args: [holder] })
+				expect(await Promise.all([lp(account), lp(second), balance(second, yesId), balance(second, noId), balance(pair, getShareId(17n, 0))])).toEqual([ownLiquidity, secondLiquidity, secondYes, secondNo, 0n])
 				if (reserves[0] !== yes || reserves[1] !== no || total !== supply || yesBalance !== yes || noBalance !== no) throw new Error(`${label}: pair holds ${reserves[0]}/${reserves[1]} supply ${total}, model ${context()}`)
 			}
 			// Value per liquidity token never decreases: k1 * s0^2 >= k0 * s1^2.
@@ -312,6 +312,16 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 				if (yes * no * before.supply * before.supply < before.yes * before.no * supply * supply) throw new Error(`${label}: liquidity value fell from ${before.yes}/${before.no}/${before.supply} to ${context()}`)
 			}
 			await assertState('initialize')
+			// A second provider funds exactly one proportional deposit and has no spare inventory.
+			await mint(second, yesId, yes)
+			await mint(second, noId, no)
+			expect((await sendRaw(share, encodeFunctionData({ abi: shareArtifact.abi, functionName: 'setApprovalForAll', args: [pair, true] }), second)).succeeded).toBe(true)
+			expect((await sendRaw(pair, encodeFunctionData({ abi: pairArtifact.abi, functionName: 'addLiquidity', args: [yes, no, supply, second, NO_DEADLINE] }), second)).succeeded).toBe(true)
+			secondLiquidity = supply
+			supply *= 2n
+			yes *= 2n
+			no *= 2n
+			await assertState('second provider')
 			const operations = 10 + below(10)
 			for (let step = 0; step < operations; step++) {
 				const before = { yes, no, supply }
@@ -341,17 +351,23 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 						if (result[0] > yesIn || result[1] > noIn) throw new Error(`add then remove profits: deposited ${yesIn}/${noIn}, withdrew ${result[0]}/${result[1]}: ${context()}`)
 						await revert(saved)
 					}
-				} else if (choice === 1 && ownLiquidity > 0n) {
-					const liquidity = below(4) === 0 ? ownLiquidity : 1n + (randomBits(1 + below(magnitude)) % ownLiquidity)
+				} else if (choice === 1 && ownLiquidity + secondLiquidity > 0n) {
+					const holder = ownLiquidity === 0n || (secondLiquidity > 0n && below(2) === 0) ? second : account
+					const available = holder === second ? secondLiquidity : ownLiquidity
+					const liquidity = below(4) === 0 ? available : 1n + (randomBits(1 + below(magnitude)) % available)
 					const yesOut = (yes * liquidity) / supply
 					const noOut = (no * liquidity) / supply
-					const accepted = (await sendRaw(pair, encodeFunctionData({ abi: pairArtifact.abi, functionName: 'removeLiquidity', args: [liquidity, 0n, 0n, account, 10n ** 12n] }))).succeeded
+					const accepted = (await sendRaw(pair, encodeFunctionData({ abi: pairArtifact.abi, functionName: 'removeLiquidity', args: [liquidity, 0n, 0n, holder, 10n ** 12n] }), holder)).succeeded
 					if (accepted !== (yesOut > 0n || noOut > 0n)) throw new Error(`removeLiquidity(${liquidity}) ${accepted ? 'accepted' : 'rejected'} against the model: ${context()}`)
 					if (accepted) {
 						yes -= yesOut
 						no -= noOut
 						supply -= liquidity
-						ownLiquidity -= liquidity
+						if (holder === second) {
+							secondLiquidity -= liquidity
+							secondYes += yesOut
+							secondNo += noOut
+						} else ownLiquidity -= liquidity
 					}
 				} else if (choice === 2 || choice === 3) {
 					const yesForNo = below(2) === 0
@@ -409,6 +425,6 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 				assertNoDilution(`step ${step} choice ${choice}`, before)
 			}
 			await revert(baseline)
-		}
+		})
 	})
 })

@@ -1,4 +1,4 @@
-import { appendFileDurably, durableFilesystem, readFileIfPresent, type DurableAppendFilesystem } from '@zoltar/bot-shared/config/durable-file'
+import { serializeWritesToPath, appendFileDurably, durableFilesystem, readFileIfPresent, type DurableAppendFilesystem } from '@zoltar/bot-shared/config/durable-file'
 import type { Address, Hex } from '@zoltar/bot-shared/ethereum'
 import { record as validateRecord } from '@zoltar/bot-shared/infrastructure/json-validation'
 import { attemptHasFinality } from '#execution/execution-orchestration'
@@ -60,8 +60,8 @@ function settlementAttemptHoldsFlow(record: Pick<SettlementRecord, 'lastValidBlo
  * recovery and gas accounting, but an attempt sent to another OpenOracle (before a contract change) says nothing about
  * that contract's report of the same id, so it must not hold it.
  */
-export function inFlightSettlementReportIds(records: readonly SettlementRecord[], blockNumber: bigint, openOracle: Address) {
-	return new Set(records.filter(record => record.kind === 'settlement' && record.reportId !== undefined && record.transactionIntent.to.toLowerCase() === openOracle.toLowerCase() && settlementAttemptHoldsFlow(record, blockNumber)).map(record => record.reportId))
+export function inFlightSettlementReportIds(records: readonly SettlementRecord[], blockNumber: bigint, target: Address) {
+	return new Set(records.filter(record => record.kind === 'settlement' && record.reportId !== undefined && record.transactionIntent.to.toLowerCase() === target.toLowerCase() && settlementAttemptHoldsFlow(record, blockNumber)).map(record => record.reportId))
 }
 
 /**
@@ -292,6 +292,13 @@ export type SettlementJournalFilesystem = DurableAppendFilesystem & {
 	readFile: (path: string, encoding: 'utf8') => Promise<string>
 }
 
+// Receipt observations may change before finality. Once final, a delayed submission cannot reopen the attempt.
+function isSettlementReplay(previous: SettlementRecord | undefined, next: SettlementRecord) {
+	if (previous === undefined) return false
+	if (previous.finalized && (previous.status === 'confirmed' || previous.status === 'reverted')) return true
+	return next.status === 'pending' && Date.parse(next.updatedAt) <= Date.parse(previous.updatedAt)
+}
+
 /** Append-only JSONL journal; the latest line per transaction hash is the current record, newest first. */
 export async function loadSettlementJournal(path: string, expectedChainId: number, filesystem: SettlementJournalFilesystem = durableFilesystem): Promise<SettlementRecord[]> {
 	if (!Number.isSafeInteger(expectedChainId) || expectedChainId < 1) throw new Error('Expected settlement journal chain ID must be a positive integer')
@@ -302,6 +309,7 @@ export async function loadSettlementJournal(path: string, expectedChainId: numbe
 		if (line.trim() === '') continue
 		const record = parseSettlementRecord(chainScopedJournalRecord(line, index, expectedChainId, 'settlement journal'))
 		if (record === undefined) throw new Error(`Invalid settlement journal record at line ${(index + 1).toString()}`)
+		if (isSettlementReplay(unique.get(record.transactionHash.toLowerCase()), record)) continue
 		unique.delete(record.transactionHash.toLowerCase())
 		unique.set(record.transactionHash.toLowerCase(), record)
 	}
@@ -310,11 +318,22 @@ export async function loadSettlementJournal(path: string, expectedChainId: numbe
 
 export async function appendSettlementRecord(path: string, record: SettlementRecord, chainId: number, filesystem: SettlementJournalFilesystem = durableFilesystem) {
 	if (!Number.isSafeInteger(chainId) || chainId < 1) throw new Error('Settlement journal chain ID must be a positive integer')
-	await appendFileDurably(path, `${JSON.stringify({ chainId, record })}\n`, filesystem)
+	await serializeWritesToPath(path, async () => {
+		const previous = (await loadSettlementJournal(path, chainId, filesystem)).find(item => item.transactionHash.toLowerCase() === record.transactionHash.toLowerCase())
+		if (isSettlementReplay(previous, record)) return
+		await appendFileDurably(path, `${JSON.stringify({ chainId, record })}\n`, filesystem)
+	})
 }
 
 /** Replaces the record with the same transaction hash, keeping newest-first order for the dashboard. */
 export function mergeSettlementRecord(records: readonly SettlementRecord[], record: SettlementRecord) {
+	if (
+		isSettlementReplay(
+			records.find(item => item.transactionHash.toLowerCase() === record.transactionHash.toLowerCase()),
+			record,
+		)
+	)
+		return [...records]
 	return [record, ...records.filter(existing => existing.transactionHash.toLowerCase() !== record.transactionHash.toLowerCase())]
 }
 

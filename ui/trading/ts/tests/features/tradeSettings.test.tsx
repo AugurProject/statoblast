@@ -1,3 +1,4 @@
+import { simulateFullStorage } from '@zoltar/ui-core-shared/tests/testUtils/domEnvironment.js'
 import { settingsHelp } from '../../copy/tradeSettings.js'
 import { protectionSummary } from '../../copy/tradeSettings.js'
 import { describe, expect, test } from 'bun:test'
@@ -23,6 +24,16 @@ test('discloses only the cutoffs that apply to the operation', () => {
 
 describe('trade settings storage', () => {
 	installDomTestLifecycle()
+
+	test('reports when protection settings only apply to this session', () => {
+		const restore = simulateFullStorage()
+		try {
+			expect(saveTradeSettings(DEFAULT_TRADE_SETTINGS)).toBe(false)
+		} finally {
+			restore()
+		}
+		expect(saveTradeSettings(DEFAULT_TRADE_SETTINGS)).toBe(true)
+	})
 
 	test('round-trips settings and falls back field by field on malformed storage', () => {
 		const settings: TradeSettings = { slippageBps: 125n, validityMinutes: 45n }
@@ -84,4 +95,27 @@ describe('trade settings storage', () => {
 test('#1763 settings expiry help is scoped to signed trade and liquidity operations', () => {
 	expect(settingsHelp).toContain('Trades and liquidity operations')
 	expect(settingsHelp).not.toContain('All transactions')
+})
+
+describe('trade settings fallback warning', () => {
+	installDomTestLifecycle()
+	test('a missing preference is normal but a malformed field warns and preserves the valid field', () => {
+		const alerts: unknown[] = []
+		window.addEventListener('zoltar:flow-alert', event => alerts.push(Reflect.get(event, 'detail')))
+		storedSettings(undefined)
+		expect(alerts).toEqual([])
+		expect(storedSettings('{"slippageBps":"bad","validityMinutes":"10"}')).toEqual({ slippageBps: 50n, validityMinutes: 10n })
+		expect(alerts).toEqual(['trade_settings_persistence_mismatch'])
+	})
+})
+
+describe('trade settings persistence', () => {
+	installDomTestLifecycle()
+	test('a silent failed save warns even when setItem does not throw', () => {
+		const alerts: unknown[] = []
+		window.addEventListener('zoltar:flow-alert', event => alerts.push(Reflect.get(event, 'detail')))
+		Object.defineProperty(window, 'localStorage', { configurable: true, value: { setItem: () => undefined, getItem: () => null } })
+		saveTradeSettings({ slippageBps: 10n, validityMinutes: 10n })
+		expect(alerts).toEqual(['trade_settings_persistence_mismatch'])
+	})
 })

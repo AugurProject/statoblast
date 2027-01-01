@@ -227,7 +227,6 @@ describe.serial('OpenOracleSection integration', () => {
 	let client: WriteClient
 	let resetActiveEnvironment: (() => void) | undefined
 	let uiReadClient: ReturnType<typeof createConnectedReadClient>
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
 
 	beforeAll(async () => {
 		mockWindow = getAnvilWindowEthereum()
@@ -239,7 +238,7 @@ describe.serial('OpenOracleSection integration', () => {
 		await setBaselineSnapshot()
 	})
 
-	installDomTestLifecycle({
+	const { trackRendered } = installDomTestLifecycle({
 		beforeTest: async domEnvironment => {
 			resetActiveEnvironment?.()
 			resetActiveEnvironmentForTesting()
@@ -253,8 +252,6 @@ describe.serial('OpenOracleSection integration', () => {
 			uiReadClient = createConnectedReadClient()
 		},
 		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
 			resetActiveEnvironment?.()
 			resetActiveEnvironment = undefined
 			resetActiveEnvironmentForTesting()
@@ -268,8 +265,7 @@ describe.serial('OpenOracleSection integration', () => {
 	})
 
 	test('creates, funds, and opens an atomic initial report through the UI', async () => {
-		const renderedComponent = await renderIntoDocument(<OpenOracleSectionHarness accountAddress={walletAddress} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<OpenOracleSectionHarness accountAddress={walletAddress} />))
 		expect(within(document.body).getByText('Standalone only. To report a security pool price, use its REP price tab.')).not.toBeNull()
 		expect(within(document.body).getByLabelText('Base token address')).not.toBeNull()
 		expect(within(document.body).queryByText('Transaction review')).toBeNull()
@@ -347,8 +343,7 @@ describe.serial('OpenOracleSection integration', () => {
 		const token = await deployContract(client, encodeDeployData({ abi: collateralArtifact.abi, bytecode: `0x${collateralArtifact.evm.bytecode.object}`, args: [6] }))
 		await client.waitForTransactionReceipt({ hash: await client.writeContract({ address: token, abi: collateralArtifact.abi, functionName: 'mint', args: [walletAddress, 1_000_000_000n] }) })
 		await client.waitForTransactionReceipt({ hash: await client.writeContract({ address: token, abi: collateralArtifact.abi, functionName: 'approve', args: [getOpenOracleAddress(), 1n] }) })
-		const rendered = await renderIntoDocument(<OpenOracleSectionHarness accountAddress={walletAddress} />)
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(<OpenOracleSectionHarness accountAddress={walletAddress} />))
 		await fillOpenOracleCreateForm()
 		await setInputValue('Base token address', token)
 		await waitFor(() => expectTransactionButtonEnabled(document.body, 'Wrap ETH'))
@@ -375,8 +370,7 @@ describe.serial('OpenOracleSection integration', () => {
 
 	test('disables dispute and enables settle after the settlement window elapses', async () => {
 		const { openOracleAddress } = await createSubmittedOpenOracleReport(client, uiReadClient)
-		const renderedComponent = await renderIntoDocument(<OpenOracleSectionHarness accountAddress={walletAddress} initialActiveView='selected-report' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<OpenOracleSectionHarness accountAddress={walletAddress} initialActiveView='selected-report' />))
 
 		await loadSelectedReportInUi()
 
@@ -392,6 +386,7 @@ describe.serial('OpenOracleSection integration', () => {
 			expect(getOpenOracleSelectedReportActionMode(refreshedReport)).toBe('settle')
 		})
 
+		await waitFor(() => expectTransactionButtonEnabled(document.body, 'Settle report'))
 		await clickElement(within(document.body).getByRole('button', { name: 'Settle report' }))
 		await waitFor(async () => {
 			const settled = await loadOpenOracleReportDetails(uiReadClient, openOracleAddress, reportId)

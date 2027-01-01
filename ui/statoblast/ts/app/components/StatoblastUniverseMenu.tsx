@@ -1,3 +1,6 @@
+import { emitFlowAlert } from '@zoltar/ui-core-shared/lib/flowAlerts.js'
+import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
+import { withReadTimeout } from '@zoltar/ui-core-shared/lib/promise.js'
 import * as pageCopy from '@zoltar/ui-statoblast-shared/copy/statoblastShell.js'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
@@ -25,6 +28,7 @@ type Props = {
 export function StatoblastUniverseMenu({ activeUniverse, environmentKey, universe, wallet, onOpenChange, onSelect }: Props) {
 	const popover = useDisclosurePopover()
 	const [mobile, setMobile] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 40rem)').matches)
+	const [parentUnknown, setParentUnknown] = useState(false)
 	const [balances, setBalances] = useState<ReadonlyMap<bigint, bigint>>(new Map())
 	const panel = useRef<HTMLElement>(null)
 	const closeButton = useRef<HTMLButtonElement>(null)
@@ -46,12 +50,14 @@ export function StatoblastUniverseMenu({ activeUniverse, environmentKey, univers
 	useModalFocusIsolation({ dialogRef: panel, getReturnFocusTarget: () => popover.triggerRef.current, initialFocusRef: closeButton, isOpen: popover.open && mobile, onClose: popover.close })
 	useEffect(() => {
 		setBalances(new Map())
+		setParentUnknown(false)
 		if ((!popover.open && parentId === undefined && !forked) || wallet === undefined || universe === undefined || universe.universeId !== activeUniverse || document.hidden) return
 		let current = true
-		void (async () => {
+		let retry: ReturnType<typeof setTimeout> | undefined
+		const read = async () => {
 			const client = createConnectedReadClient()
 			const block = await client.getBlock()
-			if (block.number === undefined) return
+			if (block.number === undefined) return new Map<bigint, bigint>()
 			const tokens = [{ id: activeUniverse, token: universe.reputationToken }, ...(popover.open ? universe.childUniverses.filter(child => child.exists).map(child => ({ id: child.universeId, token: child.reputationToken })) : [])]
 			if (parentId !== undefined && universe.zoltarAddress !== undefined) {
 				const token = await client.readContract({ abi: Zoltar_Zoltar.abi, address: universe.zoltarAddress, functionName: 'getRepToken', args: [parentId], blockNumber: block.number })
@@ -62,30 +68,41 @@ export function StatoblastUniverseMenu({ activeUniverse, environmentKey, univers
 				tokens.map(({ token }) => ({ abi: ABIS.mainnet.erc20, address: token, functionName: 'balanceOf', args: [wallet] }) as const),
 				block.number,
 			)
-			if (current)
-				setBalances(
-					new Map(
-						tokens.flatMap(({ id }, index) => {
-							const result = reads[index]
-							return result?.status === 'success' && typeof result.result === 'bigint' ? [[id, result.result]] : []
-						}),
-					),
-				)
-		})().catch(() => undefined)
+			return new Map(
+				tokens.flatMap(({ id }, index) => {
+					const result = reads[index]
+					return result?.status === 'success' && typeof result.result === 'bigint' ? [[id, result.result] as const] : []
+				}),
+			)
+		}
+		const load = async (attempt: number) => {
+			const next = await withReadTimeout(read()).catch(() => new Map<bigint, bigint>())
+			if (!current) return
+			setBalances(next)
+			const missing = parentId !== undefined && !next.has(parentId)
+			setParentUnknown(missing)
+			if (!missing) return
+			if (attempt === 1) retry = setTimeout(() => void load(2), 5000)
+			else emitFlowAlert('rep_migration_balance_unknown')
+		}
+		void load(1)
 		return () => {
 			current = false
+			clearTimeout(retry)
 		}
 	}, [activeUniverse, environmentKey, parentId, popover.open, universe, wallet])
 
 	let migrationSource: bigint | undefined
 	if (forked && (balances.get(activeUniverse) ?? 0n) > 0n) migrationSource = activeUniverse
 	else if (parentId !== undefined && (balances.get(parentId) ?? 0n) > 0n) migrationSource = parentId
+	const migrationAvailable = forked || (parentId !== undefined && migrationSource === parentId)
 	const ownRep = (id: bigint) => <CurrencyValue value={balances.get(id)} suffix={pageCopy.rep} />
 	return (
 		<div className='statoblast-universe-menu' ref={popover.containerRef}>
-			<button {...popover.triggerProps} className='secondary' onClick={popover.toggle} aria-label={pageCopy.formatUniverses(currentLabel)}>
+			<button {...popover.triggerProps} className='secondary' onClick={popover.toggle} aria-label={parentUnknown ? pageCopy.formatRepCheckFailed(currentLabel) : pageCopy.formatUniverses(currentLabel)}>
 				{currentLabel}
-				{forked || (parentId !== undefined && migrationSource === parentId) ? <span className='statoblast-universe-alert' aria-label={pageCopy.repMigrationAvailable} /> : undefined}
+				{parentUnknown && <Badge tone='warning'>{pageCopy.repCheckFailed}</Badge>}
+				{!parentUnknown && migrationAvailable && <span className='statoblast-universe-alert' aria-label={pageCopy.repMigrationAvailable} />}
 			</button>
 			{popover.open && (
 				<div
@@ -109,6 +126,7 @@ export function StatoblastUniverseMenu({ activeUniverse, environmentKey, univers
 								{pageCopy.close}
 							</button>
 						</header>
+						{parentUnknown && <UserMessage tone='warning' placement='section' announcement='polite' detail={pageCopy.parentRepUnavailable} />}
 						<ul>
 							<li>
 								<strong>{currentLabel}</strong>

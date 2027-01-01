@@ -15,7 +15,7 @@ import type { WriteClient } from './simulator/utils/clients'
 
 /** Bindings of a shared price feed clone, as the security pool factory appends them. */
 export function priceFeedCloneBindings(feed: { securityPool: Address; universeId: bigint; repToken: Address }): Hex {
-	return encodeAbiParameters(parseAbiParameters('address, uint248, address'), [feed.securityPool, feed.universeId, feed.repToken])
+	return encodeAbiParameters(parseAbiParameters('address, uint256, address'), [feed.securityPool, feed.universeId, feed.repToken])
 }
 
 export { boundCloneInitCode }

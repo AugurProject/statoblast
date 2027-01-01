@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { ONE_TOKEN, allowance, amount, encodeStep, erc20AllowanceEvidence, eventTopic, optionAmount, planBase, tokenInventory } from '../planning.ts'
 
 import type { EcosystemSnapshot, OperationContinuationContext, OperationEvidence, OperationPlan, PlanningOptions, PoolSnapshot } from '../types.ts'
@@ -30,7 +31,7 @@ export const ERC20_TRANSFER_SIGNATURE = 'Transfer(address,address,uint256)'
 
 export const ERC20_TRANSFER_ABI = 'event Transfer(address indexed from, address indexed to, uint256 value)'
 
-export const shareTokenId = (universeId: string, outcome: number) => (amount(universeId) << 8n) | BigInt(outcome)
+export const shareTokenId = (universeId: string, outcome: number) => getShareId(amount(universeId), outcome)
 
 export const compareDecimalStrings = (left: string, right: string) => compareBigint(BigInt(left), BigInt(right))
 
@@ -67,12 +68,14 @@ function feeCheckpointTarget(_snapshot: EcosystemSnapshot, pool: PoolSnapshot) {
 export function poolAccountingCurrentEvidence(snapshot: EcosystemSnapshot, pool: PoolSnapshot): OperationEvidence {
 	const target = feeCheckpointTarget(snapshot, pool)
 	if (target === undefined) throw new Error(`Pool ${pool.address} is missing its fee checkpoint boundary`)
+	// Settlement reports the checkpoint on the native clock, which stays a fixed distance ahead of security pool time.
+	const nativeOffset = amount(pool.lastSettlementFeeTimestamp) - amount(pool.lastSettlementSecurityPoolTime)
 	return {
-		abi: 'function lastSettlementSecurityPoolTime() view returns (uint256)',
-		args: [],
-		contract: pool.address,
-		expected: target.toString(),
-		functionName: 'lastSettlementSecurityPoolTime',
+		abi: 'function feeTimestamp(uint256 universeId) view returns (uint48)',
+		args: [pool.universeId],
+		contract: pool.collateralCustody,
+		expected: (target + nativeOffset).toString(),
+		functionName: 'feeTimestamp',
 		kind: 'storage-postcondition',
 		relation: 'at-least',
 	}
@@ -83,11 +86,11 @@ export function sharesToRawCollateral(pool: PoolSnapshot, attoShares: bigint) {
 }
 
 export function escalationWithdrawalSafe(snapshot: EcosystemSnapshot, pool: PoolSnapshot) {
-	if (pool.escalationNonDecisionState !== 0) return false
+	if (pool.escalationHasReachedNonDecision) return false
 	const universe = snapshot.universes.find(candidate => candidate.id === pool.universeId)
 	if (universe === undefined) return false
 	// The chain decides finality on the security pool clock, so a fork before the native deadline can still leave the question final.
-	return amount(universe.forkTime) === 0n || pool.questionOutcome !== BINARY_OUTCOME_NONE || pool.escalationHasReachedNonDecision
+	return amount(universe.forkTime) === 0n || pool.questionOutcome !== BINARY_OUTCOME_NONE
 }
 
 export function approvePool(snapshot: EcosystemSnapshot, pool: PoolSnapshot, required: bigint) {

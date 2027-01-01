@@ -60,12 +60,10 @@ export function snapshotFixture(): EcosystemSnapshot {
 				ownQuestionForkSpender: address(50),
 				escalationCanTriggerOwnFork: false,
 				escalationForkContinuation: false,
-				escalationForkResumed: false,
 				escalationFinalQuestionResolution: 3,
 				escalationGame: address(15),
 				escalationGameEndTime: '2000001000',
 				escalationHasReachedNonDecision: false,
-				escalationNonDecisionState: 0,
 				escalationNonDecisionThresholdAttoRep: 1_000n.toString(),
 				escalationOutcomeBalancesAttoRep: ['0', '0', '0'],
 				escalationDepositQuotes: [
@@ -76,12 +74,14 @@ export function snapshotFixture(): EcosystemSnapshot {
 				safeEscalationDepositMaximumsAttoRep: ['1000', '1000', '1000'],
 				escalationRepBalanceAttoRep: 0n.toString(),
 				escalationResolved: false,
-				escalationResidualSweepExpectedSuccess: false,
+				escalationResidualBurnAttoRep: 0n.toString(),
 				initialEscalationGameDepositAttoRep: 1000000000000000000n.toString(),
 				escalationStartBondAttoRep: 1_000n.toString(),
 				lastRepPerEthPrice: '1000000000000000000',
 				securityPoolTime: '2000000000',
 				lastSettlementSecurityPoolTime: '1999999999',
+				lastSettlementFeeTimestamp: '1999999999',
+				collateralCustody: address(93),
 				minimumToken1ReportRawCollateral: 10_000_000_000_000_005n.toString(),
 				oracleRequestFunding: {
 					escalationHaltMultiplierBps: '10000',
@@ -109,7 +109,7 @@ export function snapshotFixture(): EcosystemSnapshot {
 				universeId: '0',
 			},
 		],
-		questions: [{ createdAt: '1', endTime: '1999999999', id: '77', kind: 'binary', numTicks: '0', outcomeLabels: ['Yes', 'No'], startTime: '1' }],
+		questions: [{ createdAt: '1', endTime: '1999999999', id: '77', kind: 'binary', numTicks: '1', outcomeLabels: ['Yes', 'No'], startTime: '1' }],
 		reports: [],
 		schemaVersion: 1,
 		universes: [
@@ -149,7 +149,10 @@ export function drainedWalletSnapshotFixture() {
 	snapshot.wallet.lpTokens = []
 	snapshot.wallet.openOracleEthCredit = '0'
 	snapshot.securityPoolCapital = []
-	for (const pool of snapshot.pools) pool.lastSettlementSecurityPoolTime = pool.securityPoolTime
+	for (const pool of snapshot.pools) {
+		pool.lastSettlementSecurityPoolTime = pool.securityPoolTime
+		pool.lastSettlementFeeTimestamp = pool.securityPoolTime
+	}
 	for (const pair of snapshot.pairs) pair.walletLiquidity = '0'
 	snapshot.warnings = []
 	return snapshot
@@ -178,7 +181,6 @@ export function completeGenesisInitializationState(overrides: Partial<GenesisIni
 /** The OpenOracle report with id 42 that `pool` has pending, created by its shared price feed, with the feed's callback relay, for an authenticated sponsor; tests override what they exercise. */
 export function pendingPoolReportFixture(snapshot: EcosystemSnapshot, pool: PoolSnapshot, overrides: Partial<OracleGameSnapshot> = {}): OracleGameSnapshot {
 	const sponsor = address(87)
-	pool.reportSponsors = { ...pool.reportSponsors, [overrides.reportId ?? '42']: sponsor }
 	return {
 		currentAmount1: '1000',
 		currentAmount2: '1000',

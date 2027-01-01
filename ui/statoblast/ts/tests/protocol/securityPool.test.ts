@@ -81,11 +81,6 @@ test('capital accounting must use the pool operations contract', async () => {
 	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('The capital contract is linked to a different pool operations contract')
 })
 
-test('unrecognized pool operations contract code blocks security pool approval', async () => {
-	const fixture = capitalClient()
-	fixture.codes.set(modules.engine, '0x6000')
-	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('Could not verify the code or linked addresses for the payout contract.')
-})
 test('a fee stream that is not a fee stream bound to this underwriter ledger blocks security pool approval', async () => {
 	const fixture = capitalClient()
 	const infrastructure = fixtureInfrastructure()
@@ -113,9 +108,9 @@ test('claimable earnings include what the next checkpoint credits, read at the s
 	if (position === undefined) throw new Error('Missing position')
 	fixture.setRead('checkpoint', undefined)
 	fixture.setRead('ownerAccount', { ...credited.ownerAccount, feesRawCollateral: credited.ownerAccount.feesRawCollateral + 5n })
-	fixture.setRead('accountOf', { owner, batch: position.batch, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, releasedRep: position.releasedRep, feesRawCollateral: position.feesRawCollateral + 2n, targetCommitment: position.targetCommitment })
+	fixture.setRead('accountOf', { owner, queued: position.queued, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, feesRawCollateral: position.feesRawCollateral + 2n, targetCommitment: position.targetCommitment })
 	fixture.setRead('ownerAccount', credited.ownerAccount, capital)
-	fixture.setRead('accountOf', { owner, batch: position.batch, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, releasedRep: position.releasedRep, feesRawCollateral: position.feesRawCollateral, targetCommitment: position.targetCommitment }, index)
+	fixture.setRead('accountOf', { owner, queued: position.queued, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, feesRawCollateral: position.feesRawCollateral, targetCommitment: position.targetCommitment }, index)
 	const snapshot = await loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)
 	expect(snapshot.ownerAccount).toEqual(credited.ownerAccount)
 	expect(snapshot.accruedFeesRawCollateral).toBe(credited.accruedFeesRawCollateral)

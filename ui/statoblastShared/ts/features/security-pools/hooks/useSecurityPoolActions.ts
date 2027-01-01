@@ -54,7 +54,7 @@ export function useSecurityPoolActions(model: ReturnType<typeof useSecurityPool>
 	const feedback = useSignal<string | undefined>(undefined)
 	const coordinationReason = journal.coordinationReason()
 	const snapshot = model.snapshot
-	const universeId = snapshot?.universeId ?? securityPoolUnsignedId(model.universeInput, 248) ?? 0n
+	const universeId = snapshot?.universeId ?? securityPoolUnsignedId(model.universeInput, 256) ?? 0n
 	const scope = mergeTransactionScopes(createTransactionScope('securityPool', snapshot?.securityPool), createTransactionScope('security-pool-capital', snapshot?.underwriterLedger))
 	const walletReason = parameters.accountAddress === undefined ? (walletUnavailableReason ?? copy.connect) : undefined
 	const ownerReason =
@@ -82,7 +82,7 @@ export function useSecurityPoolActions(model: ReturnType<typeof useSecurityPool>
 	useEffect(() => {
 		if (!checkDeploymentOrigin) return
 		let current = true
-		const originUniverse = securityPoolUnsignedId(draft.originInput, 248)
+		const originUniverse = securityPoolUnsignedId(draft.originInput, 256)
 		// Check deployment eligibility again before either transaction.
 		const load = async () => {
 			if (originUniverse === undefined) return
@@ -97,25 +97,26 @@ export function useSecurityPoolActions(model: ReturnType<typeof useSecurityPool>
 		}
 	}, [backend, checkDeploymentOrigin, originForkKey])
 	// The factory sets the pool up completely in its deployment transaction, so a deployed pool is ready to save.
-	const recordDeployedPool = (latest: DeploymentProgress, pool: Address) => {
-		saveProgress({ ...latest, pool, pending: undefined })
+	const recordDeployedPool = async (latest: DeploymentProgress, pool: Address) => {
+		if (latest.pending === undefined) return false
+		if (!(await journal.updatePending(latest.pending.id, current => ({ ...current, pool, pending: undefined })))) return false
 		setEntityFavorite(localEntityScopeForNetwork(backend.profile, 'statoblast', 'pool'), pool, true)
+		return true
 	}
-	const settleDeployment = (id: string, receipt?: TransactionReceipt): Address | undefined => {
+	const settleDeployment = async (id: string, receipt?: TransactionReceipt) => {
 		const latest = readProgress()
 		if (latest?.pending?.id !== id) return undefined
 		if (receipt?.status === 'success') {
 			if (latest.pending.step === 'pool') {
 				const pool = securityPoolAddressFromCreationReceipt(receipt)
-				recordDeployedPool(latest, pool)
-				return pool
+				return (await recordDeployedPool(latest, pool)) ? pool : undefined
 			}
 			const rules = receipt.contractAddress
 			if (rules === null || rules === undefined) throw new Error(copy.admissionAddressMissing)
-			saveProgress({ ...latest, rules, pending: undefined })
+			await journal.updatePending(id, current => ({ ...current, rules, pending: undefined }))
 			return undefined
 		}
-		saveProgress(latest.rules === undefined ? undefined : { ...latest, pending: undefined })
+		await journal.updatePending(id, current => (current.rules === undefined ? undefined : { ...current, pending: undefined }))
 		return undefined
 	}
 	const refreshDeploymentProgress = async (walletRejected = false) => {
@@ -138,18 +139,17 @@ export function useSecurityPoolActions(model: ReturnType<typeof useSecurityPool>
 			const checked = readProgress()
 			if (checked?.pending === undefined || !samePendingDeployment(checked.pending, pending)) return undefined
 			const verified = result.transactionNonce === undefined ? checked : { ...checked, pending: { ...checked.pending, nonce: result.transactionNonce, nonceVerified: true } }
-			if (verified !== checked) saveProgress(verified)
 			if (result.kind === 'rejected') {
 				originEdited.current = true
 				draftInput.value = checked.draft
-				settleDeployment(pending.id)
+				await settleDeployment(pending.id)
 			} else if (result.kind === 'recovered') {
-				if (result.rules !== undefined) saveProgress({ ...checked, rules: result.rules, pending: undefined })
+				if (result.rules !== undefined) await saveProgress({ ...checked, rules: result.rules, pending: undefined })
 				else if (result.pool !== undefined) {
-					recordDeployedPool(checked, result.pool)
-					await model.load(result.pool, wallet, checked.draft.originInput)
+					if (await recordDeployedPool(checked, result.pool)) await model.load(result.pool, wallet, checked.draft.originInput)
 				}
 			} else {
+				if (verified !== checked) await saveProgress(verified)
 				deploymentRecoveryDetail.value = result.detail
 				if (result.kind === 'restart') {
 					restartProof.value = { pending: verified.pending, confirmationWarning: result.confirmationWarning }
@@ -212,17 +212,11 @@ export function useSecurityPoolActions(model: ReturnType<typeof useSecurityPool>
 						if (nonce !== undefined && (await reader.getTransactionCount({ address: account, blockTag: 'pending' })) !== nonce) throw new Error(deploymentCopy.walletActivityChanged)
 					}
 					const id = crypto.randomUUID()
-					const saveHash = (hash: Hash, replacedWithoutDeployment?: boolean) => {
-						const latest = readProgress()
-						if (latest?.pending?.id !== id || latest.pending.hash === hash) return
-						saveProgress({ ...latest, pending: { ...latest.pending, hash, nonceVerified: undefined, replacedWithoutDeployment } })
+					const saveHash = async (hash: Hash, replacedWithoutDeployment?: boolean) => {
+						await journal.updatePending(id, latest => (latest.pending.hash === hash ? latest : { ...latest, pending: { ...latest.pending, hash, nonceVerified: undefined, replacedWithoutDeployment } }))
 						if (nonce === undefined) return
-						void readDeploymentNonce(reader, account, hash)
-							.then(nonce => {
-								const current = readProgress()
-								if (nonce !== undefined && current?.pending?.id === id && current.pending.hash === hash) saveProgress({ ...current, pending: { ...current.pending, nonce, nonceVerified: true } })
-							})
-							.catch(() => undefined)
+						const verifiedNonce = await readDeploymentNonce(reader, account, hash)
+						if (verifiedNonce !== undefined) await journal.updatePending(id, latest => (latest.pending.hash === hash ? { ...latest, pending: { ...latest.pending, nonce: verifiedNonce, nonceVerified: true } } : latest))
 					}
 					const client = createWalletWriteClient(account, {
 						...commonCallbacks,
@@ -239,23 +233,23 @@ export function useSecurityPoolActions(model: ReturnType<typeof useSecurityPool>
 								return { ...latest, draft, pending: { id, step: deploymentStep, nonce: nonce?.toString(), initialFactoryCount: initialFactoryCount?.toString() } }
 							}),
 						onTransactionSubmitted: (hash, status, replacedHash) => {
-							if (replacedHash === undefined) saveHash(hash)
+							if (replacedHash === undefined) void saveHash(hash).catch(() => undefined)
 							parameters.onTransactionSubmitted(hash, status, replacedHash)
 						},
 					})
 					try {
 						const result = await sendSecurityPoolTransaction(client, { ...request, ...(nonce === undefined ? {} : { nonce }), validateBeforeSubmit: validateDeployment }, label, validate, {
 							onTransactionReplaced: (hash, reason) => {
-								saveHash(hash, reason !== 'repriced')
+								void saveHash(hash, reason !== 'repriced').catch(() => undefined)
 							},
 						})
-						const pool = settleDeployment(id, result.receipt)
+						const pool = await settleDeployment(id, result.receipt)
 						if (pool !== undefined) await model.load(pool, account, draft.originInput)
 						return result
 					} catch (failure) {
 						const latest = readProgress()
 						if (latest?.pending?.id === id) {
-							if (latest.pending.hash === undefined && isDefiniteDeploymentRejection(failure)) settleDeployment(id)
+							if (latest.pending.hash === undefined && isDefiniteDeploymentRejection(failure)) await settleDeployment(id)
 							else recoverAmbiguousSend = true
 						}
 						throw failure

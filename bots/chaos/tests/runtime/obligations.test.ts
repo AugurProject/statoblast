@@ -68,13 +68,13 @@ function evaluation(value: OperationPlan): EvaluatedOperation {
 	return {
 		definition: {
 			classification: 'lifecycle-obligation',
-			contract: value.ecosystem === 'statoblast' ? 'QuestionLedger' : 'OpenOracle',
+			contract: value.ecosystem === 'statoblast' ? 'EscalationGame' : 'OpenOracle',
 			description: 'settles',
 			discoveryInputs: [],
 			ecosystem: value.ecosystem,
 			id: value.definitionId,
 			label: value.label,
-			method: value.ecosystem === 'statoblast' ? 'withdrawForkedEscalationDeposits' : 'settle',
+			method: value.ecosystem === 'statoblast' ? 'claimDeposits' : 'settle',
 			risk: 'low',
 		},
 		eligibility: { blockers: [], eligible: true },

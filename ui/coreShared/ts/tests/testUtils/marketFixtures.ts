@@ -10,7 +10,7 @@ export function createMarketDetails(overrides: Partial<MarketDetails> = {}): Mar
 		endTime: 2n,
 		exists: true,
 		marketType: 'binary',
-		numTicks: 2n,
+		numTicks: 1n,
 		outcomeLabels: ['Yes', 'No'],
 		questionId: '0x01',
 		startTime: 1n,

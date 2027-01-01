@@ -97,7 +97,7 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 					AND delivery.log_index > log.log_index AND delivery.log_index < funded.log_index
 					AND lower(delivery.arguments->>'operator') = log.emitter_address AND lower(delivery.arguments->>'from') = '0x0000000000000000000000000000000000000000'
 					AND lower(delivery.arguments->>'to') = lower(funded.arguments->>'recipient')
-					AND delivery.arguments->'ids' = jsonb_build_array((market.universe_id * 256)::text, (market.universe_id * 256 + 1)::text, (market.universe_id * 256 + 2)::text)
+					AND delivery.arguments->'ids' = (SELECT jsonb_agg(token_id::text ORDER BY outcome) FROM share_token_ids WHERE universe_id = market.universe_id)
 					AND delivery.arguments->'values' = jsonb_build_array(funded.arguments->>'shares', funded.arguments->>'shares', funded.arguments->>'shares')
 				WHERE funded.chain_id = log.chain_id AND funded.block_hash = log.block_hash AND funded.tx_hash = log.tx_hash
 					AND funded.canonical AND funded.event_name = 'CompleteSetsFunded' AND funded.log_index > log.log_index
@@ -191,7 +191,7 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 						AND CASE WHEN pool_event.event_name = 'CompleteSetCreated' THEN transfer.log_index > pool_event.log_index
 							ELSE pool_event.payout_log_index IS NULL OR transfer.log_index <= pool_event.payout_log_index END
 				), market_moves AS (
-					SELECT * FROM moves WHERE trunc(id / 256) = pool_event.universe_id AND sender <> receiver
+					SELECT * FROM moves WHERE id IN (SELECT token_id FROM share_token_ids WHERE universe_id = pool_event.universe_id) AND sender <> receiver
 				)
 				SELECT
 					EXISTS (
@@ -239,37 +239,10 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 		SELECT pair_event.pair_address, pair_event.pool_address, pair_event.block_hash, pair_event.tx_hash, pair_event.block_number, pair_event.log_index, pair_event.timestamp_seconds,
 			CASE pair_event.event_name WHEN 'Swap' THEN 'swap' WHEN 'LiquidityRemoved' THEN 'remove-liquidity' ELSE 'add-liquidity' END AS kind,
 			CASE WHEN pair_event.event_name <> 'Swap' THEN NULL WHEN pair_event.event_data->>'yesForNo' = 'true' THEN 'NO' ELSE 'YES' END AS side,
-			pair_event.recipient AS account, NULL::text AS payout_recipient, COALESCE(lp_funder.owner, pair_event.caller) AS input_owner, NULL::integer AS mint_log_index, NULL::text AS pool_actor,
+			pair_event.recipient AS account, NULL::text AS payout_recipient, pair_event.caller AS input_owner, NULL::integer AS mint_log_index, NULL::text AS pool_actor,
 			(CASE WHEN pair_event.event_name = 'Swap' THEN pair_event.event_data->>'amountOut' ELSE pair_event.event_data->>'liquidity' END)::numeric AS shares,
 			NULL::numeric AS paid_raw_collateral, NULL::numeric AS received_raw_collateral, NULL::integer AS companion_log_index, false AS native_collateral
 		FROM pair_events pair_event
-		LEFT JOIN LATERAL (
-			-- The permit router pulls LP and then burns it without another pair Transfer between those two logs.
-			SELECT lower(pull.event_data->>'from') AS owner
-			FROM contracts router
-			CROSS JOIN LATERAL (
-				SELECT event.log_index, event.event_data FROM amm_trade_events event
-				WHERE event.chain_id = ${chainId} AND event.market_address = pair_event.pair_address
-					AND event.block_hash = pair_event.block_hash AND event.tx_hash = pair_event.tx_hash
-					AND event.canonical AND event.event_name = 'Transfer' AND event.log_index < pair_event.log_index
-				ORDER BY event.log_index DESC LIMIT 1
-			) burn
-			CROSS JOIN LATERAL (
-				SELECT event.event_data FROM amm_trade_events event
-				WHERE event.chain_id = ${chainId} AND event.market_address = pair_event.pair_address
-					AND event.block_hash = pair_event.block_hash AND event.tx_hash = pair_event.tx_hash
-					AND event.canonical AND event.event_name = 'Transfer' AND event.log_index < burn.log_index
-				ORDER BY event.log_index DESC LIMIT 1
-			) pull
-			WHERE pair_event.event_name = 'LiquidityRemoved' AND router.chain_id = ${chainId} AND router.canonical
-				AND router.address = pair_event.caller AND router.kind = 'ammRouter'
-				AND lower(burn.event_data->>'from') = router.address
-				AND lower(burn.event_data->>'to') = '0x0000000000000000000000000000000000000000'
-				AND lower(pull.event_data->>'to') = router.address
-				AND lower(pull.event_data->>'from') NOT IN (router.address, '0x0000000000000000000000000000000000000000')
-				AND burn.event_data->>'value' = pair_event.event_data->>'liquidity'
-				AND pull.event_data->>'value' = pair_event.event_data->>'liquidity'
-		) lp_funder ON true
 		WHERE (${markets}::text IS NULL OR pair_event.pair_address IN (SELECT pair_address FROM requested_pairs))
 			AND NOT EXISTS (
 			SELECT 1 FROM pool_legs WHERE pool_legs.pair_address = pair_event.pair_address AND pool_legs.block_hash = pair_event.block_hash
@@ -348,7 +321,7 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 			FROM amm_markets market
 			WHERE market.chain_id = ${chainId} AND market.canonical AND market.block_number <= ${asOfBlock}
 		), share_moves AS (
-			SELECT transfer.block_hash, transfer.tx_hash, transfer.log_index, lower(transfer.arguments->>'from') AS sender, transfer.emitter_address AS token, trunc(item.id::numeric / 256) AS universe_id, mod(item.id::numeric, 256) AS outcome,
+			SELECT transfer.block_hash, transfer.tx_hash, transfer.log_index, lower(transfer.arguments->>'from') AS sender, transfer.emitter_address AS token, identity.universe_id, identity.outcome,
 				CASE WHEN lower(transfer.arguments->>'to') = ${account} THEN item.amount::numeric ELSE -item.amount::numeric END AS delta
 			FROM logs transfer
 			JOIN blocks block ON block.chain_id = transfer.chain_id AND block.hash = transfer.block_hash AND block.canonical
@@ -359,6 +332,7 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 				FROM jsonb_array_elements(CASE WHEN transfer.event_name = 'TransferBatch' THEN transfer.arguments->'ids' ELSE '[]'::jsonb END) WITH ORDINALITY ids(value, n)
 				JOIN jsonb_array_elements(CASE WHEN transfer.event_name = 'TransferBatch' THEN transfer.arguments->'values' ELSE '[]'::jsonb END) WITH ORDINALITY amounts(value, n) USING (n)
 			) item
+			JOIN share_token_ids identity ON identity.token_id = item.id::numeric
 			WHERE transfer.chain_id = ${chainId} AND transfer.canonical AND transfer.block_number <= ${asOfBlock}
 				AND transfer.event_name IN ('TransferSingle', 'TransferBatch')
 				AND (lower(transfer.arguments->>'to') = ${account}) <> (lower(transfer.arguments->>'from') = ${account})
@@ -451,11 +425,11 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 		LEFT JOIN LATERAL (
 			-- Sync anchors the pair balances. Later share transfers can change them without another pair event.
 			SELECT
-				sum(move.delta) FILTER (WHERE move.token_id = (position.universe_id * 256 + 1)::text) AS yes_delta,
-				sum(move.delta) FILTER (WHERE move.token_id = (position.universe_id * 256 + 2)::text) AS no_delta,
+				sum(move.delta) FILTER (WHERE move.outcome = 1) AS yes_delta,
+				sum(move.delta) FILTER (WHERE move.outcome = 2) AS no_delta,
 				max(move.block_number) AS last_block
 			FROM (
-				SELECT item.token_id, transfer.block_number,
+				SELECT identity.outcome, transfer.block_number,
 					CASE WHEN lower(transfer.arguments->>'to') = position.pair_address THEN item.amount::numeric ELSE -item.amount::numeric END AS delta
 				FROM logs transfer
 				CROSS JOIN LATERAL (
@@ -465,12 +439,13 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 					FROM jsonb_array_elements(CASE WHEN transfer.event_name = 'TransferBatch' THEN transfer.arguments->'ids' ELSE '[]'::jsonb END) WITH ORDINALITY ids(value, n)
 					JOIN jsonb_array_elements(CASE WHEN transfer.event_name = 'TransferBatch' THEN transfer.arguments->'values' ELSE '[]'::jsonb END) WITH ORDINALITY amounts(value, n) USING (n)
 				) item
+				JOIN share_token_ids identity ON identity.token_id = item.token_id::numeric AND identity.universe_id = position.universe_id
 				WHERE transfer.chain_id = ${chainId} AND transfer.canonical AND transfer.emitter_address = position.share_token_address
 					AND transfer.block_number BETWEEN reserve.block_number AND ${asOfBlock}
 					AND (transfer.block_number, transfer.log_index) > (reserve.block_number, reserve.log_index)
 					AND transfer.event_name IN ('TransferSingle', 'TransferBatch')
 					AND (lower(transfer.arguments->>'to') = position.pair_address) <> (lower(transfer.arguments->>'from') = position.pair_address)
-					AND item.token_id IN ((position.universe_id * 256 + 1)::text, (position.universe_id * 256 + 2)::text)
+					AND identity.outcome IN (1, 2)
 			) move WHERE move.delta <> 0
 		) reserve_moves ON reserve.block_number IS NOT NULL
 		LEFT JOIN LATERAL (

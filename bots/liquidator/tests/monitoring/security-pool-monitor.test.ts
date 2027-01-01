@@ -23,7 +23,7 @@ test('bounded historical sweeps cannot be postponed by new registrations and rev
 test('deselected scopes remain in exposure accounting and persisted cursors survive restart', () => {
 	const scopes = managedSecurityPoolScopes([], [selection])
 	expect(managedSecurityPoolScopes(scopes, [])).toEqual(scopes)
-	const scope = { ...selection, nextPositionId: 33n, sweepEnd: 150n, reductionObservations: [{ id: 3n, batch: 1n, commitment: 100n, since: 1000n }] }
+	const scope = { ...selection, nextPositionId: 33n, sweepEnd: 150n, reductionObservations: [{ id: 3n, commitment: 100n, since: 1000n }] }
 	const serialized: unknown = JSON.parse(JSON.stringify([scope], (_key, value) => (typeof value === 'bigint' ? value.toString() : value)))
 	expect(parseSecurityPoolScopes(serialized)).toEqual([scope])
 	expect(() => parseSecurityPoolScopes([{ ...selection, universeId: '0', nextPositionId: '0', sweepEnd: '0' }])).toThrow('cursor')
@@ -63,12 +63,15 @@ test('never exposes the protected aggregate auction position as an ordinary keep
 })
 
 test('marks unchanged blocked reduction only after repeated observations', async () => {
-	const fixture = securityPoolClient({ accountOf: { owner: securityPoolAddress, batch: 1n, rep: 1n, commitment: 10n ** 18n, maxHealthyPrice: 1n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, previewReduction: { status: 3n } })
-	const scope = { ...fixture.observation.nextScope, reductionObservations: [{ id: 1n, batch: 1n, commitment: 10n ** 18n, since: 1n }] }
+	const fixture = securityPoolClient({ accountOf: { owner: securityPoolAddress, queued: true, rep: 1n, commitment: 10n ** 18n, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 0n }, previewReduction: { status: 2n } })
+	const scope = { ...fixture.observation.nextScope, reductionObservations: [{ id: 1n, queued: true, commitment: 10n ** 18n, since: 1n }] }
 	const result = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, scope, 123n)
 	expect(result.positions[0]).toMatchObject({ reductionStatus: 'Capacity reserved for earlier requests', stalledReduction: true })
 	const reset = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, { ...scope, reductionObservations: [] }, 123n)
 	expect(reset.positions[0]?.stalledReduction).toBe(false)
+	const branch = securityPoolClient({ importing: true, accountOf: { owner: securityPoolAddress, queued: true, rep: 1n, commitment: 10n ** 18n, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 0n }, previewReduction: { status: 4n } })
+	const preparing = await loadSecurityPoolObservation(branch.client, branch.settings, branch.observation.snapshot.owner, { ...branch.observation.nextScope, reductionObservations: [] }, 123n)
+	expect(preparing.positions[0]?.reductionStatus).toBe('Child preparation in progress')
 })
 
 test('rejects a caller-owned factory namespace with counterfeit security pool runtime', async () => {
@@ -177,7 +180,7 @@ function auctionFixture() {
 		previewBid: { bidder, filledLots: 2n, usedRawCollateral: 20n, principalAttoRep: 8n, refundRawCollateral: 0n },
 		// The bidder already holds position 5; the simulated claim reports the combined position.
 		claimRepairAuctionBids: [5n],
-		'projected:accountOf': { owner: bidder, batch: 0n, rep: 117n, commitment: 120n, maxHealthyPrice: 7n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n },
+		'projected:accountOf': { owner: bidder, queued: false, rep: 117n, commitment: 120n, maxHealthyPrice: 7n, feesRawCollateral: 0n, targetCommitment: 0n },
 	})
 	fixture.settings.securityPoolPolicy.maximumPositionsPerScan = 1
 	return { ...fixture, auction, bidder }
@@ -197,30 +200,57 @@ test('targets a winning bid as its bidder position after the simulated claim of 
 	expect(claimed.positions).toHaveLength(0)
 })
 
+test.each([0n, 100n])('skips a healthy win, which only its bidder can claim, with fork time %p', async forkTime => {
+	const fixture = auctionFixture()
+	Object.assign(fixture.values, {
+		getForkTime: forkTime,
+		repairAuctionPositions: [{ bidder: fixture.bidder, positionId: 0n, claimed: false, principal: 18n, commitment: 20n, liquidationStarted: 0n, earnedRawCollateral: 0n }],
+	})
+	expect((await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)).positions).toHaveLength(0)
+})
+
 test('rejects counterfeit auction links, runtime and bidder identity before exposing a target', async () => {
-	for (const mutation of [
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['repairAuctions'] = securityPoolAddress
-		},
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['closesAt'] = 1_001n
-		},
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['previewBid'] = { bidder: securityPoolAddress, filledLots: 2n, usedRawCollateral: 20n, principalAttoRep: 8n, refundRawCollateral: 0n }
-		},
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['claimRepairAuctionBids'] = [0n]
-		},
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['projected:accountOf'] = { owner: securityPoolAddress, batch: 0n, rep: 1n, commitment: 1n, maxHealthyPrice: 1n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }
-		},
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.codes.set(fixture.auction, '0x6000')
-		},
-	]) {
+	for (const [mutation, message] of [
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.values['repairAuctions'] = securityPoolAddress
+			},
+			'Auction custody identity does not match finalized security pool capital',
+		],
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.values['closesAt'] = 1_001n
+			},
+			'Could not verify the code or linked addresses for the security pool auction',
+		],
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.values['previewBid'] = { bidder: securityPoolAddress, filledLots: 2n, usedRawCollateral: 20n, principalAttoRep: 8n, refundRawCollateral: 0n }
+			},
+			'Auction bid identity changed',
+		],
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.values['claimRepairAuctionBids'] = [0n]
+			},
+			'Auction bid did not join its bidder position',
+		],
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.values['projected:accountOf'] = { owner: securityPoolAddress, queued: false, rep: 1n, commitment: 1n, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 0n }
+			},
+			'Merged auction position belongs to another owner',
+		],
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.codes.set(fixture.auction, '0x6000')
+			},
+			'Could not verify the code or linked addresses for the security pool auction',
+		],
+	] as const) {
 		const fixture = auctionFixture()
 		mutation(fixture)
-		await expect(loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)).rejects.toThrow()
+		await expect(loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)).rejects.toThrow(message)
 	}
 })
 
@@ -263,11 +293,26 @@ test('refuses automatic gas-profit estimates for non-WETH collateral', async () 
 
 test('#1643 projects passive claimable earnings at the pinned execution block', async () => {
 	const f = securityPoolClient()
+	f.settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 0
 	f.values['projected:ownerAccount'] = { ...f.observation.snapshot.ownerAccount, feesRawCollateral: 10n ** 18n }
 	const result = await loadSecurityPoolObservation(f.client, f.settings, f.observation.snapshot.owner, f.observation.nextScope, 123n)
 	expect(result.snapshot.ownerAccount.feesRawCollateral).toBe(0n)
 	expect(result.snapshot.accruedFeesRawCollateral).toBe(10n ** 18n)
 	expect(f.reads.filter(read => read.functionName === 'checkpoint')).toHaveLength(1)
+	expect(f.reads.every(read => read.blockNumber === 123n)).toBe(true)
+})
+
+test('opt-in projections start after funding and exclude fees accrued before the keeper joins', async () => {
+	const f = securityPoolClient()
+	f.settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 3600
+	const { timestamp, demandRawCollateral } = f.observation.snapshot
+	f.values['scheduledDemand'] = new Map([
+		[timestamp + 720n, demandRawCollateral - 20n],
+		[timestamp + 4320n, demandRawCollateral - 25n],
+	])
+	const result = await loadSecurityPoolObservation(f.client, f.settings, f.observation.snapshot.owner, f.observation.nextScope, 123n)
+	expect(result.holdingFees.projection).toEqual({ horizonSeconds: 3600, scheduledRawCollateral: 5n })
+	expect(f.reads.filter(read => read.functionName === 'checkpoint')).toHaveLength(3)
 	expect(f.reads.every(read => read.blockNumber === 123n)).toBe(true)
 })
 
@@ -280,10 +325,44 @@ test('#2030 measures uncheckpointed holding fees in the simulated checkpoint', a
 	f.values['projected:feeTimestamp'] = [1_000n, 1_250n]
 	const result = await load()
 	expect(result.holdingFees).toEqual({ accruedRawCollateral: 7n, elapsedSeconds: 250n })
-	// The displayed demand stays the ledger's stored value.
+	// The snapshot keeps the stored demand; only final questions leave it.
 	expect(result.snapshot.demandRawCollateral).toBe(demand)
 	f.values['projected:demandRawCollateral'] = demand + 1n
 	await expect(load()).rejects.toThrow('Holding-fee checkpoint increased security pool demand')
+})
+
+test('#2116 plans without the demand of final questions and with the allowance a takeover computes', async () => {
+	const f = auctionFixture()
+	f.settings.securityPoolPolicy.maximumPositionsPerScan = 4
+	f.values['nextUnclaimedWinningBid'] = ([after]: readonly unknown[]) => (after === 0n ? 1n : 0n)
+	const demand = f.observation.snapshot.demandRawCollateral
+	const released = 40n * 10n ** 18n
+	const terms = f.values['liquidationTerms']
+	if (!Array.isArray(terms)) throw new Error('Fixture liquidation terms missing')
+	f.values['lastPositionId'] = 2n
+	f.values['reserved:liquidationTerms'] = [terms[0], terms[1], released, ...terms.slice(3)]
+	const load = () => loadSecurityPoolObservation(f.client, f.settings, f.observation.snapshot.owner, f.observation.nextScope, 123n)
+	const before = await load()
+	expect(before.snapshot.demandRawCollateral).toBe(demand)
+	expect(before.positions.map(position => position.liquidationTerms?.[2])).toEqual([0n, 0n])
+	f.values['maturedDemand'] = () => released
+	f.values['projected:demandRawCollateral'] = demand - 7n
+	f.values['projected:feeTimestamp'] = [1_000n, 1_250n]
+	const result = await load()
+	// Final questions are not holding fees, so the fee rate does not include them.
+	expect(result.holdingFees).toEqual({ accruedRawCollateral: 7n, elapsedSeconds: 250n })
+	expect(result.snapshot.demandRawCollateral).toBe(demand - released)
+	// An ordinary position and an unclaimed auction bid both use it.
+	expect(result.positions.map(position => position.auctionTarget !== undefined)).toEqual([false, true])
+	expect(result.positions.map(position => position.liquidationTerms?.[2])).toEqual([released, released])
+	expect(f.reads.every(read => read.blockNumber === 123n)).toBe(true)
+})
+
+test('#2116 a forked universe is still observed, where reserving final claims reverts', async () => {
+	const f = securityPoolClient({ getForkTime: 1n, frozen: true, maturedDemand: () => 5n })
+	const result = await loadSecurityPoolObservation(f.client, f.settings, f.observation.snapshot.owner, f.observation.nextScope, 123n)
+	expect(result.snapshot.demandRawCollateral).toBe(f.observation.snapshot.demandRawCollateral)
+	expect(f.reads.some(read => read.functionName === 'tryExecuteReduction')).toBe(false)
 })
 
 test('#1638 failed prospective selections never enter durable managed history', async () => {
@@ -292,10 +371,13 @@ test('#1638 failed prospective selections never enter durable managed history', 
 	state.securityPoolScopes = [f.observation.nextScope]
 	const original = structuredClone(state.securityPoolScopes)
 	const unsupported = { address: getAddress('0x0000000000000000000000000000000000000099'), universeId: 0n }
-	f.settings.selectedSecurityPools.push(unsupported)
+	f.values['universes'] = { forkQuestionId: 0n, forkTime: 0n, forkingOutcomeIndex: 0n, parentUniverseId: 0n, reputationToken: f.observation.snapshot.repToken }
 	f.settings.runtime.execute = false
 	const runtime = { settings: f.settings, client: f.client, readPool: createRpcEndpointPool(['https://read.example']) }
-	await expect(scanExecutionSnapshot(runtime, { state, shutdown: { isRequested: () => false } }, chainFor(f.settings))).rejects.toThrow()
+	const scan = () => scanExecutionSnapshot(runtime, { state, shutdown: { isRequested: () => false } }, chainFor(f.settings))
+	expect((await scan()).securityPools).toHaveLength(1)
+	f.settings.selectedSecurityPools.push(unsupported)
+	await expect(scan()).rejects.toThrow('Selected security pool was not deployed by the approved factory')
 	expect(state.securityPoolScopes).toEqual(original)
 	// The persisted restart set retains the healthy pool and cannot reintroduce the failed selection.
 	const restarted = parseSecurityPoolScopes(JSON.parse(JSON.stringify(state.securityPoolScopes, (_key, value) => (typeof value === 'bigint' ? value.toString() : value))))

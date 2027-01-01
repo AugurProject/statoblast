@@ -46,27 +46,23 @@ function setup(replacementReason?: ReplacementReason) {
 	return { client, receipt, sendTransaction, onTransactionPrepared, replacementHash, reviewed: createReviewedClient({ ...client, sendTransaction, onTransactionPrepared, ...(replacementReason === undefined ? {} : { waitForTransactionReceipt }) }) }
 }
 
-async function waitForTransactionStep(index: number) {
-	for (let attempt = 0; attempt < 100; attempt += 1) {
-		if (transactionSteps.value?.steps[index]?.phase === 'review' && transactionSteps.value.reviewCheck === undefined) {
-			return
-		}
-		await new Promise(resolve => setTimeout(resolve, 1))
-	}
-	throw new Error(`Transaction step ${index} was not ready`)
+/** Resolves as soon as the published transaction steps satisfy `condition`, without polling. */
+async function waitForSteps(condition: (current: NonNullable<typeof transactionSteps.value>) => boolean) {
+	const reached = createDeferred<void>()
+	const unsubscribe = transactionSteps.subscribe(current => {
+		if (current !== undefined && condition(current)) reached.resolve()
+	})
+	await reached.promise
+	unsubscribe()
 }
+
+const waitForTransactionStep = (index: number) => waitForSteps(current => current.steps[index]?.phase === 'review' && current.reviewCheck === undefined)
+
+const waitForStarted = () => waitForSteps(current => current.steps[current.activeIndex] !== undefined)
 
 async function clickTransactionStep(index: number, amount?: bigint) {
 	await waitForTransactionStep(index)
 	transactionSteps.value?.confirmStep(index, amount)
-}
-
-async function waitForStarted() {
-	for (let attempt = 0; attempt < 100; attempt += 1) {
-		if (transactionSteps.value?.steps[transactionSteps.value.activeIndex] !== undefined) return
-		await new Promise(resolve => setTimeout(resolve, 1))
-	}
-	throw new Error('No transaction started')
 }
 
 function confirm() {
@@ -79,24 +75,25 @@ afterEach(() => transactionSteps.value?.cancel())
 
 test('opens the wallet directly without an app confirmation', async () => {
 	const { reviewed, sendTransaction, onTransactionPrepared } = setup()
-	const sending = reviewed.sendTransaction({ to: account, value: 1n })
-	await new Promise(resolve => setTimeout(resolve, 10))
-	expect(sendTransaction).toHaveBeenCalledTimes(1)
+	await reviewed.sendTransaction({ to: account, value: 1n })
 	expect(transactionSteps.value?.showReviewDialog).toBe(false)
-	await sending
 	expect(sendTransaction).toHaveBeenCalledTimes(1)
 	expect(onTransactionPrepared).toHaveBeenCalledTimes(1)
 })
 
 test('a wallet-only pool action starts the wallet request without a page confirmation', async () => {
 	const { client, sendTransaction } = setup()
+	const walletOpened = createDeferred<void>()
 	const walletRequest = createDeferred<Hash>()
-	sendTransaction.mockImplementationOnce(async () => await walletRequest.promise)
+	sendTransaction.mockImplementationOnce(async () => {
+		walletOpened.resolve()
+		return await walletRequest.promise
+	})
 	const backend = withTransactionReviews<ChainBackend>({ ...createFakeBackend({ accountAddress: account }), createWriteClient: () => ({ ...client, sendTransaction }) })
 	const reviewed = backend.createWriteClient(account, {})
 	reviewed.onTransactionPrepared?.({ account, chainName: client.chain.name, functionName: 'aggregate3', contractAddress: account, args: [[]], data: '0x1234', value: 1n })
 	const sending = reviewed.sendTransaction({ to: account, data: '0x1234', value: 1n })
-	await new Promise(resolve => setTimeout(resolve, 10))
+	await walletOpened.promise
 	try {
 		expect(transactionSteps.value?.steps[0]?.phase).toBe('wallet')
 		expect(sendTransaction).toHaveBeenCalledTimes(1)
@@ -125,7 +122,7 @@ test('reporting requires a separate button click for the deposit and report', as
 		expect(sendTransaction).not.toHaveBeenCalled()
 		expect(transactionSteps.value?.showReviewDialog).toBe(true)
 		confirm()
-		await new Promise(resolve => setTimeout(resolve, 10))
+		await waitForTransactionStep(1)
 		expect(sendTransaction).toHaveBeenCalledTimes(1)
 		expect(transactionSteps.value?.steps.map(step => step.phase)).toEqual(['confirmed', 'review'])
 		confirm()
@@ -141,12 +138,12 @@ test('wallet-only steps cannot skip an unconfirmed deposit', () => {
 	const controller = createTransactionStepController()
 	const step = { title: 'Deposit REP', description: undefined, contractAddress: account, contractLabel: undefined, spender: undefined, amount: undefined, ethValueAttoEth: undefined }
 	controller.setPlan([step, step])
-	expect(() => controller.startWithoutReview(1)).toThrow()
+	expect(() => controller.startWithoutReview(1)).toThrow('Wait for preceding transactions to confirm.')
 	controller.startWithoutReview(0)
-	expect(() => controller.startWithoutReview(1)).toThrow()
+	expect(() => controller.startWithoutReview(1)).toThrow('Wait for preceding transactions to confirm.')
 	controller.submitted(hash)
 	controller.receipt(hash, 'reverted')
-	expect(() => controller.startWithoutReview(1)).toThrow()
+	expect(() => controller.startWithoutReview(1)).toThrow('Wait for preceding transactions to confirm.')
 })
 
 test('a wallet-only pool action reports a wallet rejection without waiting for a page confirmation', async () => {
@@ -200,7 +197,7 @@ test('titles transaction status from the prepared transaction labels instead of 
 for (const [functionName, title, args] of [
 	['depositWalletRepToEscalationGame', 'Report No · 2\u00a0REP', [2n, 2n * 10n ** 18n]],
 	['settle', 'Settle report #7', [7n]],
-	['withdrawFromEscalationGame', 'Claim reporting deposits', []],
+	['claimDeposits', 'Claim reporting deposits', []],
 	['report', 'Create oracle report', []],
 	['withdrawTo', 'Withdraw oracle balance', []],
 ] satisfies Array<[string, string, bigint[]]>) {
@@ -262,7 +259,7 @@ test('a chained action waits for receipts and a separate click for each wallet r
 		await reviewed.sendTransaction({ to: account, value: 2n })
 	})()
 	await clickTransactionStep(0)
-	await new Promise(resolve => setTimeout(resolve, 10))
+	await waitForSteps(current => current.steps[0]?.phase === 'pending')
 	expect(sendTransaction).toHaveBeenCalledTimes(1)
 	expect(transactionSteps.value?.steps.map(step => step.phase)).toEqual(['pending', 'upcoming'])
 	receiptReady.resolve({ ...receipt, transactionHash: hash })
@@ -324,18 +321,21 @@ test('a changed environment cannot submit during preparation', async () => {
 
 test('redundant confirmation callbacks cannot resubmit a pending wallet request', async () => {
 	const { reviewed, sendTransaction } = setup()
+	const walletOpened = createDeferred<void>()
 	const submitted = createDeferred<Hash>()
-	sendTransaction.mockImplementationOnce(async () => await submitted.promise)
+	sendTransaction.mockImplementationOnce(async () => {
+		walletOpened.resolve()
+		return await submitted.promise
+	})
 	const sending = reviewed.sendTransaction({ to: account, value: 1n })
-	await waitForStarted()
+	await walletOpened.promise
 	const confirmStep = transactionSteps.value?.confirm
 	confirmStep?.()
 	confirmStep?.()
-	await new Promise(resolve => setTimeout(resolve, 1))
-	expect(sendTransaction).toHaveBeenCalledTimes(1)
 	expect(transactionSteps.value?.steps.at(-1)?.phase).toBe('wallet')
 	submitted.resolve(hash)
 	await sending
+	expect(sendTransaction).toHaveBeenCalledTimes(1)
 })
 
 test('blocks a transaction that was not in the upfront plan', async () => {
@@ -470,31 +470,27 @@ for (const missing of ['balanceOf', 'allowance'] as const)
 		expect(transactionSteps.value?.steps[0]?.failure?.message).toContain('Funding requirements changed')
 	})
 
-for (const _operation of ['requestPrice', 'setVaultUnderwritingLimit', 'withdrawRep', 'liquidation'] as const) {
-}
-
-for (const _change of ['minimum', 'fee', 'lower-minimum', 'sufficient-allowance'] as const)
-	test('an aborted preparation cannot replace or cancel an independent review', async () => {
-		const { client, sendTransaction } = setup()
-		const delayed = createDeferred<void>()
-		const cancellation = new AbortController()
-		const obsolete = createReviewedClient({ ...client, sendTransaction }, async () => await delayed.promise, cancellation.signal)
-		const result = obsolete.sendTransaction({ to: account, value: 1n }).then(
-			() => 'sent',
-			() => 'canceled',
-		)
-		await Promise.resolve()
-		cancellation.abort()
-		const independent = setup()
-		const sending = independent.reviewed.sendTransaction({ to: account, value: 2n })
-		await waitForStarted()
-		delayed.resolve()
-		expect(await result).toBe('canceled')
-		expect(transactionSteps.value?.steps[0]?.ethValueAttoEth).toBe(2n)
-		await sending
-		expect(sendTransaction).not.toHaveBeenCalled()
-		expect(independent.sendTransaction).toHaveBeenCalledTimes(1)
-	})
+test('an aborted preparation cannot replace or cancel an independent review', async () => {
+	const { client, sendTransaction } = setup()
+	const delayed = createDeferred<void>()
+	const cancellation = new AbortController()
+	const obsolete = createReviewedClient({ ...client, sendTransaction }, async () => await delayed.promise, cancellation.signal)
+	const result = obsolete.sendTransaction({ to: account, value: 1n }).then(
+		() => 'sent',
+		() => 'canceled',
+	)
+	await Promise.resolve()
+	cancellation.abort()
+	const independent = setup()
+	const sending = independent.reviewed.sendTransaction({ to: account, value: 2n })
+	await waitForStarted()
+	delayed.resolve()
+	expect(await result).toBe('canceled')
+	expect(transactionSteps.value?.steps[0]?.ethValueAttoEth).toBe(2n)
+	await sending
+	expect(sendTransaction).not.toHaveBeenCalled()
+	expect(independent.sendTransaction).toHaveBeenCalledTimes(1)
+})
 
 test('aborting a review during pre-submit validation prevents submission', async () => {
 	const { client, sendTransaction } = setup()
@@ -532,7 +528,7 @@ test('the reviewed backend forwards review cancellation to its client', async ()
 	const backend = withTransactionReviews<ChainBackend>({ ...createFakeBackend({ accountAddress: account }), createWriteClient: () => ({ ...baseClient, sendTransaction }) })
 	const client = backend.createWriteClient(account, { reviewSignal: cancellation.signal })
 	cancellation.abort()
-	await expect(client.sendTransaction({ to: account, value: 1n })).rejects.toThrow()
+	await expect(client.sendTransaction({ to: account, value: 1n })).rejects.toThrow('Remaining transactions canceled.')
 	expect(transactionSteps.value).toBeUndefined()
 })
 
@@ -877,8 +873,8 @@ function setupMintReview(alwaysReview: boolean) {
 		getBalance: async () => 10n ** 18n,
 		getBlock: async () => ({ ...createBlockWithTimestamp(1n), number: 1n }),
 		multicall: createMulticallStub(({ contracts }) => {
-			expect(contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
-			return [undefined, [0n, 0n, true], 10n ** 18n, 10n ** 18n]
+			expect(contracts.map(contract => contract.functionName)).toEqual(['aggregate3', 'refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
+			return [undefined, undefined, [0n, 0n, true], 10n ** 18n, 10n ** 18n]
 		}),
 		readContract: createReadContractStub(request => {
 			if (request.functionName === 'escalationGame') return '0x0000000000000000000000000000000000000000'
@@ -886,7 +882,7 @@ function setupMintReview(alwaysReview: boolean) {
 			if (request.functionName === 'securityPoolOf' || request.functionName === 'getQuestionLedger') return account
 			if (request.functionName === 'isSecurityPool') return true
 			if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-			if (request.functionName === 'collateralCustody') return account
+			if (request.functionName === 'collateralCustody' || request.functionName === 'underwriterLedger') return account
 			if (request.functionName === 'balanceOf') return (balanceReads++ === 0 ? 100n : 90n) * 10n ** 18n
 			if (request.functionName === 'allowance') return 10n ** 20n
 			if (request.functionName === 'purchasePreview') return [0n, 0n, true]

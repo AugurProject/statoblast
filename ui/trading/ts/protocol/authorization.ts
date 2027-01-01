@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { encodeReceiveRequest, RECEIVE_REQUEST_VERSION } from '@zoltar/trading-shared/trading/receiveRequest'
 import { statoblast_tokens_ShareToken_ShareToken } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
@@ -23,9 +24,9 @@ export function encodeReceiveBasedRedeemRequest(market: ReceiveMarket, completeS
 }
 
 export function receiveBasedExitArguments(market: ReceiveMarket, side: 'YES' | 'NO', completeSetShares: bigint, maximumLongShares: bigint, minimumRawCollateral: bigint, recipient: Address, deadline: bigint) {
-	const invalidTokenId = market.universeId << 8n
+	const invalidTokenId = getShareId(market.universeId, 0)
 	return {
-		ids: [invalidTokenId, invalidTokenId | (side === 'YES' ? 1n : 2n)],
+		ids: [invalidTokenId, getShareId(market.universeId, side === 'YES' ? 1 : 2)],
 		amounts: [completeSetShares, maximumLongShares],
 		data: encodeReceiveBasedExitRequest(market, side, completeSetShares, maximumLongShares, minimumRawCollateral, recipient, deadline),
 	}

@@ -12,7 +12,7 @@ export type UniverseIdentity = {
 export function parseApprovedUniverses(value: unknown) {
 	if (!Array.isArray(value) || value.some(id => typeof id !== 'string' || !/^(?:0|[1-9]\d*)$/.test(id))) throw new Error('Approved universes must be an array of non-negative integer strings')
 	const ids = [...new Set(value.map(id => BigInt(String(id))))]
-	if (ids.some(id => id >= 2n ** 248n)) throw new Error('Approved universe must fit in uint248')
+	if (ids.some(id => id >= 2n ** 256n)) throw new Error('Approved universe must fit in uint256')
 	return ids
 }
 
@@ -51,12 +51,12 @@ const universeComponents = [
 	{ name: 'forkQuestionId', type: 'uint256' },
 	{ name: 'forkingOutcomeIndex', type: 'uint256' },
 	{ name: 'reputationToken', type: 'address' },
-	{ name: 'parentUniverseId', type: 'uint248' },
+	{ name: 'parentUniverseId', type: 'uint256' },
 ] as const
 
 const universeRegistryAbi = [
 	{
-		inputs: [{ name: 'universeId', type: 'uint248' }],
+		inputs: [{ name: 'universeId', type: 'uint256' }],
 		name: 'universes',
 		outputs: universeComponents,
 		stateMutability: 'view',
@@ -64,14 +64,13 @@ const universeRegistryAbi = [
 	},
 	{
 		inputs: [
-			{ name: 'universeId', type: 'uint248' },
+			{ name: 'universeId', type: 'uint256' },
 			{ name: 'startIndex', type: 'uint256' },
 			{ name: 'count', type: 'uint256' },
 		],
 		name: 'getDeployedChildUniverses',
 		outputs: [
-			{ name: 'outcomeIndexes', type: 'uint256[]' },
-			{ name: 'childUniverseIds', type: 'uint248[]' },
+			{ name: 'childUniverseIds', type: 'uint256[]' },
 			{ components: universeComponents, name: 'childUniverses', type: 'tuple[]' },
 		],
 		stateMutability: 'view',
@@ -82,7 +81,7 @@ const universeRegistryAbi = [
 const CHILD_UNIVERSE_PAGE = 100n
 
 type RegistryUniverse = { forkQuestionId: bigint; forkTime: bigint; forkingOutcomeIndex: bigint; parentUniverseId: bigint; reputationToken: Address }
-type ChildUniversePage = readonly [readonly bigint[], readonly bigint[], readonly RegistryUniverse[]]
+type ChildUniversePage = readonly [readonly bigint[], readonly RegistryUniverse[]]
 
 function rootIdentity(root: RegistryUniverse): UniverseIdentity {
 	if (root.reputationToken === zeroAddress) throw new Error('Canonical Zoltar root universe is not deployed')
@@ -97,15 +96,14 @@ function rootIdentity(root: RegistryUniverse): UniverseIdentity {
 }
 
 function childIdentities(universe: UniverseIdentity, page: ChildUniversePage, seen: Set<string>) {
-	const [outcomeIndexes, childUniverseIds, children] = page
-	if (outcomeIndexes.length !== childUniverseIds.length || childUniverseIds.length !== children.length) {
+	const [childUniverseIds, children] = page
+	if (childUniverseIds.length !== children.length) {
 		throw new Error(`Zoltar returned mismatched children for universe ${universe.id.toString()}`)
 	}
 	return childUniverseIds.map((childId, index): UniverseIdentity => {
 		const child = children[index]
-		const outcomeIndex = outcomeIndexes[index]
-		if (child === undefined || outcomeIndex === undefined) throw new Error('Zoltar returned an incomplete child universe')
-		if (child.reputationToken === zeroAddress || child.parentUniverseId !== universe.id || child.forkingOutcomeIndex !== outcomeIndex) throw new Error('Zoltar returned an invalid child universe identity')
+		if (child === undefined || child.forkingOutcomeIndex === undefined) throw new Error('Zoltar returned an incomplete child universe')
+		if (child.reputationToken === zeroAddress || child.parentUniverseId !== universe.id) throw new Error('Zoltar returned an invalid child universe identity')
 		const key = childId.toString()
 		if (seen.has(key)) throw new Error(`Zoltar universe ${key} appears more than once in the universe tree`)
 		seen.add(key)
@@ -113,7 +111,7 @@ function childIdentities(universe: UniverseIdentity, page: ChildUniversePage, se
 			forkQuestionId: child.forkQuestionId,
 			forkTime: child.forkTime,
 			id: childId,
-			outcomeIndex,
+			outcomeIndex: child.forkingOutcomeIndex,
 			parentId: universe.id,
 			repToken: getAddress(child.reputationToken),
 		}
@@ -166,7 +164,7 @@ export async function loadUniverseTree(client: PublicClient<Transport, Chain>, z
 		for (let start = 0n; ; start += CHILD_UNIVERSE_PAGE) {
 			const page = await client.readContract(childPageCall(zoltar, blockNumber, universe.id, start))
 			universes.push(...childIdentities(universe, page, seen))
-			if (page[2].length < CHILD_UNIVERSE_PAGE) break
+			if (page[1].length < CHILD_UNIVERSE_PAGE) break
 		}
 	}
 	return universes
@@ -195,7 +193,7 @@ export async function loadUniverseTreeBatched(client: Pick<PublicClient<Transpor
 		for (const { page, start, universe } of pages) {
 			const children = childIdentities(universe, page, seen)
 			universes.push(...children)
-			if (page[2].length >= CHILD_UNIVERSE_PAGE) requests.push({ start: start + CHILD_UNIVERSE_PAGE, universe })
+			if (page[1].length >= CHILD_UNIVERSE_PAGE) requests.push({ start: start + CHILD_UNIVERSE_PAGE, universe })
 			for (const child of children) requests.push({ start: 0n, universe: child })
 		}
 		if (requests.length === 0) break

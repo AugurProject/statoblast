@@ -195,13 +195,18 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 	// One deposit needs no estimate, so it stays claimable when the RPC cannot answer.
 	const batchKey = selected.length > 1 && wallet !== undefined ? `${selection}:${selectedClaims.map(claimKey).join()}` : undefined
 	useEffect(() => {
-		const outcome = selectedClaims[0]?.outcome
-		if (batchKey === undefined || loading || active === undefined || wallet === undefined || outcome === undefined) return
+		const game = selectedClaims[0]?.escalationGame
+		if (batchKey === undefined || loading || wallet === undefined || game === undefined) return
 		const abort = new AbortController()
 		setSized(undefined)
 		const delay = setTimeout(() => {
 			const client = withStatoblastRequestTimeout(createConnectedReadClient(), pageCopy.inheritedClaimTimeout, abort.signal)
-			void sizeInheritedClaimBatch(client, active.questionLedgerAddress, wallet, outcome, selectedClaims).then(
+			void sizeInheritedClaimBatch(
+				client,
+				game,
+				wallet,
+				selectedClaims.map(({ depositId }) => depositId),
+			).then(
 				batch => {
 					if (!abort.signal.aborted) setSized({ key: batchKey, batch })
 				},
@@ -252,7 +257,15 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 					await verifyForkCarriedEscalationClaims(read, pool, account, claims)
 					context.assertActive()
 					assertSelection()
-					const batch = claims.length === 1 ? undefined : await sizeInheritedClaimBatch(read, pool, account, identity.outcome, claims)
+					const batch =
+						claims.length === 1
+							? undefined
+							: await sizeInheritedClaimBatch(
+									read,
+									identity.escalationGame,
+									account,
+									claims.map(({ depositId }) => depositId),
+								)
 					context.assertActive()
 					assertSelection()
 					const limitReason = batch === undefined ? undefined : getSelectionLimitReason(batch, claims.length)
@@ -261,7 +274,7 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 						if (batchKey !== undefined) setSized(previous => (previous?.key === batchKey ? { key: batchKey, batch } : previous))
 						throw createUserFacingError(limitReason)
 					}
-					return await withdrawForkedEscalationDeposits(client, pool, identity.outcome, claims, batch?.gas)
+					return await withdrawForkedEscalationDeposits(client, pool, identity.escalationGame, claims, batch?.gas)
 				},
 				copy.inheritedClaimSubmissionFailed,
 				async result => {

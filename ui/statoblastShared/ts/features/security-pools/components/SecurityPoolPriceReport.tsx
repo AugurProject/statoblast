@@ -1,5 +1,6 @@
 import { usePageVisible } from '@zoltar/ui-core-shared/hooks/useDataRefresh.js'
 import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
+import { securityPoolSettlementBountyRampSeconds, securityPoolSettlementPaymentAttoEth } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import * as collateralCopy from '../../../copy/collateral.js'
@@ -17,9 +18,11 @@ import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { UpdatedAgo } from '@zoltar/ui-core-shared/components/UpdatedAgo.js'
 import { TokenApprovalControl } from '@zoltar/ui-core-shared/components/TokenApprovalControl.js'
 import { SecurityPoolButton, SecurityPoolInput } from './SecurityPoolControls.js'
-import { useSecurityPoolPrice, type SecurityPoolPriceParameters } from '../hooks/useSecurityPoolPrice.js'
+import { priceActions, useSecurityPoolPrice, type SecurityPoolPriceParameters } from '../hooks/useSecurityPoolPrice.js'
+import { ReportTakeoverFields } from './ReportTakeoverFields.js'
 import { getSecurityPoolPriceWarning } from '../lib/priceWarning.js'
 import * as copy from '../../../copy/securityPoolPrice.js'
+import * as takeoverCopy from '../../../copy/securityPoolReportTakeover.js'
 import { deadlineChecking, followWithAutoRefresh } from '../../../copy/questionPage.js'
 import { priceWindowEndedChecking, tryAgain } from '../../../copy/securityPoolPage.js'
 import { deadlineRetryDelays } from '../../../lib/deadlineRefresh.js'
@@ -28,40 +31,27 @@ import * as common from '@zoltar/ui-core-shared/copy/common.js'
 
 export function SecurityPoolPriceReport({
 	returnFundsOnly = false,
-	hideReportingDeadline = false,
 	priceWindowChecking = false,
 	autoRefresh = false,
 	registerPageRefresh,
 	onReadStatus,
 	priceBand,
 	openOracleHref,
-	onPriceAccepted,
 	...parameters
 }: SecurityPoolPriceParameters & {
 	returnFundsOnly?: boolean
-	hideReportingDeadline?: boolean
 	priceWindowChecking?: boolean
 	autoRefresh?: boolean
 	registerPageRefresh?: RegisterStatoblastPageRefresh | undefined
 	onReadStatus?: ReportStatoblastReadStatus | undefined
 	priceBand?: { accepted: bigint; health: bigint; liquidation: bigint; validUntil: bigint; timestamp: bigint; decimals: number; symbol?: string | undefined; readAt?: number | undefined } | undefined
 	openOracleHref?: string | undefined
-	onPriceAccepted?: ((universeId: bigint) => void) | undefined
 }) {
 	const model = useSecurityPoolPrice(parameters)
 	useStatoblastPageRefresh(registerPageRefresh, model.refreshAndWait)
-	const scoped = copy.scopes[parameters.scope]
-	// Only a branch has a preparation window and a feed to prepare.
-	// Its report sits under a disclosure that already names it, so it carries no heading of its own.
-	const branch = parameters.scope === 'branch'
 	const priceWarningId = useId()
 	const observation = model.snapshot?.observation
-	const observedUniverse = model.snapshot?.universeId
-	useEffect(() => {
-		if (observedUniverse !== undefined && observation !== undefined && observation.lastSettlementTimestamp > 0n) onPriceAccepted?.(observedUniverse)
-	}, [observedUniverse, observation?.lastSettlementTimestamp, onPriceAccepted])
 	const disabled = parameters.actions.busy !== undefined
-	const reportSection = branch ? ({ variant: 'embedded', headingLevel: 4 } as const) : undefined
 	const report = model.report
 	const visible = usePageVisible()
 	const [wallTime, setWallTime] = useState(Date.now)
@@ -106,28 +96,9 @@ export function SecurityPoolPriceReport({
 	const collateralApproved = model.funding !== undefined && observation !== undefined && observation.allowanceRawCollateral >= model.funding.amountRawCollateral
 	const repApproved = model.funding !== undefined && observation !== undefined && observation.repAllowanceAttoRep >= model.funding.rep
 	const showWrap = model.collateral.symbol === collateralCopy.weth
-	const summary = (
-		<MetricGrid>
-			{branch && !hideReportingDeadline ? (
-				<MetricField label={copy.reportingDeadline}>
-					<TimestampValue timestamp={model.reportingDeadline} relative={false} />
-				</MetricField>
-			) : undefined}
-			<MetricField label={copy.earliestSettlement}>
-				<TimestampValue timestamp={model.earliestSettlement} relative={false} />
-			</MetricField>
-			<MetricField label={copy.currentPrice(model.collateral.symbol)} loading={model.loading}>
-				<CurrencyValue value={accepted} units={priceUnits} />
-			</MetricField>
-			<MetricField label={copy.validUntil} loading={model.loading}>
-				<TimestampValue timestamp={expiresAt} relative={now === undefined ? false : 'after'} {...(now === undefined ? {} : { currentTimestamp: now })} />
-			</MetricField>
-			{deviation !== undefined && <MetricField label={copy.deviation}>{copy.formatDeviation(formatUnits(deviation, 2))}</MetricField>}
-		</MetricGrid>
-	)
-	const prepare = <SecurityPoolButton model={parameters.actions} action={model.actionId('prepare')} label={model.prepareReason === scoped.prepared ? copy.preparedStep : copy.prepare} pendingLabel={copy.preparing} reason={model.prepareReason} onClick={model.prepare} />
-	const wrap = <SecurityPoolButton model={parameters.actions} action={model.actionId('wrap')} label={copy.wrap} pendingLabel={copy.wrapping} reason={model.wrapReason} onClick={model.wrap} />
-	const reportPrice = <SecurityPoolButton model={parameters.actions} action={model.actionId('request')} label={scoped.request} pendingLabel={scoped.requesting} reason={model.requestReason} onClick={model.request} />
+	const wrap = <SecurityPoolButton model={parameters.actions} action={priceActions.wrap} label={copy.wrap} pendingLabel={copy.wrapping} reason={model.wrapReason} onClick={model.wrap} />
+	const requestLabel = model.takeover.attached ? takeoverCopy.request : copy.request
+	const reportPrice = <SecurityPoolButton model={parameters.actions} action={priceActions.request} label={requestLabel} pendingLabel={copy.requesting} reason={model.requestReason} onClick={model.request} />
 	const priceField = (
 		<div className='initial-price-input'>
 			<SecurityPoolInput
@@ -137,7 +108,7 @@ export function SecurityPoolPriceReport({
 				disabled={disabled}
 				numeric
 				describedBy={priceWarning === undefined ? undefined : priceWarningId}
-				hint={model.comparisonPrice !== undefined ? (branch && !observation?.lastSettlementTimestamp ? copy.branchReferencePrice : copy.referencePrice)(formatRoundedCurrencyBalance(model.comparisonPrice, priceUnits)) : undefined}
+				hint={model.comparisonPrice !== undefined ? copy.referencePrice(formatRoundedCurrencyBalance(model.comparisonPrice, priceUnits)) : undefined}
 			/>
 			<div aria-live='polite' className='field-error-live-region'>
 				{priceWarning === undefined ? undefined : <UserMessage id={priceWarningId} placement='field' tone='warning' detail={priceWarning} />}
@@ -155,7 +126,7 @@ export function SecurityPoolPriceReport({
 		<TokenApprovalControl
 			compact
 			customAmountDisclosureLabel={copy.adjustAmount}
-			actionLabel={scoped.request}
+			actionLabel={requestLabel}
 			allowanceError={model.fundingReadError}
 			allowanceLoading={model.loading}
 			approvedAmount={observation?.allowanceRawCollateral}
@@ -164,7 +135,7 @@ export function SecurityPoolPriceReport({
 			onApprove={amount => {
 				if (amount !== undefined) void model.approve('collateral', amount)
 			}}
-			pending={parameters.actions.busy === model.actionId('approveCollateral')}
+			pending={parameters.actions.busy === priceActions.approveCollateral}
 			pendingLabel={common.formatApprovingToken(model.collateral.symbol)}
 			requiredAmount={model.funding?.amountRawCollateral}
 			resetKey={`${model.draftKey}:${model.priceInput}:${model.collateralInput}:collateral`}
@@ -176,7 +147,7 @@ export function SecurityPoolPriceReport({
 		<TokenApprovalControl
 			compact
 			customAmountDisclosureLabel={copy.adjustAmount}
-			actionLabel={scoped.request}
+			actionLabel={requestLabel}
 			allowanceError={model.fundingReadError}
 			allowanceLoading={model.loading}
 			approvedAmount={observation?.repAllowanceAttoRep}
@@ -185,7 +156,7 @@ export function SecurityPoolPriceReport({
 			onApprove={amount => {
 				if (amount !== undefined) void model.approve('rep', amount)
 			}}
-			pending={parameters.actions.busy === model.actionId('approveRep')}
+			pending={parameters.actions.busy === priceActions.approveRep}
 			pendingLabel={common.approvingRep}
 			requiredAmount={model.funding?.rep}
 			resetKey={`${model.draftKey}:${model.priceInput}:${model.collateralInput}:rep`}
@@ -207,8 +178,8 @@ export function SecurityPoolPriceReport({
 			</MetricGrid>
 		</>
 	)
-	const settleReport = <SecurityPoolButton model={parameters.actions} action={model.actionId('settle')} label={copy.settle} pendingLabel={copy.settling} reason={model.settleReason} onClick={model.settle} />
-	const recoverReport = <SecurityPoolButton model={parameters.actions} action={model.actionId('recover')} label={copy.recover} pendingLabel={copy.recovering} reason={model.recoverReason} onClick={model.recover} />
+	const settleReport = <SecurityPoolButton model={parameters.actions} action={priceActions.settle} label={copy.settle} pendingLabel={copy.settling} reason={model.settleReason} onClick={model.settle} />
+	const recoverReport = <SecurityPoolButton model={parameters.actions} action={priceActions.recover} label={copy.recover} pendingLabel={copy.recovering} reason={model.recoverReason} onClick={model.recover} />
 	const olderReports = (
 		<>
 			<SecurityPoolInput label={copy.reportId} hint={copy.latestReportHint} value={model.reportInput} onChange={model.setReportId} disabled={disabled} />
@@ -241,12 +212,22 @@ export function SecurityPoolPriceReport({
 			<PriceActionStep title={copy.approveStep(common.rep)} complete={repApproved}>
 				{repApproval}
 			</PriceActionStep>
-			<PriceActionStep title={scoped.request}>{reportPrice}</PriceActionStep>
+			<PriceActionStep title={requestLabel}>{reportPrice}</PriceActionStep>
 		</ol>
 	)
+	const settleElapsed = report === undefined || now === undefined || now < report.eligibleAt ? undefined : now - report.eligibleAt
+	const settleDetail = () => {
+		if (report?.bounty === undefined || report.state.settled) return undefined
+		const bounty = <CurrencyValue value={report.bounty} suffix={common.eth} />
+		const payable = model.settleReason !== copy.waitForBaseFee
+		if (payable && settleElapsed !== undefined && settleElapsed >= securityPoolSettlementBountyRampSeconds) return copy.settleEarnsAll(bounty)
+		const growth = copy.settleEarns(bounty, formatDuration(securityPoolSettlementBountyRampSeconds))
+		if (!payable || settleElapsed === undefined) return growth
+		return [...growth, ...copy.settleEarnsNow(<CurrencyValue value={securityPoolSettlementPaymentAttoEth(report.bounty, settleElapsed)} suffix={common.eth} />)]
+	}
 	const recoverySteps = (
 		<ol className='statoblast-price-actions'>
-			<PriceActionStep title={report === undefined ? copy.settleStep : copy.settleReportStep(report.reportId)} complete={report?.state.settled} detail={report?.bounty === undefined || report.state.settled ? undefined : copy.settleEarns(<CurrencyValue value={report.bounty} suffix={common.eth} />)}>
+			<PriceActionStep title={report === undefined ? copy.settleStep : copy.settleReportStep(report.reportId)} complete={report?.state.settled} detail={settleDetail()}>
 				{settleReport}
 			</PriceActionStep>
 			<PriceActionStep title={copy.recoverStep} complete={recoveryComplete}>
@@ -257,19 +238,23 @@ export function SecurityPoolPriceReport({
 	// OpenOracle credits a report's returned funding to its funder before the settlement callback, so the
 	// wallet's balance, shared by every report it funded, is returnable whatever any report's state.
 	const balance = (
-		<SectionBlock {...reportSection} title={copy.openOracleBalance}>
+		<SectionBlock title={copy.openOracleBalance}>
 			<MetricGrid>
 				<MetricField label={copy.releasedToken(model.collateral.symbol)} loading={model.loading}>
 					<CurrencyValue value={model.balance?.collateral} suffix={model.collateral.symbol} units={model.collateral.decimals} />
 				</MetricField>
-				<MetricField label={scoped.releasedRep} loading={model.loading}>
+				<MetricField label={copy.releasedToken(common.rep)} loading={model.loading}>
 					<CurrencyValue value={model.balance?.rep} suffix={common.rep} />
+				</MetricField>
+				<MetricField label={copy.releasedToken(common.eth)} loading={model.loading}>
+					<CurrencyValue value={model.balance?.eth} suffix={common.eth} />
 				</MetricField>
 			</MetricGrid>
 			<SecurityPoolInput label={copy.withdrawalRecipient} hint={copy.withdrawalRecipientHint} error={model.recipientError} value={model.recipientInput} onChange={model.setRecipient} disabled={disabled} />
 			<div className='actions'>
-				<SecurityPoolButton model={parameters.actions} action={model.actionId('withdrawCollateral')} label={copy.withdrawToken(model.collateral.symbol)} pendingLabel={copy.withdrawingToken(model.collateral.symbol)} reason={model.withdrawCollateralReason} onClick={() => model.withdrawToken('collateral')} />
-				<SecurityPoolButton model={parameters.actions} action={model.actionId('withdrawRep')} label={copy.withdrawToken(common.rep)} pendingLabel={copy.withdrawingToken(common.rep)} reason={model.withdrawRepReason} onClick={() => model.withdrawToken('rep')} />
+				<SecurityPoolButton model={parameters.actions} action={priceActions.withdrawCollateral} label={copy.withdrawToken(model.collateral.symbol)} pendingLabel={copy.withdrawingToken(model.collateral.symbol)} reason={model.withdrawCollateralReason} onClick={() => model.withdrawToken('collateral')} />
+				<SecurityPoolButton model={parameters.actions} action={priceActions.withdrawRep} label={copy.withdrawToken(common.rep)} pendingLabel={copy.withdrawingToken(common.rep)} reason={model.withdrawRepReason} onClick={() => model.withdrawToken('rep')} />
+				<SecurityPoolButton model={parameters.actions} action={priceActions.withdrawEth} label={copy.withdrawToken(common.eth)} pendingLabel={copy.withdrawingToken(common.eth)} reason={model.withdrawEthReason} onClick={() => model.withdrawToken('eth')} />
 			</div>
 		</SectionBlock>
 	)
@@ -288,19 +273,15 @@ export function SecurityPoolPriceReport({
 			</MetricField>
 		</MetricGrid>
 	)
+	const pendingReportId = observation?.pendingReportId
 	const compactFunding = (
 		<>
-			{branch && (
-				<ol className='statoblast-price-actions'>
-					<PriceActionStep title={copy.prepare} complete={model.prepareReason === scoped.prepared}>
-						{prepare}
-					</PriceActionStep>
-				</ol>
-			)}
+			{pendingReportId !== undefined && pendingReportId !== 0n && <UserMessage tone='neutral' detail={(model.reportWindowReason === undefined ? copy.reportPendingNotice : copy.reportPending)(pendingReportId)} />}
 			<MetricGrid>
 				{priceField}
 				{stakeField}
 			</MetricGrid>
+			<ReportTakeoverFields takeover={model.takeover} collateral={model.collateral} disabled={disabled} />
 			<PriceCoverage exposure={observation?.currentExposureRawCollateral} coverage={model.funding?.coveredExposureRawCollateral} headroom={model.funding?.growthHeadroomRawCollateral} collateral={model.collateral} />
 			<dl className='statoblast-price-bounty'>
 				<dt>{copy.bountyPaidByYou}</dt>
@@ -318,22 +299,21 @@ export function SecurityPoolPriceReport({
 	)
 	return (
 		<div className='route-view-flow'>
-			<SectionBlock {...reportSection} title={copy.pricePage} description={acceptedPriceAge > 60n ? copy.asOf(formatDuration(acceptedPriceAge)) : undefined} badge={accepted === undefined ? undefined : <Badge tone={priceStatus === copy.priceCurrent ? 'ok' : 'muted'}>{priceStatus}</Badge>}>
+			<SectionBlock title={copy.pricePage} description={acceptedPriceAge > 60n ? copy.asOf(formatDuration(acceptedPriceAge)) : undefined} badge={accepted === undefined ? undefined : <Badge tone={priceStatus === copy.priceCurrent ? 'ok' : 'muted'}>{priceStatus}</Badge>}>
 				{notice}
 				<div className='statoblast-price-summary'>
-					{branch ? summary : priceSummary}
+					{priceSummary}
 					{priceBand !== undefined && accepted !== undefined && priceBand.health > 0n && <PriceBand accepted={accepted} health={priceBand.health} liquidation={priceBand.liquidation} units={priceUnits} />}
 				</div>
 			</SectionBlock>
-			<div className='statoblast-price-layout' data-funding={!branch && !returnFundsOnly}>
+			<div className='statoblast-price-layout' data-funding={!returnFundsOnly}>
 				{!returnFundsOnly && (
-					<SectionBlock {...reportSection} title={copy.reportNewPrice} description={acceptedPriceAge > 60n ? formatOldDataCheck(formatDuration(acceptedPriceAge)) : undefined}>
+					<SectionBlock title={copy.reportNewPrice} description={acceptedPriceAge > 60n ? formatOldDataCheck(formatDuration(acceptedPriceAge)) : undefined}>
 						{compactFunding}
 					</SectionBlock>
 				)}
 				<aside aria-label={copy.currentReport}>
 					<SectionBlock
-						{...reportSection}
 						title={reportHeading}
 						description={reportAge > 60n ? copy.asOf(formatDuration(reportAge)) : undefined}
 						badge={reportStatus === undefined ? undefined : <Badge tone={settlementReady || reportStatus === copy.states.accepted ? 'ok' : 'muted'}>{disputeChecking ? deadlineChecking : reportStatus}</Badge>}
@@ -361,6 +341,7 @@ export function SecurityPoolPriceReport({
 						{reportDetails}
 						{reportAge > 60n && <p className='detail'>{formatOldDataCheck(formatDuration(reportAge))}</p>}
 						{recoverySteps}
+						{model.takeoverOutcome !== undefined && <UserMessage tone={takeoverTones[model.takeoverOutcome]} announcement='polite' detail={takeoverCopy[model.takeoverOutcome]} />}
 						<details>
 							<summary>{copy.olderReports}</summary>
 							{olderReports}
@@ -372,6 +353,8 @@ export function SecurityPoolPriceReport({
 		</div>
 	)
 }
+
+const takeoverTones = { waiting: 'neutral', settled: 'neutral', recover: 'warning', succeeded: 'success', failed: 'warning' } as const
 
 function elapsedSeconds(now: number, readAt: number | undefined) {
 	return readAt === undefined ? 0n : BigInt(Math.max(0, Math.floor((now - readAt) / 1000)))

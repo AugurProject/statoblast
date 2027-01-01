@@ -30,7 +30,7 @@ describe('Security pool cross-question conservation model', () => {
 		await fixture.mint(1n, fixture.secondQuestionId)
 		expect(await capacity()).toBe(0n)
 		for (const id of [fixture.base.questionId, fixture.secondQuestionId]) {
-			await expect(fixture.mint(1n, id)).rejects.toThrow('Purchase exceeds healthy capacity')
+			await expect(fixture.mint(1n, id)).rejects.toThrow('Healthy commitment insufficient')
 			const outstanding = id === fixture.base.questionId ? unit - 1n : 1n
 			expect(await balanceOfShares(buyer, fixture.poolFor(id).shareToken, fixture.base.genesisUniverse, buyer.account.address)).toEqual([outstanding, outstanding, outstanding])
 		}
@@ -82,9 +82,16 @@ describe('Security pool cross-question conservation model', () => {
 				const recipient = actors[Number(below(2n))]
 				if (actor === undefined || recipient === undefined) throw new Error('Missing model wallet')
 				const available = actor.holdings.get(id) ?? 0n
-				if (available > 0n && below(2n) === 0n) await redeem(actor, id, 1n + below(available))
+				if (available > 0n && below(2n) === 0n) await redeem(actor, id, below(3n) === 0n ? available : 1n + below(available))
 				else {
-					const amount = 1n + below(3n * unit)
+					const capacity = await fixture.owner().readContract({ ...settlement, functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
+					const boundary = step === 0 ? capacity + 1n : capacity
+					const amount = step < 2 ? boundary : 1n + below(3n * unit)
+					if (amount > capacity) {
+						await expect(fixture.mint(amount, id, { sender: actor.client, recipient: recipient.client.account.address })).rejects.toThrow('Healthy commitment insufficient')
+						await verify(step)
+						continue
+					}
 					await fixture.mint(amount, id, { sender: actor.client, recipient: recipient.client.account.address })
 					actor.cash -= amount
 					recipient.holdings.set(id, (recipient.holdings.get(id) ?? 0n) + amount)

@@ -17,6 +17,7 @@ test('accepts the PostgreSQL release used to generate the schema fingerprint acr
 test('initializes only an empty database and accepts the current marker', () => {
 	expect(schemaInitializationAction(undefined, [])).toBe('initialize')
 	expect(schemaInitializationAction(CURRENT_SCHEMA_VERSION, ['augurscan_schema', 'networks'])).toBe('current')
+	expect(() => schemaInitializationAction(String(Number(CURRENT_SCHEMA_VERSION) + 1), ['augurscan_schema', 'networks'])).toThrow(UNSUPPORTED_SCHEMA_MESSAGE)
 	for (let version = 1; version < Number(CURRENT_SCHEMA_VERSION); version++) expect(() => schemaInitializationAction(version.toString(), ['augurscan_schema', 'networks'])).toThrow(UNSUPPORTED_SCHEMA_MESSAGE)
 })
 

@@ -10,13 +10,13 @@ import { SecurityPool } from '../../statoblast/securityPool/SecurityPool.sol';
 contract CompleteSetReentrantReceiver is IERC1155Receiver {
 	using SafeERC20Ops for IERC20;
 	SecurityPool public immutable securityPool;
-	uint248 public immutable universeId;
+	uint256 public immutable universeId;
 	uint256 public immutable questionId;
 	uint256 public reentrantValue;
 	uint256 public reentryCount;
 	string public reentryRevertReason;
 
-	constructor(SecurityPool root, uint248 universe, uint256 question) {
+	constructor(SecurityPool root, uint256 universe, uint256 question) {
 		securityPool = root;
 		universeId = universe;
 		questionId = question;

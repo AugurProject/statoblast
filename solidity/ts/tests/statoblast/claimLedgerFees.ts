@@ -18,14 +18,14 @@ export const createCollateralStateWithFees = async (client: WriteClient, address
 	return collateralStateId
 }
 
-/** Creates a child collateral state whose fee accrual matches its source's and returns the creation transaction hash. */
-export const createChildCollateralStateWithSourceFees = async (client: WriteClient, address: Address, sourceStateId: bigint, rawCash: bigint) => {
+/** Creates a child collateral state whose fee accrual matches its source's and returns the creation transaction hash. Its fee clock moves forward to `nativeFeeStart`. */
+export const createChildCollateralStateWithSourceFees = async (client: WriteClient, address: Address, sourceStateId: bigint, rawCash: bigint, nativeFeeStart = 0) => {
 	const source = await client.readContract({ abi: artifact.abi, address, functionName: 'collateralStates', args: [sourceStateId] })
-	const hash = await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'createChildCollateralState', args: [sourceStateId, rawCash] }))
+	const hash = await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'createChildCollateralState', args: [sourceStateId, rawCash, nativeFeeStart] }))
 	const collateralStateId = await client.readContract({ abi: artifact.abi, address, functionName: 'lastCollateralStateId' })
 	// The `collateralStates` getter returns the security pool timestamp at index 6 and `feesEnabled` at index 10.
-	const sourceFeesEnabled = source[10]
-	if (sourceFeesEnabled) await setFeeAccrual(client, address, collateralStateId, true, Number(source[6]))
+	const sourceFeesEnabled = source.feesEnabled
+	if (sourceFeesEnabled) await setFeeAccrual(client, address, collateralStateId, true, Number(source.securityPoolTimestamp))
 	return hash
 }
 
@@ -50,7 +50,7 @@ export const seedRootWithFeeDust = async (client: WriteClient, address: Address,
 export const forkChildFromSeededRoot = async (client: WriteClient, address: Address, ethereum: AnvilWindowEthereum, rootCollateralStateId: bigint, rawCash: bigint) => {
 	await seedRootWithFeeDust(client, address, ethereum, rootCollateralStateId, 1n, rawCash)
 	await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'sealForFork', args: [rootCollateralStateId, SEEDED_FEE_SECONDS] }))
-	const childCash = await client.readContract({ abi: artifact.abi, address, functionName: 'requiredForkCash', args: [rootCollateralStateId] })
+	const childCash = await client.readContract({ abi: artifact.abi, address, functionName: 'requiredForkCollateral', args: [rootCollateralStateId] })
 	await createChildCollateralStateWithSourceFees(client, address, rootCollateralStateId, childCash)
 }
 

@@ -42,7 +42,7 @@ export async function distressedSecondWinner(context: RepairAuction, keeperOpera
 	const ownerIndexCommitment = await reader.readContract({ address: context.index, abi: indexAbi, functionName: 'accountOf', args: [ownerPosition.positionId] })
 	const ownerWinningCommitment = ownerCommitment - ownerIndexCommitment.commitment
 	await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.capital, abi: capitalAbi, functionName: 'setCommitment', args: [5n * unit + ownerWinningCommitment] }))
-	await context.report(4n * unit)
+	await context.report(6n * unit)
 	const distressed = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
 	const initialWinner = distressed.positions.find(position => position.auctionTarget?.bidId === secondBidId)
 	if (initialWinner === undefined) throw new Error('Second auction target disappeared')
@@ -51,7 +51,7 @@ export async function distressedSecondWinner(context: RepairAuction, keeperOpera
 	await context.mock.impersonateAccount(account.address)
 	const keeper = createWriteClient(context.mock, BigInt(account.address))
 	await writeContractAndWait(keeper, () => keeper.writeContract({ address: context.capital, abi: capitalAbi, functionName: 'setHealthTarget', args: [15_000n] }))
-	await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.token, abi: erc20Abi, functionName: 'transfer', args: [account.address, 40n * unit] }))
+	await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.token, abi: erc20Abi, functionName: 'transfer', args: [account.address, 60n * unit] }))
 	settings.strategy.maximumGasCostAttoEth = unit / 50n
 	const next = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
 	const winner = next.positions.find(position => position.auctionTarget?.bidId === secondBidId)
@@ -66,18 +66,18 @@ export async function distressedSecondWinner(context: RepairAuction, keeperOpera
 
 /** Reads current equal-lot terms instead of assuming the historical one-ETH lot. */
 export async function repairAuctionTerms(context: RepairAuction) {
-	const abi = parseAbi(['function lotRawCollateral() view returns (uint256)', 'function targetLots() view returns (uint256)', 'function repGrid() view returns (uint256)', 'function minimumCollateralAttoRepPerLot() view returns (uint256)'])
-	const [collateralPerLot, lotCount, grid, minimumRepPerLot] = await Promise.all([
+	const abi = parseAbi(['function lotRawCollateral() view returns (uint256)', 'function targetLots() view returns (uint256)', 'function repGrid() view returns (uint256)', 'function maximumBidAttoRepPerLot() view returns (uint256)'])
+	const [collateralPerLot, lotCount, grid, maximumRepPerLot] = await Promise.all([
 		context.owner.readContract({ address: context.auction, abi, functionName: 'lotRawCollateral' }),
 		context.owner.readContract({ address: context.auction, abi, functionName: 'targetLots' }),
 		context.owner.readContract({ address: context.auction, abi, functionName: 'repGrid' }),
-		context.owner.readContract({ address: context.auction, abi, functionName: 'minimumCollateralAttoRepPerLot' }),
+		context.owner.readContract({ address: context.auction, abi, functionName: 'maximumBidAttoRepPerLot' }),
 	])
-	if (typeof collateralPerLot !== 'bigint' || typeof lotCount !== 'bigint' || typeof grid !== 'bigint' || typeof minimumRepPerLot !== 'bigint' || grid === 0n) throw new Error('Auction lot terms are invalid')
-	const repPerLot = (((collateralPerLot * 35n) / 10n + grid - 1n) / grid) * grid
+	if (typeof collateralPerLot !== 'bigint' || typeof lotCount !== 'bigint' || typeof grid !== 'bigint' || typeof maximumRepPerLot !== 'bigint' || grid === 0n) throw new Error('Auction lot terms are invalid')
 	expect(lotCount).toBeGreaterThan(1n)
-	expect(repPerLot).toBeGreaterThanOrEqual((minimumRepPerLot * 12n) / 10n)
-	return { collateralPerLot, lotCount, repPerLot, minimumRepPerLot, grid }
+	// The fixture's owners pledged 5 REP per unit of collateral. Winners at this ask are as well backed.
+	const backedRepPerLot = ((5n * collateralPerLot + grid - 1n) / grid) * grid
+	return { collateralPerLot, lotCount, backedRepPerLot, maximumRepPerLot, grid }
 }
 
 /**

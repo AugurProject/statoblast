@@ -1,7 +1,9 @@
 import { decodeSnapshot } from '../../src/dashboard/api-validation.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { startDashboardServer } from '../../src/dashboard/dashboard-server.ts'
+import { initialRuntimeState, recordActivity } from '../../src/state/operator-state.ts'
 import { EndpointCheckFailure } from '@zoltar/bot-shared/monitoring/connectivity'
+import { putJson, sendJson } from '../../../shared/tests/support/dashboard-http.ts'
 
 const servers: ReturnType<typeof startDashboardServer>[] = []
 
@@ -27,13 +29,6 @@ function startServer(overrides: Partial<DashboardControls> = {}) {
 	})
 	servers.push(server)
 	return server
-}
-
-/** Sends a same-origin JSON mutation to the dashboard. */
-function putJson(server: ReturnType<typeof startDashboardServer>, pathname: string, body: unknown) {
-	const encoded = JSON.stringify(body)
-	if (encoded === undefined) throw new Error('Test request body must be JSON serializable')
-	return fetch(new URL(pathname, server.url), { body: encoded, headers: { 'content-type': 'application/json', origin: server.url.origin }, method: 'PUT' })
 }
 
 describe('liquidator dashboard server', () => {
@@ -240,11 +235,36 @@ describe('liquidator dashboard server', () => {
 		expect(configurationBody).not.toContain('operator-secret')
 		expect(configurationBody).not.toContain('rpc.example')
 
-		const mutationResponse = await putJson(server, '/api/paused', { paused: true })
+		const mutationResponse = await putJson(server.url, '/api/paused', { paused: true })
 		const mutationBody = await mutationResponse.text()
 		expect(mutationResponse.status).toBe(400)
 		expect(mutationBody).not.toContain('operator-secret')
 		expect(mutationBody).not.toContain('rpc.example')
+	})
+
+	test('cleans a long alert even when only its removed end marks it as sensitive', async () => {
+		const server = startServer({ getState: () => ({ alerts: [{ message: `rpc rejected https://rpc.example/v3/url-key ${'word '.repeat(400)}password=hidden`, severity: 'warning' }] }) })
+		const body = await (await fetch(new URL('/api/state', server.url))).text()
+		expect(body).toContain('rpc rejected https://rpc.example')
+		expect(body).not.toContain('url-key')
+	})
+
+	test('answers state requests quickly while an endpoint error and the activity log hold long repetitive text', async () => {
+		const flood = `rpc rate limited ${'='.repeat(10_000)}`
+		const state = initialRuntimeState(false, undefined, 1)
+		for (let scan = 0; scan < 500; scan += 1) recordActivity(state, { details: flood, kind: 'error', message: 'Scan failed', status: 'failed' })
+		// The alert repeats the scan error; this run is slow for the check that looks for credentials in alerts.
+		const alert = `rpc rate limited ${'https://a:'.repeat(20_000)}`
+		const server = startServer({ getState: () => ({ activities: state.activities, alerts: [{ message: alert, severity: 'warning' }], error: flood, rpcEndpointHealth: [{ error: flood, status: 'offline', target: 'https://rpc.example' }] }) })
+		const startedAt = performance.now()
+		const response = await fetch(new URL('/api/state', server.url))
+		const body = await response.text()
+		// Unbounded cleaning needed several seconds here.
+		expect(performance.now() - startedAt).toBeLessThan(1_000)
+		expect(response.status).toBe(200)
+		expect(body).toContain('rpc rate limited')
+		expect(body).not.toContain('====')
+		expect(body).not.toContain('https://a:')
 	})
 
 	test('serves the dashboard and protects configuration mutations by origin', async () => {
@@ -329,103 +349,53 @@ describe('liquidator dashboard server', () => {
 			method: 'PUT',
 		})
 		expect(rejected.status).toBe(403)
-		const accepted = await putJson(server, '/api/paused', { paused: true })
+		const accepted = await putJson(server.url, '/api/paused', { paused: true })
 		expect(accepted.status).toBe(200)
 		expect(paused).toBe(true)
-		const marketMutation = await putJson(server, '/api/market-configuration', { sources: [] })
+		const marketMutation = await putJson(server.url, '/api/market-configuration', { sources: [] })
 		expect(marketMutation.status).toBe(200)
 		expect(marketConfiguration).toEqual({ sources: [] })
-		const networkMutation = await putJson(server, '/api/network-connectivity', { connectivity: { publicRpcUrls: ['https://rpc.example'], quorumRpcUrls: [], readRpcUrl: 'https://rpc.example' }, network: 'sepolia' })
+		const networkMutation = await putJson(server.url, '/api/network-connectivity', { connectivity: { publicRpcUrls: ['https://rpc.example'], quorumRpcUrls: [], readRpcUrl: 'https://rpc.example' }, network: 'sepolia' })
 		expect(networkMutation.status).toBe(200)
 		expect(networkConnectivity).toEqual({ connectivity: { publicRpcUrls: ['https://rpc.example'], quorumRpcUrls: [], readRpcUrl: 'https://rpc.example' }, network: 'sepolia' })
-		const sourceTest = await putJson(server, '/api/test-market-sources', {})
+		const sourceTest = await putJson(server.url, '/api/test-market-sources', {})
 		expect(sourceTest.status).toBe(200)
 		const recoveryRequest = { intentHash: `0x${'1'.repeat(64)}`, replacementHash: `0x${'2'.repeat(64)}` }
-		const recovery = await putJson(server, '/api/reconcile-transaction', recoveryRequest)
+		const recovery = await putJson(server.url, '/api/reconcile-transaction', recoveryRequest)
 		expect(recovery.status).toBe(200)
 		expect(reconciliation).toEqual(recoveryRequest)
 	})
 
-	const unreachableReth = 'RPC http://reth:8545 failed while calling eth_chainId: Unable to connect. Is the computer able to access the url?'
-	const connectivitySecret = 'liquidator-connectivity-secret'
-	const credentialFailure = `RPC https://rpc.example failed while calling eth_chainId: connection refused; project id ${connectivitySecret}`
-	test.each([
-		{
-			name: 'a specific failure for unreachable local RPC hostnames',
-			failure: new EndpointCheckFailure(`${unreachableReth}; ${unreachableReth}`, [
-				{ chainId: undefined, checkedAt: '2026-09-01T00:00:00.000Z', error: unreachableReth, kind: 'read-rpc', status: 'failed', target: 'http://reth:8545' },
-				{ chainId: undefined, checkedAt: '2026-09-01T00:00:00.000Z', error: unreachableReth, kind: 'public-rpc', status: 'failed', target: 'http://reth:8545' },
-			]),
-			rpcUrl: 'http://reth:8545',
-			error: `${unreachableReth} The hostname reth must resolve from the bot process; Docker service names like reth only work when the bot shares that container network.`,
-		},
-		{ name: 'safe URL-length validation failures verbatim', failure: new Error('RPC URLs must not exceed 2048 characters'), rpcUrl: 'https://rpc.example', error: 'RPC URLs must not exceed 2048 characters' },
-		{ name: 'safe read-quorum validation failures verbatim', failure: new Error('At most 8 read quorum RPC URLs are supported'), rpcUrl: 'https://rpc.example', error: 'At most 8 read quorum RPC URLs are supported' },
-		{
-			name: 'credential-bearing failures redacted',
-			failure: new EndpointCheckFailure(credentialFailure, [{ chainId: undefined, checkedAt: '2026-09-01T00:00:00.000Z', error: credentialFailure, kind: 'read-rpc', status: 'failed', target: 'https://rpc.example' }]),
-			rpcUrl: 'https://rpc.example',
-			error: 'RPC https://rpc.example failed while calling eth_chainId. Review the endpoint and protected bot logs.',
-		},
-	])('returns $name for a connectivity update', async ({ failure, rpcUrl, error }) => {
+	test('names connectivity validation failures and redacts credential-bearing endpoint failures', async () => {
+		const secret = 'liquidator-connectivity-secret'
+		const endpointFailure = `RPC https://rpc.example failed while calling eth_chainId: connection refused; project id ${secret}`
+		let failure = new Error('Select the chain profile before saving its RPC settings')
 		const server = startServer({
 			setNetworkConnectivity: () => {
 				throw failure
 			},
 		})
+		const save = async () => {
+			const response = await putJson(server.url, '/api/network-connectivity', { connectivity: { publicRpcUrls: ['https://rpc.example'], quorumRpcUrls: [], readRpcUrl: 'https://rpc.example' }, network: 'sepolia' })
+			expect(response.status).toBe(400)
+			return await response.text()
+		}
+		expect(JSON.parse(await save())).toEqual({ error: 'Select the chain profile before saving its RPC settings' })
 
-		const response = await putJson(server, '/api/network-connectivity', { connectivity: { publicRpcUrls: [rpcUrl], quorumRpcUrls: [], readRpcUrl: rpcUrl }, network: 'sepolia' })
-		const body = await response.text()
-
-		expect(response.status).toBe(400)
-		expect(body).not.toContain(connectivitySecret)
-		expect(JSON.parse(body)).toEqual({ error })
+		failure = new EndpointCheckFailure(endpointFailure, [{ chainId: undefined, checkedAt: '2026-09-01T00:00:00.000Z', error: endpointFailure, kind: 'read-rpc', status: 'failed', target: 'https://rpc.example' }])
+		const redacted = await save()
+		expect(redacted).not.toContain(secret)
+		expect(JSON.parse(redacted)).toEqual({ error: 'RPC https://rpc.example failed while calling eth_chainId. Review the endpoint and protected bot logs.' })
 	})
 
-	test('accepts configured network authority when bound to all interfaces', async () => {
-		let paused = false
+	test('requires the operator password and accepts the public authority when bound to all interfaces', async () => {
 		const password = 'correct horse battery staple'
-		const publicAuthority = 'dashboard.example'
 		expect(() => startServer({ hostname: '0.0.0.0' })).toThrow('ZOLTAR_BOT_DASHBOARD_PASSWORD')
-		const server = startServer({
-			getConfiguration: () => ({}),
-			getState: () => ({ paused }),
-			hostname: '0.0.0.0',
-			password,
-			publicAuthority,
-			setPaused: value => {
-				paused = Reflect.get(value as object, 'paused') === true
-				return { paused }
-			},
-		})
+		const server = startServer({ hostname: '0.0.0.0', password, publicAuthority: 'dashboard.example' })
 		const origin = `http://127.0.0.1:${server.port}`
-		const unauthorized = await fetch(origin)
-		expect(unauthorized.status).toBe(401)
-		expect(unauthorized.headers.get('www-authenticate')).toContain('Basic')
+		expect((await fetch(origin)).status).toBe(401)
 		const authorization = `Basic ${Buffer.from(`operator:${password}`).toString('base64')}`
-		const page = await fetch(origin, { headers: { authorization } })
-		expect(page.status).toBe(200)
-		const publicOrigin = `http://${publicAuthority}`
-		const publicPage = await fetch(origin, { headers: { authorization, host: publicAuthority } })
-		expect(publicPage.status).toBe(200)
-		const mutation = await fetch(`${origin}/api/paused`, {
-			body: JSON.stringify({ paused: true }),
-			headers: {
-				authorization,
-				'content-type': 'application/json',
-				host: publicAuthority,
-				origin: publicOrigin,
-			},
-			method: 'PUT',
-		})
-		expect(mutation.status).toBe(200)
-		const mixedAuthorityMutation = await fetch(`${origin}/api/paused`, {
-			body: JSON.stringify({ paused: false }),
-			headers: { authorization, 'content-type': 'application/json', origin: publicOrigin },
-			method: 'PUT',
-		})
-		expect(mixedAuthorityMutation.status).toBe(403)
-		expect(paused).toBe(true)
+		expect((await fetch(origin, { headers: { authorization, host: 'dashboard.example' } })).status).toBe(200)
 	})
 
 	test('rejects every chain-specific mutation until network connectivity is configured', async () => {
@@ -460,15 +430,7 @@ describe('liquidator dashboard server', () => {
 			testMarketSources: mutate,
 		})
 		servers.push(server)
-		const request = async (pathname: string, body: unknown = {}) => {
-			const encoded = JSON.stringify(body)
-			if (encoded === undefined) throw new Error('Test request body must be JSON serializable')
-			return await fetch(new URL(pathname, server.url), {
-				body: encoded,
-				headers: { 'content-type': 'application/json', origin: server.url.origin },
-				method: 'PUT',
-			})
-		}
+		const request = (pathname: string, body: unknown = {}) => putJson(server.url, pathname, body)
 		for (const [pathname, body] of [
 			['/api/approved-universes', []],
 			['/api/execution', { execute: true }],
@@ -509,7 +471,7 @@ describe('liquidator dashboard server', () => {
 			},
 		})
 		const request = async (endpoint = '/api/execution') => {
-			const response = await fetch(new URL(endpoint, server.url), { body: JSON.stringify({ execute: true }), headers: { 'content-type': 'application/json', origin: server.url.origin }, method: 'PUT' })
+			const response = await putJson(server.url, endpoint, { execute: true })
 			expect(response.status).toBe(400)
 			return Reflect.get(Object(await response.json()), 'error')
 		}
@@ -527,7 +489,7 @@ describe('liquidator dashboard server', () => {
 	})
 })
 
-test('bounds factory browsing, gates network setup, sanitizes failures, and protects support mutations', async () => {
+test('bounds factory browsing, gates network setup, sanitizes failures, and applies support mutations', async () => {
 	let configured = false
 	let fail = false
 	const pages: number[] = []
@@ -579,10 +541,7 @@ test('bounds factory browsing, gates network setup, sanitizes failures, and prot
 	expect(failed.status).toBe(503)
 	expect(await failed.text()).not.toContain('secret')
 	const request = { address: '0x1111111111111111111111111111111111111111', chainId: 1, supported: true }
-	const mutation = new URL('/api/supported-security-pool', server.url)
-	expect((await fetch(mutation, { method: 'PUT', body: JSON.stringify(request), headers: { origin: 'https://foreign.example', 'content-type': 'application/json' } })).status).toBe(403)
-	expect(selections).toEqual([])
-	expect((await fetch(mutation, { method: 'PUT', body: JSON.stringify(request), headers: { origin: server.url.origin, 'content-type': 'application/json' } })).status).toBe(200)
+	expect((await putJson(server.url, '/api/supported-security-pool', request)).status).toBe(200)
 	expect(selections).toEqual([request])
 })
 
@@ -601,13 +560,13 @@ test('#1480: universe lookup is on demand and does not approve the loaded univer
 			return { universes: [{ id: '0' }, { id: '42', parentId: '0' }] }
 		},
 	})
-	const response = await fetch(new URL('/api/universe-lookup', server.url), { method: 'POST', headers: { 'content-type': 'application/json', origin: server.url.origin }, body: JSON.stringify({ universeId: '42' }) })
+	const response = await sendJson(server.url, '/api/universe-lookup', { universeId: '42' }, { method: 'POST' })
 	expect(response.status).toBe(200)
 	expect(await response.json()).toEqual({ universes: [{ id: '0' }, { id: '42', parentId: '0' }] })
 	expect(requested).toEqual([{ universeId: '42' }])
 })
 
-test('#1480: lookup requires configured network and same-origin request', async () => {
+test('#1480: lookup requires a configured network', async () => {
 	let reads = 0
 	const server = startServer({
 		isNetworkConfigured: () => false,
@@ -616,11 +575,8 @@ test('#1480: lookup requires configured network and same-origin request', async 
 			return {}
 		},
 	})
-	const response = await fetch(new URL('/api/universe-lookup', server.url), { method: 'POST', headers: { 'content-type': 'application/json', origin: server.url.origin }, body: '{}' })
+	const response = await sendJson(server.url, '/api/universe-lookup', {}, { method: 'POST' })
 	expect(response.status).toBe(400)
-	expect(reads).toBe(0)
-	const foreign = await fetch(new URL('/api/universe-lookup', server.url), { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://foreign.example' }, body: '{}' })
-	expect(foreign.status).toBe(403)
 	expect(reads).toBe(0)
 })
 

@@ -2,12 +2,14 @@ import { expect, test } from 'bun:test'
 import { parseAbi, zeroAddress, getAddress } from '@zoltar/core-shared/evm/ethereum'
 import { resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { createBootstrappedSimulationBackendWithRetry, simulationSetupTimeoutMs } from '@zoltar/ui-core-shared/tests/simulation/testUtils.js'
+import { loadSecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { securityPoolReadClient } from '@zoltar/ui-statoblast-shared/protocol/securityPool.js'
 import { loadStatoblastQuestion } from '@zoltar/ui-statoblast-shared/protocol/questionLedgers.js'
 
 const abi = parseAbi([
 	'function securityPool() view returns (address)',
-	'function underwriterLedger(uint248 universeId) view returns (address)',
-	'function priceFeed() view returns (address)',
+	'function underwriterLedger(uint256 universeId) view returns (address)',
+	'function priceFeed(uint256 universeId) view returns (address)',
 	'function totals() view returns (uint256 rep,uint256 commitment,uint256 healthy)',
 	'function aggregateExposureRawCollateral() view returns (uint256)',
 	'function acceptedExposureLimitRawCollateral() view returns (uint256)',
@@ -35,7 +37,7 @@ test(
 				const totals = await client.readContract({ address: capital, abi, functionName: 'totals' })
 				if (!Array.isArray(totals) || typeof totals[1] !== 'bigint') throw new Error('Invalid capital totals')
 				const commitment = totals[1]
-				const feedValue = await client.readContract({ address: pool.questionLedgerAddress, abi, functionName: 'priceFeed' })
+				const feedValue = await client.readContract({ address: getAddress(securityPool), abi, functionName: 'priceFeed', args: [pool.universeId] })
 				if (typeof feedValue !== 'string') throw new Error('Missing feed address')
 				const feed = getAddress(feedValue)
 				feeds.add(feed)
@@ -49,6 +51,13 @@ test(
 			}
 			expect(securityPoolQuestions).toBe(2)
 			expect(feeds.size).toBe(1)
+			const snapshot = () => loadSecurityPoolCapitalSnapshot({ client: securityPoolReadClient(client), securityPool: seed.address })
+			const fresh = await snapshot()
+			expect(fresh.availableMintCapacityRawCollateral).toBe(fresh.healthyCommitmentRawCollateral - fresh.demandRawCollateral)
+			await backend.advanceTime(fresh.priceValidUntil - fresh.timestamp + 1n)
+			const stale = await snapshot()
+			expect(stale.priceValid).toBeFalse()
+			expect(stale.availableMintCapacityRawCollateral).toBe(stale.healthyCommitmentRawCollateral - stale.demandRawCollateral)
 		} finally {
 			await backend.dispose()
 			resetActiveEnvironmentForTesting()

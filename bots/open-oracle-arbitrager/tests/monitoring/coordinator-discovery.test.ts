@@ -49,13 +49,13 @@ function reader(options: { sharedFeed?: boolean; missingCandidate?: boolean; wro
 			}
 			if (to.toLowerCase() === pool.toLowerCase() || to.toLowerCase() === secondPool.toLowerCase()) {
 				const call = decodeFunctionData({ abi: questionLedgerAbi, data })
-				if (call.functionName === 'universeId') return encodeAbiParameters([{ type: 'uint248' }], [0n])
+				if (call.functionName === 'universeId') return encodeAbiParameters([{ type: 'uint256' }], [0n])
 				return encodeAbiParameters([{ type: 'address' }], [options.wrongCoordinator || to.toLowerCase() === secondPool.toLowerCase() ? other : coordinator])
 			}
 			if (to.toLowerCase() !== coordinator.toLowerCase() && (!options.sharedFeed || (to.toLowerCase() !== feed.toLowerCase() && to.toLowerCase() !== other.toLowerCase()))) throw new Error('Untrusted coordinator queried')
 			const call = decodeFunctionData({ abi: [...sharedPoolPriceFeedAbi, ...sharedPoolPriceFeedAbi], data })
 			if (call.functionName === 'securityPool') return encodeAbiParameters([{ type: 'address' }], [securityPool])
-			if (call.functionName === 'universeId') return encodeAbiParameters([{ type: 'uint248' }], [options.unapproved ? 1n : 0n])
+			if (call.functionName === 'universeId') return encodeAbiParameters([{ type: 'uint256' }], [options.unapproved ? 1n : 0n])
 			if (call.functionName === 'pendingReportId') return encodeAbiParameters([{ type: 'uint256' }], [7n])
 			if (call.functionName === 'reportCallback') return encodeAbiParameters([{ type: 'address' }], [relay])
 			if (call.functionName === 'reportCandidates') {
@@ -63,7 +63,7 @@ function reader(options: { sharedFeed?: boolean; missingCandidate?: boolean; wro
 				if (fn === undefined || fn.type !== 'function') throw new Error('Missing candidate ABI')
 				const candidate = call.args[0] === 7n ? other : secondPool
 				const sponsor = options.missingCandidate || call.args[0] === 9n ? '0x0000000000000000000000000000000000000000' : candidate
-				return encodeAbiParameters(fn.outputs, [sponsor, 1n])
+				return encodeAbiParameters(fn.outputs, [sponsor, 1n, 0n])
 			}
 			if (call.functionName === 'openOracle') return encodeAbiParameters([{ type: 'address' }], [settings.deployment.openOracle])
 			if (call.functionName === 'weth') return encodeAbiParameters([{ type: 'address' }], [network.weth])
@@ -106,7 +106,7 @@ const reports = [
 	{ reportId: 7n, creator: feed },
 ]
 
-test('discovers every concurrent report without reading question registries', async () => {
+test('authenticates each watched report of a feed without reading question registries', async () => {
 	const client = reader({ sharedFeed: true, registryCount: 10_001n })
 	const policies = await discoverCoordinatorPolicies([client.client], await configuration(), 10n, hash, [], reports)
 	expect(policies.map(policy => policy.coordinator)).toEqual([feed])

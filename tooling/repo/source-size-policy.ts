@@ -16,10 +16,7 @@ const allowances = (reason: string, entries: readonly (readonly [path: string, m
 export const sourceSizeAllowances = new Map<string, SourceSizeAllowance>([
 	...allowances('The arbitrage executor consolidates its V4 hedge and callback authentication so the shared execution guard and native settlement remain in one contract.', [['bots/open-oracle-arbitrager/contracts/OpenOracleArbitrageExecutor.sol', 648]]),
 	...allowances('Bot QA and documentation capture scripts grew with every dashboard surface they exercise.', [['bots/chaos/scripts/capture-dashboard-qa.mts', 884]]),
-	...allowances('Documentation runtime bundles and Solidity-side TypeScript utilities still need responsibility extraction.', [
-		['solidity/ts/testSupport/coverage/traceToSource.ts', 826],
-		['solidity/ts/testSupport/simulator/AnvilWindowEthereum.ts', 602],
-	]),
+	...allowances('Documentation runtime bundles and Solidity-side TypeScript utilities still need responsibility extraction.', [['solidity/ts/testSupport/coverage/traceToSource.ts', 826]]),
 ])
 
 /**
@@ -32,18 +29,4 @@ export const testSourceLineLimit = 1500
  * Temporary debt register for test sources, with the same rules as the production register above:
  * ceilings match current line counts, ratchet down after every shrink, and disappear at 1500 lines or less.
  */
-export const testSourceSizeAllowances = new Map<string, SourceSizeAllowance>([
-	...allowances('Split by behavior area into sibling test files that share a fixture module.', [
-		['augurScan/tests/replay/indexer-lifecycle.test.ts', 3078],
-		['bots/chaos/tests/execution/transaction-executor.test.ts', 1847],
-		['bots/chaos/tests/monitoring/discovery.test.ts', 1573],
-		['bots/chaos/tests/runtime/dashboard-controller.test.ts', 1655],
-		['bots/liquidator/tests/dashboard/dashboard-refresh.test.ts', 2022],
-		['bots/open-oracle-arbitrager/tests/dashboard/dashboard-refresh.test.ts', 1551],
-		['shared/core/ts/evm/ethereum.test.ts', 3118],
-		['ui/coreShared/ts/tests/app/useOnchainState.integration.test.tsx', 2160],
-		['ui/openoracle/ts/tests/features/open-oracle/openOracleRouteSection.test.tsx', 1877],
-		['ui/statoblast/ts/tests/features/open-oracle/useOpenOracleOperations.test.tsx', 2369],
-		['ui/statoblast/ts/tests/features/reporting/reportingSection.test.tsx', 1526],
-	]),
-])
+export const testSourceSizeAllowances = new Map<string, SourceSizeAllowance>()

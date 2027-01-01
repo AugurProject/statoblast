@@ -4,20 +4,20 @@ import type { Address, PublicClient } from '@zoltar/bot-shared/ethereum'
 
 const settlementAbi = [
 	{ type: 'function', stateMutability: 'view', name: 'claimLedger', inputs: [], outputs: [{ type: 'address' }] },
-	{ type: 'function', stateMutability: 'view', name: 'collateralStateIds', inputs: [{ type: 'uint248' }], outputs: [{ type: 'uint64' }] },
+	{ type: 'function', stateMutability: 'view', name: 'collateralStateIds', inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint64' }] },
 	{
 		type: 'function',
 		stateMutability: 'nonpayable',
 		name: 'finalizeQuestion',
 		inputs: [
-			{ name: 'universeId', type: 'uint248' },
+			{ name: 'universeId', type: 'uint256' },
 			{ name: 'questionId', type: 'uint256' },
 		],
 		outputs: [],
 	},
 ] as const
 const claimLedgerAbi = [
-	{ type: 'function', stateMutability: 'view', name: 'previewRedemptionWithFeeCutoff', inputs: [{ type: 'uint64' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint48' }, { type: 'uint48' }], outputs: [{ type: 'uint256' }, { type: 'uint256' }] },
+	{ type: 'function', stateMutability: 'view', name: 'previewRedemption', inputs: [{ type: 'uint64' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint48' }], outputs: [{ type: 'uint256' }, { type: 'uint256' }] },
 	{
 		type: 'function',
 		stateMutability: 'view',
@@ -55,7 +55,7 @@ const preparedEvent = {
 	type: 'event',
 	name: 'UniversePrepared',
 	inputs: [
-		{ name: 'universeId', type: 'uint248', indexed: true },
+		{ name: 'universeId', type: 'uint256', indexed: true },
 		{ name: 'underwriterLedger', type: 'address', indexed: false },
 	],
 } as const
@@ -77,7 +77,7 @@ export async function settlementFinalizationCandidate(client: Reader, securityPo
 	if (frozenStateId !== 0n || state.wholeUnits === 0n || BigInt(state.finalAfter) === 0n || state.finalAfter >= cutoff) return undefined
 	// This predicate also applies the child collateral state's minimum finality time.
 	if (await client.readContract({ ...claimLedger, functionName: 'isLiveAtFork', args: [collateralStateId, questionId, cutoff] })) return undefined
-	const [cash] = await client.readContract({ ...claimLedger, functionName: 'previewRedemptionWithFeeCutoff', args: [collateralStateId, questionId, state.outcomeSupplyAttoShares, cutoff, cutoff] })
+	const [cash] = await client.readContract({ ...claimLedger, functionName: 'previewRedemption', args: [collateralStateId, questionId, state.outcomeSupplyAttoShares, cutoff] })
 	if (cash < minimumCash) return undefined
 	return { settlement, universeId, questionId, cash }
 }

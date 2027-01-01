@@ -2,7 +2,6 @@ import { getSecondLargestEscalationBalance, getStrictLeadingEscalationOutcome } 
 import * as reportingCopy from '../../../copy/reporting.js'
 import {
 	getWinningEscalationDepositClaimAmount as computeWinningEscalationDepositClaimAmount,
-	getWinningImportedEscalationDepositClaimAmount as computeWinningImportedEscalationDepositClaimAmount,
 	ESCALATION_ACTIVATION_DELAY,
 	minimumFirstReportAttoRep,
 	computeEscalationAttritionCostAttoRep,
@@ -50,9 +49,8 @@ export function isPoolQuestionFinalized(details: Pick<ReportingDetails, 'questio
 export function getEscalationPhase(details: ActiveReportingDetails): EscalationPhase {
 	if (isPoolQuestionFinalized(details)) return 'Resolved'
 	if (details.hasReachedNonDecision) return 'Fork Triggered'
-	// The contract attrition clock only advances once block.timestamp is strictly past activationTime; a continuation
-	// that has not resumed has no start yet.
-	if (details.activationTime === undefined || details.currentTime <= details.activationTime) return 'Pending Start'
+	// The contract attrition clock only advances once block.timestamp is strictly past activationTime.
+	if (details.currentTime <= details.activationTime) return 'Pending Start'
 	if (hasEscalationTimedOut(details)) return 'Timed Out'
 	return 'Active'
 }
@@ -70,18 +68,6 @@ function getWinningEscalationDepositClaimAmount(details: ActiveReportingDetails,
 		cumulativeAmountAttoRep: deposit.cumulativeAmountAttoRep,
 		depositAmountAttoRep: deposit.amountAttoRep,
 		winningOutcomeBalanceAttoRep: winningOutcomeBalance,
-		ordinarySettlement: !details.forkContinuation && !details.hasReachedNonDecision,
-	})
-}
-function getWinningImportedEscalationDepositClaimAmount(details: ActiveReportingDetails, outcome: ReportingOutcomeKey, deposit: ImportedEscalationDeposit) {
-	const winningOutcomeBalance = details.sides.find(side => side.key === outcome)?.balance
-	if (winningOutcomeBalance === undefined) return undefined
-	return computeWinningImportedEscalationDepositClaimAmount({
-		bindingCapitalAttoRep: details.bindingCapital,
-		postDepositCumulativeAmountAttoRep: deposit.cumulativeAmountAttoRep,
-		depositAmountAttoRep: deposit.amountAttoRep,
-		principalAttoRep: deposit.amountAttoRep,
-		winningOutcomeBalanceAttoRep: winningOutcomeBalance,
 	})
 }
 export function getEscalationDepositClaimAmount(details: ReportingDetails | undefined, outcome: ReportingOutcomeKey, deposit: EscalationDeposit) {
@@ -94,7 +80,7 @@ export function getImportedEscalationDepositClaimAmount(details: ReportingDetail
 	if (details === undefined || details.status !== 'active') return undefined
 	if (!isPoolQuestionFinalized(details)) return undefined
 	if (details.questionOutcome !== outcome) return 0n
-	return getWinningImportedEscalationDepositClaimAmount(details, outcome, deposit)
+	return getWinningEscalationDepositClaimAmount(details, outcome, deposit)
 }
 
 export function getKnownReportingClaimAmount(details: ReportingDetails | undefined) {
@@ -117,22 +103,14 @@ function getMinimumOutcomeChangeContribution(details: ActiveReportingDetails, se
 	if (selectedSide === undefined) return { amountAttoRep: undefined, reason: reportingCopy.selectedSideIsUnavailable }
 	if ((isPoolQuestionFinalized(details) && details.questionOutcome === selectedOutcome) || isUniqueWinner(selectedSide.balance, largestOtherBalance)) return { amountAttoRep: 0n, reason: undefined }
 	const requiredLeadAmount = largestOtherBalance + 1n - selectedSide.balance
-	const amountAttoRep = details.startBondAttoRep > requiredLeadAmount ? details.startBondAttoRep : requiredLeadAmount
 	const availableRoom = getAvailableRoom(details, selectedSide.balance)
-	const effectiveAmount = amountAttoRep > availableRoom ? availableRoom : amountAttoRep
 	if (availableRoom === 0n)
 		return {
 			amountAttoRep: undefined,
 			reason: reportingCopy.selectedSideCapacityEmpty,
 		}
-	if (selectedSide.balance + effectiveAmount <= largestOtherBalance) {
-		const cappedEnteredAmount = details.startBondAttoRep > availableRoom ? details.startBondAttoRep : availableRoom
-		return {
-			amountAttoRep: cappedEnteredAmount,
-			reason: undefined,
-		}
-	}
-	return { amountAttoRep, reason: undefined }
+	// Only a full rival side can need more than the remaining room; filling this side then ends reporting.
+	return { amountAttoRep: requiredLeadAmount < availableRoom ? requiredLeadAmount : availableRoom, reason: undefined }
 }
 export function firstReportMinimum(details: ReportingDetails) {
 	return minimumFirstReportAttoRep(details.startBondAttoRep, details.nonDecisionThresholdAttoRep)
@@ -194,15 +172,14 @@ function getMaxProfitContribution(details: ActiveReportingDetails, selectedOutco
 		}
 	const requiredWindowAmount = targetFinalBalance > selectedSide.balance ? targetFinalBalance - selectedSide.balance : 0n
 	const minimumEnteredAmount = minContribution.amountAttoRep > requiredWindowAmount ? minContribution.amountAttoRep : requiredWindowAmount
-	const amountAttoRep = details.startBondAttoRep > minimumEnteredAmount ? details.startBondAttoRep : minimumEnteredAmount
 	const availableRoom = getAvailableRoom(details, selectedSide.balance)
-	const effectiveAmount = amountAttoRep > availableRoom ? availableRoom : amountAttoRep
+	const effectiveAmount = minimumEnteredAmount > availableRoom ? availableRoom : minimumEnteredAmount
 	if (selectedSide.balance + effectiveAmount < targetFinalBalance)
 		return {
 			amountAttoRep: undefined,
 			reason: reportingCopy.maxProfitOutsideCapacity,
 		}
-	return { amountAttoRep, reason: undefined }
+	return { amountAttoRep: minimumEnteredAmount, reason: undefined }
 }
 export function getReportingMaxProfitContribution(details: ReportingDetails | undefined, selectedOutcome: ReportingOutcomeKey): ReportingAmountSuggestion {
 	if (details === undefined)
@@ -254,11 +231,6 @@ function previewEscalationContribution(details: ActiveReportingDetails, outcome:
 			actualDepositAmount: undefined,
 			reason: reportingCopy.selectedSideAlreadyFull(formatCurrencyBalanceWithUnit(details.nonDecisionThresholdAttoRep, 'REP')),
 		}
-	if (amount < details.startBondAttoRep)
-		return {
-			actualDepositAmount: undefined,
-			reason: reportingCopy.enterMinimumReport(formatCurrencyBalanceWithUnit(details.startBondAttoRep, 'REP')),
-		}
 	const projectedDeposit = projectEscalationDeposit({
 		forkContinuation: details.forkContinuation,
 		amountAttoRep: amount,
@@ -303,7 +275,6 @@ export function previewReportingDeadline(details: ReportingDetails, outcome: Rep
 	const projected = projectEscalationDeposit({ forkContinuation: details.forkContinuation, amountAttoRep: amount, balancesAttoRep: getEscalationBalanceTuple(details.sides), nonDecisionThresholdAttoRep: details.nonDecisionThresholdAttoRep, outcome, startBondAttoRep: details.startBondAttoRep })
 	if (projected === undefined) return undefined
 	if (projected.reachesNonDecision) return { deadline: details.currentTime, extension: 0n, reachesNonDecision: true }
-	if (details.activationTime === undefined || (details.forkContinuation && details.forkResumed !== true)) return undefined
 	const projectedDeadline = projectEscalationEndTime({
 		activationTime: details.activationTime,
 		balancesAttoRep: projected.projectedBalancesAttoRep,
@@ -318,19 +289,20 @@ export function previewReportingDeadline(details: ReportingDetails, outcome: Rep
 export const REPORT_REPLY_DAY = 86_400n
 
 /** Once this side leads, the strongest other side sets the deadline. A later
- * overtake makes our entire side the median, regardless of the challenger's size. */
+ * overtake makes our entire side the binding capital, regardless of the challenger's size. */
 export function reportingReplyWindow(details: ReportingDetails | undefined, outcome: ReportingOutcomeKey | undefined) {
 	if (details === undefined || outcome === undefined) return undefined
 	const { startBondAttoRep: bond, nonDecisionThresholdAttoRep: threshold } = details
 	if (bond <= 0n || threshold <= bond) return undefined
 	const active = details.status === 'active' ? details : undefined
 	const balance = active?.sides.find(side => side.key === outcome)?.balance ?? 0n
-	const minimum = getReportingMinimumOutcomeChangeContribution(details, outcome).amountAttoRep ?? bond
-	const projection = previewReportingDeadline(details, outcome, minimum)
+	// A side that already leads needs no more REP to lead, so any top-up counts.
+	const minimum = getReportingMinimumOutcomeChangeContribution(details, outcome).amountAttoRep ?? 0n
+	const projection = previewReportingDeadline(details, outcome, minimum === 0n ? 1n : minimum)
 	if (projection === undefined || projection.reachesNonDecision) return undefined
 	const activation = active === undefined ? projection.deadline : active.activationTime
-	if (activation === undefined) return undefined
 	const elapsed = projection.deadline - activation
+	/** Zero when the side already has this much reply time. */
 	function contribution(seconds: bigint) {
 		const target = elapsed + seconds
 		if (target >= ESCALATION_DURATION) return undefined
@@ -339,20 +311,25 @@ export function reportingReplyWindow(details: ReportingDetails | undefined, outc
 		// At the threshold an opponent can only force non-decision, never overtake.
 		return balance + amount < threshold ? amount : undefined
 	}
+	const replySeconds = (stake: bigint) => {
+		const duration = computeEscalationFinalityElapsed(bond, threshold, stake) - elapsed
+		return duration > 0n ? duration : 0n
+	}
 	const preview = (amount: bigint) => {
 		const accepted = previewReportingContribution(details, outcome, amount).actualDepositAmount
 		if (accepted === undefined || amount < minimum || balance + accepted >= threshold) return undefined
-		const duration = computeEscalationFinalityElapsed(bond, threshold, balance + accepted) - elapsed
-		return { seconds: duration > 0n ? duration : 0n, extra: accepted - minimum }
+		return { seconds: replySeconds(balance + accepted), extra: accepted - minimum }
 	}
-	return { minimum, day: contribution(REPORT_REPLY_DAY), twoDays: contribution(2n * REPORT_REPLY_DAY), preview }
+	/** Reply time of a side that already leads, before any new report. */
+	const currentSeconds = minimum === 0n ? replySeconds(balance) : undefined
+	return { minimum, currentSeconds, day: contribution(REPORT_REPLY_DAY), twoDays: contribution(2n * REPORT_REPLY_DAY), preview }
 }
 
 function knownReportingReturn(details: ActiveReportingDetails, leader: ReportingOutcomeKey | undefined) {
 	const winner = details.sides.find(side => side.key === leader)
 	if (winner === undefined) return undefined
 	const local = winner.userDeposits.reduce((sum, deposit) => sum + (getWinningEscalationDepositClaimAmount(details, winner.key, deposit) ?? 0n), 0n)
-	return local + winner.importedUserDeposits.reduce((sum, deposit) => sum + (getWinningImportedEscalationDepositClaimAmount(details, winner.key, deposit) ?? 0n), 0n)
+	return local + winner.importedUserDeposits.reduce((sum, deposit) => sum + (getWinningEscalationDepositClaimAmount(details, winner.key, deposit) ?? 0n), 0n)
 }
 
 /** Models accepted stake and payouts at the new balances, keeping payout estimates scoped to deposits this device can verify. */

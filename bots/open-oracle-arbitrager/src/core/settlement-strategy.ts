@@ -8,9 +8,13 @@ const SETTLE_BASE_GAS = 250_000n
 /** Gas for one `withdraw(ETH, amount)` call, amortised into every settlement so batching the reward is priced in. */
 const REWARD_WITHDRAWAL_GAS = 60_000n
 
+/** Gas for a shared feed to relay `settle` to OpenOracle, besides the 1/64 the feed call keeps back. */
+const FEED_RELAY_GAS = 60_000n
+
 /** OpenOracle forwards `callbackGasLimit` to the callback and then requires 1/63 of it to remain, so the plan carries that slack. */
-function settlementGasPlan(callbackGasLimit: bigint) {
-	return SETTLE_BASE_GAS + callbackGasLimit + callbackGasLimit / 63n
+function settlementGasPlan(callbackGasLimit: bigint, throughFeed: boolean) {
+	const settle = SETTLE_BASE_GAS + callbackGasLimit + callbackGasLimit / 63n
+	return throughFeed ? settle + settle / 63n + FEED_RELAY_GAS : settle
 }
 
 export function rewardWithdrawalGasPlan() {
@@ -63,8 +67,8 @@ export function signedSettlementGasLimit(gasEstimate: bigint) {
  * limits the signatures carry, so the net the queue shows is the worst case the signatures can pay; the projected
  * inclusion price gates the attempt against the cap.
  */
-export function settlementEconomics(parameters: { callbackGasLimit: bigint; gasPrice: bigint; maxFeePerGas: bigint; rewardAttoEth: bigint; settings: Pick<MutableSettlement, 'maxGasPriceAttoEthPerGas' | 'minimumProfitAttoWeth'> }): SettlementEconomics {
-	const gas = settlementGasPlan(parameters.callbackGasLimit)
+export function settlementEconomics(parameters: { callbackGasLimit: bigint; gasPrice: bigint; maxFeePerGas: bigint; rewardAttoEth: bigint; settings: Pick<MutableSettlement, 'maxGasPriceAttoEthPerGas' | 'minimumProfitAttoWeth'>; throughFeed: boolean }): SettlementEconomics {
+	const gas = settlementGasPlan(parameters.callbackGasLimit, parameters.throughFeed)
 	const projectedGasCostAttoEth = parameters.maxFeePerGas * (signedSettlementGasLimit(gas) + signedSettlementGasLimit(REWARD_WITHDRAWAL_GAS))
 	const netAttoEth = parameters.rewardAttoEth - projectedGasCostAttoEth
 	return {

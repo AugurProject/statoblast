@@ -21,6 +21,8 @@ import { createQuestion } from '../../testSupport/simulator/utils/contracts/zolt
 import { manipulatePriceOracle } from '../../testSupport/simulator/utils/contracts/statoblastTestUtils'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { sourceGameOf } from '../../testSupport/securityPoolModules'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 describe('Statoblast: native fork reporter registration', () => {
 	const fixture = useSecurityPoolFixture({})
@@ -78,26 +80,33 @@ describe('Statoblast: native fork reporter registration', () => {
 		const target = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [reporter.account.address] })
 		await fixture.deposit(3_000n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, 4n * unit)
-		await fixture.base.mockWindow.advanceTime(3_601n)
+		await fixture.base.mockWindow.advanceTime(7_201n)
 		await fixture.refreshPrice(fixture.base.questionId, 4n * unit)
 		const before = await readOwnerCollateral(owner, capital.address, reporter.account.address)
-		const keeperPrincipal = (await readOwnerCollateral(owner, capital.address, owner.account.address))[0]
+		const keeperPrincipal = (await readOwnerCollateral(owner, capital.address, owner.account.address)).principal
 		const token = getRepTokenAddress(fixture.base.genesisUniverse)
 		const keeperWallet = await getERC20Balance(owner, token, owner.account.address)
-		expect(before[1]).toBe(200n * unit)
-		// Holding fees released demand before reporting. Removing unbacked commitment uses that
-		// spare commitment, so the fully vested reward is proportional to the residual.
+		expect(before.commitment).toBe(200n * unit)
+		// Holding fees released demand before reporting. The quote uses that
+		// spare commitment to price the reward and cuts the same fraction as the fill.
 		const [, total] = await owner.readContract({ ...capital, functionName: 'totals' })
 		const demand = await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
-		const outstanding = before[1] - (total - demand)
+		const outstanding = before.commitment - (total - demand)
 		expect(outstanding).toBeGreaterThan(100n * unit)
-		expect(outstanding).toBeLessThan(before[1])
-		const reward = (before[0] * 100n * unit) / outstanding
+		expect(outstanding).toBeLessThan(before.commitment)
+		const required = await owner.readContract({ ...capital, functionName: 'requiredRep', args: [outstanding, 10_000n] })
+		const capped = 2n * (required - before.principal)
+		expect(capped).toBeLessThan(before.principal)
+		const price = await readLedgerPrice(owner, capital.address, 'conservative')
+		const multiplier = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
+		const full = outstanding - ((((before.principal - capped) * 10_000n) / multiplier) * unit) / price
+		expect(full).toBeGreaterThan(100n * unit)
+		const reward = (capped * 100n * unit) / full
 		await writeContractAndWait(owner, async () => owner.sendTransaction(await takeoverRequest(owner, capital.address, target.positionId, 100n * unit, 0n, 0n)))
 		const after = await readOwnerCollateral(owner, capital.address, reporter.account.address)
-		expect(after[0]).toBe(before[0] - reward)
-		expect(after[1]).toBe(outstanding - 100n * unit)
-		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(keeperPrincipal + reward)
+		expect(after.principal).toBe(before.principal - reward)
+		expect(after.commitment).toBe(before.commitment - 100n * unit - ((total - demand) * 100n * unit) / full)
+		expect((await readOwnerCollateral(owner, capital.address, owner.account.address)).principal).toBe(keeperPrincipal + reward)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperWallet)
 		expect(await escrow()).toBe(originalEscrow)
 		expect(await deposits()).toEqual(originalDeposits)
@@ -105,7 +114,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		await fixture.base.mockWindow.setTime(end + 1n)
 		const reporterBefore = await getERC20Balance(owner, token, reporter.account.address)
 		const keeperBefore = await getERC20Balance(owner, token, owner.account.address)
-		await writeContractAndWait(reporter, () => reporter.writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] }))
+		await writeContractAndWait(reporter, () => submitDepositClaims(reporter, sourcePool(), 1, [0n]))
 		expect(await getERC20Balance(owner, token, reporter.account.address)).toBe(reporterBefore + originalEscrow)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperBefore)
 		expect(await escrow()).toBe(0n)
@@ -121,7 +130,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...securityPool(), functionName: 'underwriterLedger', args: [child] }) }
 		const pool = { abi: poolArtifact.abi, address: childPool }
 		const game = await owner.readContract({ ...pool, functionName: 'escalationGame' })
-		const oracle = await owner.readContract({ ...pool, functionName: 'priceFeed' })
+		const oracle = await owner.readContract({ ...securityPool(), functionName: 'priceFeed', args: [child] })
 		const token = getRepTokenAddress(child)
 		await manipulatePriceOracle(owner, fixture.base.mockWindow, oracle, unit, 100n * unit)
 		await writeContractAndWait(reporter, () => reporter.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [100n * unit, reporter.account.address] }))
@@ -136,25 +145,32 @@ describe('Statoblast: native fork reporter registration', () => {
 		expect(totalEscrow).toBeGreaterThan(100n * unit)
 		const target = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [reporter.account.address] })
 		await manipulatePriceOracle(owner, fixture.base.mockWindow, oracle, 4n * unit, 100n * unit)
-		await fixture.base.mockWindow.advanceTime(3_601n)
+		await fixture.base.mockWindow.advanceTime(7_201n)
 		await manipulatePriceOracle(owner, fixture.base.mockWindow, oracle, 4n * unit, 100n * unit)
 		const before = await readOwnerCollateral(owner, capital.address, reporter.account.address)
-		const keeperPrincipal = (await readOwnerCollateral(owner, capital.address, owner.account.address))[0]
+		const keeperPrincipal = (await readOwnerCollateral(owner, capital.address, owner.account.address)).principal
 		const keeperWallet = await getERC20Balance(owner, token, owner.account.address)
-		expect(before[1]).toBe(200n * unit)
-		// Holding fees released demand before reporting. Removing unbacked commitment uses that
-		// spare commitment, so the fully vested reward is proportional to the residual.
+		expect(before.commitment).toBe(200n * unit)
+		// Holding fees released demand before reporting. The quote uses that
+		// spare commitment to price the reward and cuts the same fraction as the fill.
 		const [, total] = await owner.readContract({ ...capital, functionName: 'totals' })
 		const demand = await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
-		const outstanding = before[1] - (total - demand)
+		const outstanding = before.commitment - (total - demand)
 		expect(outstanding).toBeGreaterThan(100n * unit)
-		expect(outstanding).toBeLessThan(before[1])
-		const reward = (before[0] * 100n * unit) / outstanding
+		expect(outstanding).toBeLessThan(before.commitment)
+		const required = await owner.readContract({ ...capital, functionName: 'requiredRep', args: [outstanding, 10_000n] })
+		const capped = 2n * (required - before.principal)
+		expect(capped).toBeLessThan(before.principal)
+		const price = await readLedgerPrice(owner, capital.address, 'conservative')
+		const multiplier = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
+		const full = outstanding - ((((before.principal - capped) * 10_000n) / multiplier) * unit) / price
+		expect(full).toBeGreaterThan(100n * unit)
+		const reward = (capped * 100n * unit) / full
 		await writeContractAndWait(owner, async () => owner.sendTransaction(await takeoverRequest(owner, capital.address, target.positionId, 100n * unit, 0n, 0n)))
 		const after = await readOwnerCollateral(owner, capital.address, reporter.account.address)
-		expect(after[0]).toBe(before[0] - reward)
-		expect(after[1]).toBe(outstanding - 100n * unit)
-		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(keeperPrincipal + reward)
+		expect(after.principal).toBe(before.principal - reward)
+		expect(after.commitment).toBe(before.commitment - 100n * unit - ((total - demand) * 100n * unit) / full)
+		expect((await readOwnerCollateral(owner, capital.address, owner.account.address)).principal).toBe(keeperPrincipal + reward)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperWallet)
 		expect(await deposits()).toEqual(local)
 		expect(await escrow()).toBe(totalEscrow)
@@ -162,12 +178,12 @@ describe('Statoblast: native fork reporter registration', () => {
 		await fixture.base.mockWindow.setTime(end + 1n)
 		const reporterBefore = await getERC20Balance(owner, token, reporter.account.address)
 		const keeperBefore = await getERC20Balance(owner, token, owner.account.address)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...pool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [claim]] }))
-		await writeContractAndWait(reporter, () => reporter.writeContract({ ...pool, functionName: 'withdrawFromEscalationGame', args: [1, [0n]] }))
+		await writeContractAndWait(owner, () => submitDepositClaims(owner, pool.address, 1, [claim]))
+		await writeContractAndWait(reporter, () => submitDepositClaims(reporter, pool.address, 1, [0n]))
 		expect(await getERC20Balance(owner, token, reporter.account.address)).toBe(reporterBefore + totalEscrow)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperBefore)
 		expect(await escrow()).toBe(0n)
-		await expect(owner.writeContract({ ...pool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [claim]] })).rejects.toThrow('Deposit settled')
+		await expect(submitDepositClaims(owner, pool.address, 1, [claim])).rejects.toThrow('Deposit settled')
 	})
 
 	test.each([false, true])('#1689 public share quote matches same-block redemption after fees (stale: %s)', async stale => {
@@ -207,7 +223,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		const game = await prepareReport()
 		await activateUnrelatedFork(true)
 		expect(await fixture.owner().readContract({ abi: gameArtifact.abi, address: game, functionName: 'getFinalQuestionResolution' })).toBe(3n)
-		await expect(fixture.other().writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] })).rejects.toThrow()
+		await expect(submitDepositClaims(fixture.other(), sourcePool(), 1, [0n])).rejects.toThrow('Question not final')
 	})
 
 	test('a reporter claim finalized before a fork stays live and withdrawable in its parent', async () => {
@@ -219,7 +235,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		await createQuestion(owner, question, fixture.base.outcomes)
 		await approveToken(owner, getRepTokenAddress(fixture.base.genesisUniverse), getZoltarAddress())
 		await forkUniverse(owner, fixture.base.genesisUniverse, getQuestionId(question, fixture.base.outcomes))
-		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] }))
+		await writeContractAndWait(fixture.other(), () => submitDepositClaims(fixture.other(), sourcePool(), 1, [0n]))
 	})
 
 	test('the child game replaces the live reporter source as it starts with the source game', async () => {

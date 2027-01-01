@@ -257,9 +257,9 @@ describe('contract operation classification', () => {
 		expect(zoltarAbi.find(item => item.type === 'event' && item.name === 'MigrationRepSplit')).toMatchObject({
 			inputs: [
 				{ indexed: true, name: 'migrator', type: 'address' },
-				{ indexed: true, name: 'universeId', type: 'uint248' },
+				{ indexed: true, name: 'universeId', type: 'uint256' },
 				{ indexed: false, name: 'outcomeIndex', type: 'uint256' },
-				{ indexed: true, name: 'childUniverseId', type: 'uint248' },
+				{ indexed: true, name: 'childUniverseId', type: 'uint256' },
 				{ indexed: false, name: 'amountAttoRep', type: 'uint256' },
 				{ indexed: false, name: 'childMigrationRepAmountAttoRep', type: 'uint256' },
 			],

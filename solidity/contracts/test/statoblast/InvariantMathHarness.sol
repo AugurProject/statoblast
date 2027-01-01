@@ -31,8 +31,8 @@ contract InvariantMathHarness {
 		return SecurityPoolSettlementMath.feeBudget(questionUnits, supply, minimumRate, ScaledNetCash.wrap(netCash), units);
 	}
 
-	function requiredCash(uint256 units, uint256 numerator, uint256 denominator, uint256 remainder) external pure returns (uint256) {
-		return SecurityPoolSettlementMath.requiredCash(units, numerator, denominator, remainder);
+	function requiredCollateral(uint256 units, uint256 numerator, uint256 denominator, uint256 remainder) external pure returns (uint256) {
+		return SecurityPoolSettlementMath.requiredCollateral(units, numerator, denominator, remainder);
 	}
 
 	function conservativePrice(uint256 price, uint256 uncertainty) external pure returns (uint256) {

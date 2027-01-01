@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from 'bun:test'
 import { decodeFunctionData, getAddress, parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { createBlockWithTimestamp, createMulticallStub, createReadContractStub, createMockReadClient, createMockWriteClient, asWriteClient } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { loadMaximumTradingMintAmount, loadTradingCollateral, quoteTradingCollateral, createCompleteSetInQuestionLedger, redeemCompleteSetInQuestionLedger, redeemSharesInQuestionLedger, migrateSharesFromUniverse, requireCanonicalSecurityPoolOf } from '@zoltar/ui-statoblast-shared/protocol/trading.js'
+import { getMulticall3Address } from '@zoltar/ui-zoltar-shared/protocol/zoltarDeploymentHelpers.js'
 import { approveErc20 } from '@zoltar/ui-zoltar-shared/protocol/tokenActions.js'
 import type { TransactionPlanStep, TransactionRequestPreview } from '@zoltar/ui-core-shared/wallet/chainBackend.js'
 
@@ -14,13 +15,14 @@ function mintShareQuote(shares: () => bigint, fee = () => 0n, capacity = 10n ** 
 	return createMulticallStub(({ contracts, blockNumber }) => {
 		expect(blockNumber).toBe(1n)
 		expect(contracts.map(contract => [contract.address, contract.functionName])).toEqual([
+			[getMulticall3Address(), 'aggregate3'],
 			[pool, 'refreshSecurityPoolFees'],
 			[securityPool, 'purchasePreview'],
 			[pool, 'rawCollateralToAttoShares'],
 			[securityPool, 'availableMintCapacity'],
 		])
-		if (expectedArgs !== undefined) expect(contracts[1]?.args).toEqual(expectedArgs)
-		return [undefined, [fee(), 0n, true], shares(), capacity]
+		if (expectedArgs !== undefined) expect(contracts[2]?.args).toEqual(expectedArgs)
+		return [undefined, undefined, [fee(), 0n, true], shares(), capacity]
 	})
 }
 
@@ -30,7 +32,7 @@ function mintClient(send: Parameters<typeof createMockWriteClient>[0], currentTi
 		...asWriteClient(
 			createMockWriteClient(send, async request => {
 				if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-				if (request.functionName === 'collateralCustody') return securityPool
+				if (request.functionName === 'collateralCustody' || request.functionName === 'underwriterLedger') return securityPool
 				if (request.functionName === 'balanceOf' || request.functionName === 'allowance') return 10n ** 21n
 				if (request.functionName === 'escalationGame') return zeroAddress
 				if (request.functionName === 'shareToken') return pool
@@ -73,7 +75,7 @@ void describe('complete-set mint submission', () => {
 })
 
 const securityPool = getAddress('0x00000000000000000000000000000000000000b1')
-const securityPoolMintAbi = parseAbi(['function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintEth,address recipient,uint256 minimumShares,uint256 maximumFee)'])
+const securityPoolMintAbi = parseAbi(['function createCompleteSet(uint256 universeId,uint256 questionId,uint256 mintEth,address recipient,uint256 minimumShares,uint256 maximumFee)'])
 
 test.each(['winning shares', 'complete sets'] as const)('%s redemption limits fee drift and expires after 20 minutes', async operation => {
 	const unit = 10n ** 18n
@@ -230,7 +232,7 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 			...asWriteClient(
 				createMockWriteClient(send, async request => {
 					if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-					if (request.functionName === 'collateralCustody') return securityPool
+					if (request.functionName === 'collateralCustody' || request.functionName === 'underwriterLedger') return securityPool
 					if (request.functionName === 'balanceOf') return walletBalance
 					if (request.functionName === 'allowance') return 10n ** 21n
 					reads.push(request.functionName)
@@ -305,7 +307,7 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 			await expect(createCompleteSetInQuestionLedger(client, pool, 100n)).rejects.toThrow('Could not verify how this market’s security pool was created.')
 			expect(send).toHaveBeenCalledTimes(1)
 		} else {
-			await expect(createCompleteSetInQuestionLedger(client, pool, 100n)).rejects.toThrow('Insufficient shared REP')
+			await expect(createCompleteSetInQuestionLedger(client, pool, 100n)).rejects.toThrow('Not enough capacity')
 			expect(send).not.toHaveBeenCalled()
 		}
 	})
@@ -436,11 +438,11 @@ test('Max, quote and submission use capacity reopened by holding fees at one blo
 			expect(blockNumber).toBe(1n)
 			const names = contracts.map(contract => contract.functionName)
 			if (!names.includes('refreshSecurityPoolFees')) return [10n ** 18n, 0n]
-			expect(names[0]).toBe('refreshSecurityPoolFees')
-			if (names.includes('balanceOf')) return [undefined, 10n ** 18n, capacity]
-			if (allowFailure) return [undefined, [fee, 0n, true], capacity].map(result => ({ status: 'success', result }))
-			expect(names).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
-			return [undefined, [fee, 0n, true], shares, capacity]
+			expect(names.slice(0, 2)).toEqual(['aggregate3', 'refreshSecurityPoolFees'])
+			if (names.includes('balanceOf')) return [undefined, undefined, 10n ** 18n, capacity]
+			if (allowFailure) return [undefined, undefined, [fee, 0n, true], capacity].map(result => ({ status: 'success', result }))
+			expect(names).toEqual(['aggregate3', 'refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
+			return [undefined, undefined, [fee, 0n, true], shares, capacity]
 		}),
 	}
 	const funding = await loadTradingCollateral(client, pool, pool)
@@ -449,7 +451,7 @@ test('Max, quote and submission use capacity reopened by holding fees at one blo
 	await createCompleteSetInQuestionLedger(client, pool, amount)
 	// Exhausting the remaining capacity prevents another purchase.
 	capacity = 0n
-	await expect(createCompleteSetInQuestionLedger(client, pool, amount)).rejects.toThrow('Insufficient shared REP')
+	await expect(createCompleteSetInQuestionLedger(client, pool, amount)).rejects.toThrow('Not enough capacity')
 	expect(await loadMaximumTradingMintAmount(client, funding, pool)).toBeUndefined()
 	expect(send).toHaveBeenCalledTimes(1)
 })

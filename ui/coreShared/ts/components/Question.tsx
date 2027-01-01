@@ -10,7 +10,6 @@ import { OutcomeChipRow } from './OutcomeChipRow.js'
 import { TimestampValue } from '../components/TimestampValue.js'
 import { appendInvalidOutcomeLabelIfMissing, isInvalidOutcomeLabel } from '../lib/outcomeLabels.js'
 import { getMarketTypeLabel } from '../lib/marketType.js'
-import * as marketTypeCopy from '../copy/marketType.js'
 import { formatScalarDisplayValue } from '../lib/scalarOutcome.js'
 import type { ForkQuestionDetails, MarketDetails } from '../types/contracts.js'
 import { WorkflowSubsection } from './WorkflowSubsection.js'
@@ -62,8 +61,7 @@ function getQuestionDescription(question: Pick<MarketDetails, 'description'>) {
 
 function getDisplayedOutcomes(question: ForkQuestionDetails) {
 	if (question.outcomesComplete === false) return question.outcomeLabels
-	const outcomes = question.outcomeLabels.length === 0 ? [marketTypeCopy.scalar] : question.outcomeLabels
-	return appendInvalidOutcomeLabelIfMissing(outcomes)
+	return appendInvalidOutcomeLabelIfMissing(question.outcomeLabels)
 }
 
 function getDisplayRange(question: Pick<MarketDetails, 'displayValueMin' | 'displayValueMax' | 'answerUnit'>) {
@@ -90,7 +88,7 @@ function getQuestionSummaryFields(question: ForkQuestionDetails, showEndTime: bo
 		),
 	})
 
-	if (question.marketType === 'scalar' && question.numTicks !== undefined) fields.push({ kind: 'text', label: commonCopy.ticks, value: question.numTicks.toString() })
+	if (question.numTicks !== undefined && (question.marketType === 'scalar' || question.numTicks > 1n)) fields.push({ kind: 'text', label: commonCopy.ticks, value: question.numTicks.toString() })
 	if (question.marketType === 'scalar') {
 		if (question.displayValueMin !== undefined && question.displayValueMax !== undefined && question.answerUnit !== undefined)
 			fields.push({ kind: 'text', label: commonCopy.displayRange, value: getDisplayRange({ displayValueMin: question.displayValueMin, displayValueMax: question.displayValueMax, answerUnit: question.answerUnit }) })
@@ -204,19 +202,9 @@ export function Question({ abbreviateIdentifier = false, additionalMetrics, clas
 		label: outcome,
 		tone: isInvalidOutcomeLabel(outcome) ? ('warning' as const) : ('default' as const),
 	}))
-	const scalarFields =
-		question.marketType !== 'scalar'
-			? []
-			: [
-					{
-						label: commonCopy.ticks,
-						value: question.numTicks.toString(),
-					},
-					{
-						label: commonCopy.displayRange,
-						value: getDisplayRange(question),
-					},
-				]
+	const resolutionFields: { label: string; value: string }[] = []
+	if (question.marketType === 'scalar' || question.numTicks > 1n) resolutionFields.push({ label: commonCopy.ticks, value: question.numTicks.toString() })
+	if (question.marketType === 'scalar') resolutionFields.push({ label: commonCopy.displayRange, value: getDisplayRange(question) })
 
 	if (variant === 'preview')
 		return (
@@ -247,7 +235,7 @@ export function Question({ abbreviateIdentifier = false, additionalMetrics, clas
 						</div>
 					) : undefined}
 				</div>
-				{showIdentifier || scalarFields.length > 0 ? (
+				{showIdentifier || resolutionFields.length > 0 ? (
 					<div className='question-preview-meta'>
 						{showIdentifier ? (
 							<div className='question-preview-meta-item question-preview-meta-item-primary-id'>
@@ -257,7 +245,7 @@ export function Question({ abbreviateIdentifier = false, additionalMetrics, clas
 								</strong>
 							</div>
 						) : undefined}
-						{scalarFields.map(field => (
+						{resolutionFields.map(field => (
 							<div className='question-preview-meta-item' key={field.label}>
 								<span className='question-preview-meta-label'>{field.label}</span>
 								<strong>{field.value}</strong>

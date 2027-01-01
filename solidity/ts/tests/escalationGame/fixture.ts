@@ -1,6 +1,6 @@
 import assert from '../../testSupport/simulator/utils/assert'
 import { beforeAll, beforeEach } from 'bun:test'
-import { decodeEventLog, encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, encodeDeployData, type Address, type ContractFunctionParameters, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import type { AnvilWindowEthereum } from '../../testSupport/simulator/AnvilWindowEthereum'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
@@ -8,11 +8,16 @@ import { TEST_ADDRESSES, MAX_UINT256 } from '../../testSupport/simulator/utils/c
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { deployStandaloneEscalationGame, depositIdOf, getDisputeBacking, getEscrowedRepByVault, getStartTime, readCarryTotal, readIsDepositConsumed, readTimeSinceStartFromAttritionCost, toGameNativeTime } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { ensureZoltarDeployed, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { ensureInfraDeployed } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { statoblast_escalation_EscalationGame_EscalationGame, ReputationToken_ReputationToken, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as escalationGameProofTestPoolArtifact, test_statoblast_FalseReturningERC20_FalseReturningERC20 } from '../../types/contractArtifact'
+import { statoblast_escalation_EscalationGame_EscalationGame, ReputationToken_ReputationToken, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as escalationGameProofTestPoolArtifact } from '../../types/contractArtifact'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
 import { FRESH_FORK_RESPONSE_PERIOD, NO_FORK_CARRY, requireContractAddress, type ForkCarry, type LocalAccountingDeposit, createEscalationGameCarryHelpers } from './carryHelpers'
+
+const gameAbi = statoblast_escalation_EscalationGame_EscalationGame.abi
+type GameAbi = typeof gameAbi
+type GameView = Extract<GameAbi[number], { type: 'function'; stateMutability: 'view' | 'pure' }>['name']
 
 export function useEscalationGameFixture() {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
@@ -32,7 +37,7 @@ export function useEscalationGameFixture() {
 		return deployment
 	}
 
-	async function deployEscalationGameWithProofPool(repTokenAddress: Address = getRepTokenAddress(0n)) {
+	async function deployEscalationGameWithProofPool() {
 		const testQuestionLedgerAddress = await deployProofTestQuestionLedger()
 		await writeContractAndWait(
 			client,
@@ -44,7 +49,7 @@ export function useEscalationGameFixture() {
 					args: [testQuestionLedgerAddress, MAX_UINT256],
 				}),
 		)
-		const escalationGameAddress = await deployStandaloneEscalationGame(client, testQuestionLedgerAddress, repTokenAddress)
+		const escalationGameAddress = await deployStandaloneEscalationGame(client, testQuestionLedgerAddress)
 		questionLedgerByEscalationGame.set(escalationGameAddress, testQuestionLedgerAddress)
 		await writeContractAndWait(
 			client,
@@ -72,23 +77,15 @@ export function useEscalationGameFixture() {
 		return requireContractAddress(testQuestionLedgerDeploymentReceipt.contractAddress, 'proof test question ledger deployment address')
 	}
 
-	async function deployFalseReturningToken() {
-		const tokenDeploymentHash = await client.sendTransaction({
-			data: encodeDeployData({
-				abi: test_statoblast_FalseReturningERC20_FalseReturningERC20.abi,
-				bytecode: `0x${test_statoblast_FalseReturningERC20_FalseReturningERC20.evm.bytecode.object}`,
-			}),
-		})
-		const tokenDeploymentReceipt = await client.waitForTransactionReceipt({ hash: tokenDeploymentHash })
-		return requireContractAddress(tokenDeploymentReceipt.contractAddress, 'false-returning token deployment address')
-	}
+	/** Reads one view of an escalation game. */
+	const readGame = async <TFunctionName extends GameView>(game: Address, functionName: TFunctionName, args?: ContractFunctionParameters<GameAbi, TFunctionName>['args']) => await client.readContract({ abi: gameAbi, address: game, functionName, args })
 
 	const startEscalation = async (escalationGameAddress: Address, startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint) =>
 		await writeContractAndWait(
 			client,
 			async () =>
 				await client.writeContract({
-					abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
+					abi: gameAbi,
 					address: escalationGameAddress,
 					functionName: 'start',
 					args: [startBondAttoRep, nonDecisionThresholdAttoRep],
@@ -105,7 +102,7 @@ export function useEscalationGameFixture() {
 			client,
 			async () =>
 				await client.writeContract({
-					abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
+					abi: gameAbi,
 					address: escalationGameAddress,
 					functionName: 'startFromFork',
 					args: [startBondAttoRep, nonDecisionThresholdAttoRep, fixedQuestionOutcome, false, source],
@@ -158,7 +155,8 @@ export function useEscalationGameFixture() {
 
 	/** Resumes the continuation if needed and moves past the curve time at which it costs `targetAttritionCost`. */
 	const advanceForkContinuationPastStart = async (escalationGameAddress: Address, targetAttritionCost = reportBond + 1n) => {
-		if (!(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'forkResumed' }))) await resumeEscalationFromFork(escalationGameAddress)
+		const harnessResumedAt = await client.readContract({ abi: escalationGameProofTestPoolArtifact.abi, address: requireQuestionLedger(escalationGameAddress), functionName: 'resumedAt' })
+		if (BigInt(harnessResumedAt) === 0n) await resumeEscalationFromFork(escalationGameAddress)
 		const elapsedAtTargetCost = await readTimeSinceStartFromAttritionCost(client, escalationGameAddress, targetAttritionCost)
 		const elapsedAtResume = await client.readContract({ abi: escalationGameProofTestPoolArtifact.abi, address: requireQuestionLedger(escalationGameAddress), functionName: 'continuationElapsed' })
 		const resumedAt = await readContinuationResumedAt(escalationGameAddress)
@@ -167,7 +165,7 @@ export function useEscalationGameFixture() {
 		await mockWindow.setTime(resumedAt + elapsedAfterResume + 1n)
 	}
 
-	const depositOnOutcomeViaProofTestQuestionLedger = async (testQuestionLedgerAddress: Address, depositor: Address, outcome: QuestionOutcome, amountAttoRep: bigint) =>
+	const depositOnOutcome = async (testQuestionLedgerAddress: Address, depositor: Address, outcome: QuestionOutcome, amountAttoRep: bigint) =>
 		await writeContractAndWait(
 			client,
 			async () =>
@@ -199,68 +197,42 @@ export function useEscalationGameFixture() {
 
 		// Every active deposit is still unconsumed and readable from the game's own deposit list.
 		for (const deposit of deposits) {
-			const stored = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'getDeposit', args: [QuestionOutcome.Yes, deposit.depositIndex] })
+			const stored = await readGame(escalationGameAddress, 'getDeposit', [QuestionOutcome.Yes, deposit.depositIndex])
 			assert.strictEqual(stored.depositor, deposit.vault, 'stored deposit should keep its depositor')
 			assert.strictEqual(stored.amountAttoRep, deposit.amountAttoRep, 'stored deposit should keep its accepted amount')
 			if (deposit.carryActive) assert.strictEqual(await readIsDepositConsumed(client, escalationGameAddress, depositIdOf(escalationGameAddress, QuestionOutcome.Yes, deposit.depositIndex)), false, 'active deposit should be unconsumed')
 		}
 	}
 
-	// Claims `originGame`'s deposit `depositIndex` on `outcome`, carried into the ledger's continuation game.
-	const claimCarriedDepositViaTestQuestionLedger = async (testQuestionLedgerAddress: Address, originGame: Address, outcome: QuestionOutcome, depositIndex: bigint) =>
-		await writeContractAndWait(
-			client,
-			async () =>
-				await client.writeContract({
-					abi: escalationGameProofTestPoolArtifact.abi,
-					address: testQuestionLedgerAddress,
-					functionName: 'claimCarriedDeposit',
-					args: [originGame, outcome, depositIndex],
-				}),
-		)
+	/** Claims `originGame`'s deposit `depositIndex` on `outcome`, carried into the ledger's continuation game. */
+	const claimCarriedDeposit = async (questionLedger: Address, originGame: Address, outcome: QuestionOutcome, depositIndex: bigint) => await writeContractAndWait(client, () => submitDepositClaims(client, questionLedger, outcome, [{ originGame, depositIndex }]))
 
-	// Settles one local deposit through the question ledger's `claimLocalDeposit(depositIndex, outcome)` path.
-	const claimLocalDepositViaTestQuestionLedger = async (testQuestionLedgerAddress: Address, depositIndex: bigint, outcome: QuestionOutcome) =>
-		await writeContractAndWait(
-			client,
-			async () =>
-				await client.writeContract({
-					abi: escalationGameProofTestPoolArtifact.abi,
-					address: testQuestionLedgerAddress,
-					functionName: 'claimLocalDeposit',
-					args: [depositIndex, outcome],
-				}),
-		)
+	/** Claims deposit `depositIndex` that the ledger's own game accepted on `outcome`. */
+	const claimLocalDeposit = async (questionLedger: Address, depositIndex: bigint, outcome: QuestionOutcome) => await writeContractAndWait(client, () => submitDepositClaims(client, questionLedger, outcome, [depositIndex]))
 
-	const depositOnOutcomeViaTestQuestionLedger = async (testQuestionLedgerAddress: Address, depositor: Address, outcome: QuestionOutcome, amountAttoRep: bigint) =>
-		await writeContractAndWait(
-			client,
-			async () =>
-				await client.writeContract({
-					abi: escalationGameProofTestPoolArtifact.abi,
-					address: testQuestionLedgerAddress,
-					functionName: 'depositOnOutcome',
-					args: [depositor, outcome, amountAttoRep],
-				}),
-		)
+	/** The names of the events `game` emitted in transaction `hash`, in order. */
+	const readGameEventNames = async (hash: Hash, game: Address) => {
+		const receipt = await client.waitForTransactionReceipt({ hash })
+		return receipt.logs
+			.filter(log => log.address.toLowerCase() === game.toLowerCase())
+			.flatMap(log => {
+				try {
+					return [decodeEventLog({ abi: gameAbi, data: log.data, topics: log.topics }).eventName]
+				} catch (error) {
+					if (!isIgnorableLogDecodeError(error)) throw error
+					return []
+				}
+			})
+	}
 
 	const claimWinningDepositAndReadClaimLog = async (testQuestionLedgerAddress: Address, depositIndex: bigint, outcome: QuestionOutcome) => {
-		const claimHash = await writeContractAndWait(
-			client,
-			async () =>
-				await client.writeContract({
-					abi: escalationGameProofTestPoolArtifact.abi,
-					address: testQuestionLedgerAddress,
-					functionName: 'claimLocalDeposit',
-					args: [depositIndex, outcome],
-				}),
-		)
+		const claimHash = await claimLocalDeposit(testQuestionLedgerAddress, depositIndex, outcome)
 		const receipt = await client.waitForTransactionReceipt({ hash: claimHash })
 		const claimLog = receipt.logs
 			.map(log => {
 				try {
 					return decodeEventLog({
-						abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
+						abi: gameAbi,
 						data: log.data,
 						topics: log.topics,
 					})
@@ -295,13 +267,13 @@ export function useEscalationGameFixture() {
 		get client() {
 			return client
 		},
+		readGame,
 		reportBond,
 		nonDecisionThresholdAttoRep,
 		recursiveResolutionTargetCost,
 		deployEscalationGameTestQuestionLedger,
 		deployEscalationGameWithProofPool,
 		deployProofTestQuestionLedger,
-		deployFalseReturningToken,
 		startEscalation,
 		startEscalationFromFork,
 		resumeEscalationFromFork,
@@ -309,12 +281,13 @@ export function useEscalationGameFixture() {
 		fundEscalationGame,
 		advanceForkContinuationPastStart,
 		readContinuationResumedAt,
-		depositOnOutcomeViaProofTestQuestionLedger,
+		depositOnOutcome,
+		readGameEventNames,
 		assertEscrowAccounting,
 		assertLocalYesAccountingModel,
-		claimCarriedDepositViaTestQuestionLedger,
-		claimLocalDepositViaTestQuestionLedger,
-		depositOnOutcomeViaTestQuestionLedger,
+		claimCarriedDeposit,
+		claimLocalDeposit,
+		// Name still used by ../escalationMathParity.test.ts.
 		claimWinningDepositAndReadClaimLog,
 		...carryHelpers,
 	}

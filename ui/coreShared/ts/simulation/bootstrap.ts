@@ -70,7 +70,7 @@ async function deployContract(writeClient: WriteClient, address: Address, label:
 }
 
 function getZoltarUniverseBaseSlot(universeId: bigint) {
-	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [universeId, ZOLTAR_UNIVERSES_SLOT])))
+	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [universeId, ZOLTAR_UNIVERSES_SLOT])))
 }
 
 async function seedAccountBalances(memoryClient: TevmLikeClient, accounts: readonly Address[], onProgress?: BootstrapProgressHandler) {

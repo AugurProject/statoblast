@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { readForkLabel } from '@zoltar/ui-statoblast-shared/protocol/securityPoolFork.js'
 import { keccak256, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { createBlockWithTimestamp, createMulticallStub } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
@@ -48,27 +49,26 @@ test('saved questions and pools share a block-pinned fork read before reading ea
 					case 'universes':
 						expect(call.address).toBe(infrastructure.zoltar)
 						return result([8n, 1n, 0n, zeroAddress, 0n])
-					case 'getForkChoiceDeadline':
+					case 'getForkSchedule':
 						// The second pool's own branch is not ready yet, so its coordinator reports no window.
 						expect([controller, secondController]).toContain(call.address)
 						expect(call.args).toEqual([0n])
-						return result(call.address === controller ? 20n : 0n)
+						return result({ choiceDeadline: call.address === controller ? 20n : 0n })
 					case 'forkController':
 						return result(call.address === pool ? controller : secondController)
 					case 'choices':
 						expect(call.args).toEqual([0n, owner])
 						return result([2n, call.address === controller])
-					case 'getAnswerOptionName':
+					case 'questions':
+						return result(['Fork', '', 0n, 0n, 1n, 0n, 0n, ''])
+					case 'getOutcomeLabel':
 						expect(call.args).toEqual([1n, 2n])
 						return result('No')
 					case 'getChildUniverseId':
 						return result(7n)
-					case 'branches':
+					case 'getBranchStatus':
 						expect(call.address).toBe(controller)
-						return result([0n, 2n, 0n, 0n, 0n, true, false, zeroAddress, 0n])
-					case 'isReady':
-						expect(call.address).toBe(controller)
-						return result(false)
+						return result({ stage: 1n, parent: 0n, outcome: 2n })
 					case 'annualFeeBps':
 					case 'minimumPurchaseFeeRawCollateral':
 						return result(0n)
@@ -94,11 +94,36 @@ test('saved questions and pools share a block-pinned fork read before reading ea
 	])
 	expect(batches.flat().filter(call => call === 'universes')).toHaveLength(1)
 	expect(rows[1]?.forkChoiceDeadline).toBeUndefined()
-	expect(batches.flat().filter(call => call === 'getForkChoiceDeadline')).toHaveLength(2)
-	expect(batches.findIndex(batch => batch.includes('getForkChoiceDeadline'))).toBe(batches.findIndex(batch => batch.includes('choices')))
+	expect(batches.flat().filter(call => call === 'getForkSchedule')).toHaveLength(2)
+	expect(batches.findIndex(batch => batch.includes('getForkSchedule'))).toBe(batches.findIndex(batch => batch.includes('choices')))
 	expect(batches.findIndex(batch => batch.includes('forkController'))).toBeGreaterThan(batches.findIndex(batch => batch.includes('isSecurityPool')))
 	expect(batches.findIndex(batch => batch.includes('choices'))).toBeGreaterThan(batches.findIndex(batch => batch.includes('forkController')))
 	expect(decodeWatchlistRows(rows)?.[0]).toMatchObject({ forkChoiceOutcome: 'No', forkChildUniverse: 7n, forkBranchStarted: false })
+})
+
+test.each([
+	{ reached: false, outcome: 3, key: 'none', end: 40n },
+	{ reached: true, outcome: 3, key: 'none', end: undefined },
+	{ reached: true, outcome: 1, key: 'yes', end: 40n },
+])('a saved question has a response end unless its dispute is undecided (%o)', async ({ reached, outcome, key, end }) => {
+	const values: Readonly<Record<string, unknown>> = {
+		isSecurityPool: true,
+		getQuestionLedger: ledger,
+		universes: [0n, 0n, 0n, zeroAddress, 0n],
+		escalationGame: otherLedger,
+		questions: ['Saved question', '', 0n, 4n],
+		getQuestionOutcome: outcome,
+		getEscalationGameEndDate: 40n,
+		forkContinuation: key !== 'none',
+		hasReachedNonDecision: reached,
+	}
+	const client = testDouble<Parameters<typeof loadWatchlistRows>[0]>({
+		getBlock: async () => ({ ...createBlockWithTimestamp(10n), number: 15n, hash }),
+		multicall: createMulticallStub(({ contracts }) => contracts.map(call => ({ status: 'success', result: values[call.functionName] ?? zeroAddress }))),
+	})
+	const [row] = await loadWatchlistRows(client, [{ kind: 'question', id: `${pool}:1`, pool, questionId: 1n }], 0n, undefined, MAINNET_NETWORK_PROFILE)
+	expect(row).toMatchObject({ nonDecision: reached, question: { questionOutcome: key } })
+	expect(row?.escalationEnd).toBe(end)
 })
 
 for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'position-failed', 'pool-partial', 'rounding'] as const) {
@@ -125,9 +150,8 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 						case 'accountOf':
 							expect(call.address).toBe(otherLedger)
 							expect(call.args).toEqual([1n])
-							return state === 'position-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ owner, rep: state === 'rounding' ? 20n : 40n, commitment: state === 'rounding' ? 4n : 20n, releasedRep: 60n })
-						case 'ownerConservativePrice':
-							expect(call.args).toEqual([owner])
+							return state === 'position-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ owner, rep: state === 'rounding' ? 20n : 40n, commitment: state === 'rounding' ? 4n : 20n })
+						case 'repairPrice':
 							return success(state === 'rounding' ? 10n ** 18n / 3n + 1n : 10n ** 18n)
 						case 'securityMultiplierBps':
 							return success(state === 'rounding' ? 10500n : 10000n)
@@ -164,8 +188,20 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 		expect(capitalBatch).toHaveLength(state === 'public' ? 3 : 5)
 		expect(capitalBatch?.includes('ownerAccount')).toBe(state !== 'public')
 		const needsHealth = state === 'fresh' || state === 'rounding' || state === 'position-failed'
-		expect(calls.filter(name => name === 'ownerConservativePrice')).toHaveLength(needsHealth ? 1 : 0)
+		expect(calls.filter(name => name === 'repairPrice')).toHaveLength(needsHealth ? 1 : 0)
 		expect(calls.filter(name => name === 'securityMultiplierBps')).toHaveLength(needsHealth ? 1 : 0)
 		expect(calls.filter(name => name === 'accountOf')).toHaveLength(state === 'public' || state === 'owner-failed' || state === 'idle' ? 0 : 1)
 	})
 }
+
+test('fork choices format splits off-chain and tolerate unavailable labels', async () => {
+	const question = ['Fork', '', 0n, 1n, 2n, 0n, 0n, ''] as const
+	const labels = Array.from({ length: 31 }, (_, i) => 'Team ' + i)
+	const readLabel = async () => {
+		throw new Error('A split answer is not a label index')
+	}
+	const name = await readForkLabel(question, 2n, readLabel, async () => labels)
+	expect(name).toBe(labels.map((label, index) => label + (index < 2 ? ': 1' : ': 0')).join(', '))
+	expect(await readForkLabel(question, 2n, readLabel, async () => undefined)).toBeUndefined()
+	expect(await readForkLabel(question, 0n, readLabel, readLabel)).toBe('Invalid')
+})

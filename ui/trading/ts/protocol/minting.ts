@@ -4,7 +4,7 @@ import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import type { DeploymentConfiguration } from './config.js'
 import { collateralAsset, tokenFunded } from './collateral.js'
 import { securityPoolMintFee, securityPoolMintForQuotedBudget, securityPoolMintWithinBudget, type SecurityPoolMintFees } from '@zoltar/trading-shared/trading/securityPoolMint'
-import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as servicesArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
+import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
 import { loadCentralSecurityPoolQuestion } from '@zoltar/ui-statoblast-shared/protocol/securityPoolState.js'
 import type { PublicClient } from '@zoltar/core-shared/evm/ethereum'
 import type { LiveMarket } from './liveMarket.js'
@@ -38,7 +38,7 @@ export async function loadBudgetMintState(client: PublicClient, market: LiveMark
 	let estimatedResolutionFee = 0n
 	// The search accepts the last amount it quotes, so the latest estimate belongs to the returned cash.
 	const { cash, fee } = await securityPoolMintForQuotedBudget(budget, seed, async amount => {
-		const quote = await loadMintPurchaseQuote(client, market, central.collateralCustodyAddress, amount, blockNumber)
+		const quote = await loadMintPurchaseQuote(client, market, central, amount, blockNumber)
 		estimatedResolutionFee = quote.estimatedResolutionFee
 		return quote.fee
 	})
@@ -64,7 +64,7 @@ export async function requireTokenMintFunding(client: PublicClient, configuratio
 	if (block.number === undefined) throw new Error('A mined block is required to check collateral funding')
 	const blockNumber = block.number
 	const central = await loadCentralSecurityPoolQuestion(client, market.pool, blockNumber)
-	const fee = await client.readContract({ abi: servicesArtifact.abi, address: central.collateralCustodyAddress, functionName: 'purchaseQuote', args: [market.universeId, market.questionId, cash], blockNumber })
+	const { fee } = await loadMintPurchaseQuote(client, market, central, cash, blockNumber)
 	const required = cash + fee
 	if (required > budget) throw new Error('Purchase cost exceeds the approved budget; refresh the quote')
 	const address = collateralAsset(market).token

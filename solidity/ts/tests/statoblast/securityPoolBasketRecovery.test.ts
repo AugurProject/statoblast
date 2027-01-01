@@ -12,6 +12,7 @@ import {
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
+import { leftoverRepOf } from '../../testSupport/leftoverRep'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
@@ -20,7 +21,7 @@ import { settlementOf } from '../../testSupport/securityPoolModules'
 describe('Statoblast: native fork claim basket recovery', () => {
 	const fixture = useSecurityPoolFixture()
 
-	test.each([{ chosen: true }, { chosen: false }])('winning claims collect actual ETH without a child oracle or auction while forfeited REP is burned: $chosen', async ({ chosen }) => {
+	test.each([{ chosen: true }, { chosen: false }])('winning claims collect actual ETH without a child oracle or auction while claims receive no forfeited REP, chosen branch: $chosen', async ({ chosen }) => {
 		const { owner, other, base, securityPool } = fixture
 		await fixture.prepare()
 		await fixture.deposit(1_000n * unit, other())
@@ -41,8 +42,8 @@ describe('Statoblast: native fork claim basket recovery', () => {
 		await writeContractAndWait(owner(), () => owner().writeContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'prepareBranch', args: [base.genesisUniverse, 1n], gas: 16_777_216n }))
 		await writeContractAndWait(owner(), () => owner().writeContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'startBranch', args: [base.genesisUniverse, 1n], gas: 16_777_216n }))
 		await writeContractAndWait(owner(), () => owner().writeContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'activateBranch', args: [child] }))
-		const [, activatedAt] = await owner().readContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'clocks', args: [child] })
-		await writeContractAndWait(other(), () => other().writeContract({ abi: sharesArtifact.abi, address: shares, functionName: 'migrate', args: [base.genesisUniverse * 256n + 1n, [1n]] }))
+		const { activatedAt } = await owner().readContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'getBranchStatus', args: [child] })
+		await writeContractAndWait(other(), () => other().writeContract({ abi: sharesArtifact.abi, address: shares, functionName: 'migrate', args: [base.genesisUniverse, 1, [1n]] }))
 		const childPool = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'getQuestionLedger', args: [base.questionId, child] })
 		const capital = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'underwriterLedger', args: [child] })
 		const engine = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' })
@@ -54,6 +55,9 @@ describe('Statoblast: native fork claim basket recovery', () => {
 		const repOf = (holder: Address) => owner().readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [holder] })
 		// Forfeited backing never reaches settlement custody: claims hold collateral only.
 		for (const holder of [engine, coordinator]) expect(await repOf(holder)).toBe(0n)
+		// The other provider's REP belongs to the owner who chose the branch. Nobody chose the other case's branch, so all its REP is burned.
+		expect(await repOf(capital)).toBe(chosen ? 2_000n * unit : 0n)
+		expect(await leftoverRepOf(owner(), capital, owner().account.address)).toBe(chosen ? 1_000n * unit : 0n)
 		const repBefore = await repOf(other().account.address)
 		const cashBefore = await collateralBalance(owner(), fixture.securityPool, engine)
 		// The fork fixed this question in the child, so its claims redeem from the branch's activation.

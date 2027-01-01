@@ -13,12 +13,10 @@ function fixture() {
 	const values: Record<string, unknown> = {
 		lens: capital,
 		repairAuctions: auction,
-		branches: [0n, 1n, 0n, 0n, 0n, true, true, auction, 0n],
 		unclaimedRepairAuctionBids: 1n,
 		capital,
 		universeId: 42n,
 		priceFeed: zeroAddress,
-		opened: true,
 		finalized: true,
 		closesAt: 900n,
 		inventoryAttoRep: 10n * unit,
@@ -26,8 +24,6 @@ function fixture() {
 		lotRawCollateral: unit,
 		targetLots: 2n,
 		repGrid: 1n,
-		openingConservativePrice: unit,
-		minimumCollateralAttoRepPerLot: 2n * unit,
 		maximumBidAttoRepPerLot: 10n * unit,
 		maximumAdmissibleBidAttoRepPerLot: 10n * unit,
 		depositedRawCollateral: unit,
@@ -35,7 +31,7 @@ function fixture() {
 		bids: [owner, false, false, 1n, 3n * unit],
 		previewBid: { bidder: owner, filledLots: 1n, usedRawCollateral: unit, principalAttoRep: 10n * unit, refundRawCollateral: 0n },
 		repairAuctionPositions: [{ bidder: owner, principal: 10n * unit, commitment: unit, liquidationStarted: 0n, claimed: false, earnedRawCollateral: 7n }],
-		clearing: [10n * unit, 1n, unit, 10n * unit, false],
+		clearing: [10n * unit, 1n],
 	}
 	const scoped = new Map<string, unknown>()
 	const reads: { functionName: string; address: Address; blockNumber?: bigint | undefined }[] = []
@@ -75,6 +71,8 @@ test('branch auction loading authenticates the auction clone and custody modules
 	// A clone that binds other sale terms is not this branch's auction.
 	source.source.codes.set(auction, auctionCloneCode({ universeId: 42n, closesAt: 901n, inventoryAttoRep: 10n * unit, shortfallRawCollateral: 2n * unit }))
 	await expect(loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)).rejects.toThrow('Could not verify the code or linked addresses for the security pool auction.')
+	source.source.codes.set(auction, auctionCloneCode({ universeId: 42n, closesAt: 900n, inventoryAttoRep: 11n * unit, shortfallRawCollateral: 2n * unit }))
+	await expect(loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)).rejects.toThrow('Could not verify the code or linked addresses for the security pool auction.')
 })
 
 test('branch auction loading rejects an unregistered pool before reading its auction state', async () => {
@@ -97,18 +95,18 @@ test('branch auction loading rejects bids of another bidder', async () => {
 })
 
 test('branch auction loading rejects another fork route, ledger, custody authority or compiled runtime', async () => {
-	for (const [address, getter, value] of [
-		[auction, 'capital', token],
-		[capital, 'forkAuthority', token],
-		[capital, 'underwriterOperationsDelegate', token],
-		[capital, 'commitmentIndex', token],
-		[capital, 'feeStreams', token],
-		[capital, 'collateralCustody', token],
-		[securityPool, 'repairAuctionImplementation', token],
+	for (const [address, getter, message] of [
+		[auction, 'capital', 'Auction identities do not match the selected branch.'],
+		[capital, 'forkAuthority', 'Auction identities do not match the selected branch.'],
+		[capital, 'underwriterOperationsDelegate', 'The address holding auction collateral does not match this pool.'],
+		[capital, 'commitmentIndex', 'Could not verify the code or linked addresses for the pool capacity contract.'],
+		[capital, 'feeStreams', 'Could not verify the code or linked addresses for the pool fees contract.'],
+		[capital, 'collateralCustody', 'The address holding auction collateral does not match this pool.'],
+		[securityPool, 'repairAuctionImplementation', 'The address holding auction collateral does not match this pool.'],
 	] as const) {
 		const source = fixture()
-		source.set(address, getter, value)
-		await expect(loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)).rejects.toThrow()
+		source.set(address, getter, token)
+		await expect(loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)).rejects.toThrow(message)
 	}
 	for (const address of [auction, capital, modules.fork, index, modules.fees, modules.engine]) {
 		const source = fixture()

@@ -221,7 +221,7 @@ export const renderOperationsDetail = (deps: OperationsDetailDeps, response: Ope
 		addPanel(
 			'evidence',
 			operationsPanel('Escalation payouts', rows, claims['status'] === 'available' ? 'No unconsumed deposits at this tagged block.' : `Payout evidence unavailable: ${String(claims['reason'] ?? 'Awaiting claim sampling')}`, {
-				label: `Tagged REP payouts to the depositor’s wallet. Refresh after settlement.${claims['truncated'] === true ? ' First 250 positions shown.' : ''}`,
+				label: `Tagged REP payouts to the depositor’s wallet. Refresh after settlement.${claims['truncated'] === true ? ' Some positions are not shown.' : ''}`,
 			}),
 		)
 	}

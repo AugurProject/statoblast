@@ -17,7 +17,7 @@ export function securityPoolSettings() {
 	})
 }
 export function securityPoolObservation(): SecurityPoolObservation {
-	const position = { id: 1n, owner: targetAddress, batch: 0n, rep: 99n * unit, commitment: 100n * unit, maxHealthyPrice: unit - 1n, targetCommitment: 0n, liquidationStarted: 100n, reductionStatus: 'No pending reduction', stalledReduction: false }
+	const position = { id: 1n, owner: targetAddress, queued: false, rep: 99n * unit, commitment: 100n * unit, maxHealthyPrice: unit - 1n, targetCommitment: 0n, liquidationStarted: 100n, reductionStatus: 'No pending reduction', stalledReduction: false }
 	return {
 		selection: { address: securityPoolAddress, universeId: 0n },
 		selected: true,
@@ -34,7 +34,7 @@ export function securityPoolObservation(): SecurityPoolObservation {
 			chainId: 1,
 			blockNumber: 123n,
 			blockHash: `0x${'a'.repeat(64)}`,
-			timestamp: 3700n,
+			timestamp: 7300n,
 			securityPool: securityPoolAddress,
 			owner: ownerAddress,
 			universeId: 0n,
@@ -45,10 +45,9 @@ export function securityPoolObservation(): SecurityPoolObservation {
 			acceptedPrice: unit,
 			conservativePrice: unit,
 			liquidationPrice: unit,
-			ownerConservativePrice: unit,
 			oracleExposureLimitRawCollateral: 100n * unit,
 			securityMultiplierBps: 10_500n,
-			priceValidUntil: 5000n,
+			priceValidUntil: 8600n,
 			priceValid: true,
 			demandRawCollateral: 100n * unit,
 			totalPledgedAttoRep: 99n * unit,
@@ -56,8 +55,6 @@ export function securityPoolObservation(): SecurityPoolObservation {
 			healthyCommitmentRawCollateral: 0n,
 			availableMintCapacityRawCollateral: 0n,
 			totalFreeAttoRep: 0n,
-			currentBatch: 0n,
-			nextBatch: 1n,
 			forkTime: 0n,
 			forkChoiceDeadline: 0n,
 			forkRecapitalizationDeadline: 0n,

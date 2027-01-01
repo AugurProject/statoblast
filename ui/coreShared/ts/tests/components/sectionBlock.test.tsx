@@ -1,0 +1,53 @@
+import { installDomTestLifecycle } from '../testUtils/domTestLifecycle.js'
+import { describe, expect, test } from 'bun:test'
+import { SectionBlock } from '../../components/SectionBlock.js'
+import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
+
+describe('SectionBlock', () => {
+	const { trackRendered } = installDomTestLifecycle()
+
+	test('renders explicit visual hierarchy variants as classes', async () => {
+		trackRendered(
+			await renderIntoDocument(
+				<div>
+					<SectionBlock title='Surface' variant='surface'>
+						<p>Primary workspace</p>
+					</SectionBlock>
+					<SectionBlock title='Plain' variant='plain'>
+						<p>Structural section</p>
+					</SectionBlock>
+					<SectionBlock title='Embedded' variant='embedded'>
+						<p>Subsection</p>
+					</SectionBlock>
+					<SectionBlock title='Default'>
+						<p>Legacy default</p>
+					</SectionBlock>
+				</div>,
+			),
+		)
+
+		const sections = Array.from(document.body.querySelectorAll('.section-block'))
+		expect(sections.map(section => section.className)).toEqual(['section-block tone-default density-balanced surface', 'section-block tone-default density-balanced plain', 'section-block tone-default density-balanced embedded', 'section-block tone-default density-balanced default'])
+	})
+
+	test('marks the section root busy only when asked', async () => {
+		trackRendered(
+			await renderIntoDocument(
+				<div>
+					<SectionBlock title='Loading' busy>
+						<p>Loading rows</p>
+					</SectionBlock>
+					<SectionBlock title='Ready' busy={false}>
+						<p>Rows</p>
+					</SectionBlock>
+					<SectionBlock title='Static'>
+						<p>Never loads</p>
+					</SectionBlock>
+				</div>,
+			),
+		)
+
+		const sections = Array.from(document.body.querySelectorAll('.section-block'))
+		expect(sections.map(section => section.getAttribute('aria-busy'))).toEqual(['true', 'false', null])
+	})
+})

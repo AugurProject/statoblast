@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { getTransactionButtonState } from '@zoltar/ui-core-shared/tests/testUtils/transactionActionButton.js'
 import { OutcomeHolding } from '../../features/OutcomeHolding.js'
 import { MarketPosition } from '../../features/MarketPosition.js'
@@ -35,33 +36,26 @@ const market = liveMarketFixture({
 })
 
 describe('live portfolio scope', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
+	const { trackRendered } = installDomTestLifecycle({
 		url: 'http://localhost/#/portfolio',
 	})
 
 	test('describes a disabled portfolio wallet action', async () => {
-		const rendered = await renderIntoDocument(<LivePortfolio entries={[]} balanceState='disconnected' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={0n} walletAction={{ label: 'Connect wallet', disabled: true, onClick: () => undefined }} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LivePortfolio entries={[]} balanceState='disconnected' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={0n} walletAction={{ label: 'Connect wallet', disabled: true, onClick: () => undefined }} />))
 		expect(getTransactionButtonState(rendered.container, 'Connect wallet').reason).toBeTruthy()
 	})
 
 	test('describes why pair initialization is unavailable', async () => {
-		const rendered = await renderIntoDocument(<PairInitializationAction market={{ ...market, endTime: 1n }} nowSeconds={2n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<PairInitializationAction market={{ ...market, endTime: 1n }} nowSeconds={2n} />))
 		const button = rendered.container.querySelector('button:not([aria-label^="Copy"]):not(.favorite-toggle)')
 		expect(button?.getAttribute('aria-describedby')).toBeTruthy()
 	})
 
 	for (const state of ['disconnected', 'loading', 'error'] as const) {
 		test(`links to pool details without exposing token identity while balances are ${state}`, async () => {
-			const rendered = await renderIntoDocument(<LivePortfolio entries={[{ market, balances: undefined, error: state === 'error' ? 'RPC unavailable' : undefined }]} balanceState={state} balanceError={state === 'error' ? 'RPC unavailable' : undefined} retryBalances={async () => undefined} nowSeconds={0n} />)
-			cleanupRendered = rendered.cleanup
+			const rendered = trackRendered(
+				await renderIntoDocument(<LivePortfolio entries={[{ market, balances: undefined, error: state === 'error' ? 'RPC unavailable' : undefined }]} balanceState={state} balanceError={state === 'error' ? 'RPC unavailable' : undefined} retryBalances={async () => undefined} nowSeconds={0n} />),
+			)
 			expect(rendered.container.textContent).toContain(pool)
 			expect(rendered.container.querySelector(`a[href="#/security-pool/${pool}"]`)).not.toBeNull()
 			expect(rendered.container.textContent).not.toContain(shareToken)
@@ -73,8 +67,7 @@ describe('live portfolio scope', () => {
 	}
 
 	test('links a pool whose own balance read failed to its details without exposing token identity', async () => {
-		const rendered = await renderIntoDocument(<LivePortfolio entries={[{ market, balances: undefined, error: 'RPC unavailable' }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={0n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LivePortfolio entries={[{ market, balances: undefined, error: 'RPC unavailable' }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={0n} />))
 		expect(rendered.container.querySelector(`a[href="#/security-pool/${pool}"]`)).not.toBeNull()
 		expect(rendered.container.textContent).not.toContain(shareToken)
 		expect(rendered.container.textContent).not.toContain('Outcome token IDs')
@@ -82,8 +75,9 @@ describe('live portfolio scope', () => {
 	})
 
 	test('names the selected universe when no position is found, leads to Markets, and links to switching universe', async () => {
-		const rendered = await renderIntoDocument(<LivePortfolio entries={[{ market, balances: { scope: shareBalanceScope(market), yes: 0n, no: 0n, invalid: 0n, lp: 0n }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={0n} universeId={0n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(
+			await renderIntoDocument(<LivePortfolio entries={[{ market, balances: { scope: shareBalanceScope(market), yes: 0n, no: 0n, invalid: 0n, lp: 0n }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={0n} universeId={0n} />),
+		)
 		const empty = rendered.container.querySelector('.empty-state')
 		// The genesis universe is named without its raw identifier.
 		expect(empty?.querySelector('.empty-state-title')?.textContent).toBe('No positions in Augur v2 › Yes')
@@ -99,21 +93,22 @@ describe('live portfolio scope', () => {
 
 	test('renders separate balance groups for each exact QuestionLedger', async () => {
 		const secondMarket = { ...market, pool: secondPool, shareToken: secondShareToken, universeId: 8n, questionId: 10n, title: 'Second scoped portfolio' }
-		const firstBalances = { scope: { pool, shareToken, invalidTokenId: 1_792n, yesTokenId: 1_793n, noTokenId: 1_794n }, invalid: 3n * 10n ** 18n, yes: 1n * 10n ** 18n, no: 2n * 10n ** 18n, lp: 0n }
-		const secondBalances = { scope: { pool: secondPool, shareToken: secondShareToken, invalidTokenId: 2_048n, yesTokenId: 2_049n, noTokenId: 2_050n }, invalid: 6n * 10n ** 18n, yes: 4n * 10n ** 18n, no: 5n * 10n ** 18n, lp: 0n }
-		const rendered = await renderIntoDocument(
-			<LivePortfolio
-				entries={[
-					{ market, balances: firstBalances, error: undefined },
-					{ market: secondMarket, balances: secondBalances, error: undefined },
-				]}
-				balanceState='ready'
-				balanceError={undefined}
-				retryBalances={async () => undefined}
-				nowSeconds={0n}
-			/>,
+		const firstBalances = { scope: { pool, shareToken, invalidTokenId: getShareId(7n, 0), yesTokenId: getShareId(7n, 1), noTokenId: getShareId(7n, 2) }, invalid: 3n * 10n ** 18n, yes: 1n * 10n ** 18n, no: 2n * 10n ** 18n, lp: 0n }
+		const secondBalances = { scope: { pool: secondPool, shareToken: secondShareToken, invalidTokenId: getShareId(8n, 0), yesTokenId: getShareId(8n, 1), noTokenId: getShareId(8n, 2) }, invalid: 6n * 10n ** 18n, yes: 4n * 10n ** 18n, no: 5n * 10n ** 18n, lp: 0n }
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<LivePortfolio
+					entries={[
+						{ market, balances: firstBalances, error: undefined },
+						{ market: secondMarket, balances: secondBalances, error: undefined },
+					]}
+					balanceState='ready'
+					balanceError={undefined}
+					retryBalances={async () => undefined}
+					nowSeconds={0n}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		expect(rendered.container.textContent).toContain(pool)
 		expect(rendered.container.textContent).toContain(secondPool)
 		expect(rendered.container.textContent).not.toContain(shareToken)
@@ -173,8 +168,7 @@ describe('live portfolio scope', () => {
 		// 1 ETH buys about 2 YES in an even pool; each YES pays 0.9842 ETH at current backing if YES wins.
 		const valued = liveMarketFixture({ settlementRawCollateral: 984_200_000_000_000_000n })
 		const estimate = ticketEstimateFor(valued, 'entry', '0.9842')
-		const rendered = await renderIntoDocument(<TradeEstimatePanel estimate={estimate} market={valued} settings={DEFAULT_TRADE_SETTINGS} impactTier='low' impactAcknowledged={false} disabled={false} onAcknowledgeImpact={() => undefined} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradeEstimatePanel estimate={estimate} market={valued} settings={DEFAULT_TRADE_SETTINGS} impactTier='low' impactAcknowledged={false} disabled={false} onAcknowledgeImpact={() => undefined} />))
 		expect(rendered.container.textContent).toContain('1.987158 Yes')
 		expect(rendered.container.textContent).toContain('1.96 ETH if the question resolves Yes')
 		// The payout is stated once, on the line under the quantity it belongs to.
@@ -183,8 +177,7 @@ describe('live portfolio scope', () => {
 	})
 
 	test('shows only the holding fee estimate clamped to the fee end', async () => {
-		const rendered = await renderIntoDocument(<BackingDetails market={{ ...market, shareTokenSupplyAttoShares: 10n ** 18n, settlementRawCollateral: 10n ** 18n, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: 9n * 10n ** 17n } }} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<BackingDetails market={{ ...market, shareTokenSupplyAttoShares: 10n ** 18n, settlementRawCollateral: 10n ** 18n, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: 9n * 10n ** 17n } }} />))
 		expect(rendered.container.querySelector('details')).toBeNull()
 		expect(rendered.container.textContent).toBe('Holding fee over next 30 days10%')
 		expect(rendered.container.textContent).not.toContain('Backing as of')
@@ -199,8 +192,7 @@ describe('live portfolio scope', () => {
 		test(`shows the fee on wallet outcome holdings and LP claims: ${expected}`, async () => {
 			const valued = { ...market, shareTokenSupplyAttoShares: 2n * 10n ** 18n, settlementRawCollateral: 10n ** 18n, yesReserve: 4n * 10n ** 18n, noReserve: 6n * 10n ** 18n, lpTotalSupply: 2n * 10n ** 18n, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: 9n * 10n ** 17n } }
 			const balances = { scope: shareBalanceScope(valued), yes: holdings.yes * 10n ** 18n, no: holdings.no * 10n ** 18n, invalid: holdings.invalid * 10n ** 18n, lp: holdings.lp * 10n ** 18n }
-			const rendered = await renderIntoDocument(<BackingDetails market={valued} balances={balances} />)
-			cleanupRendered = rendered.cleanup
+			const rendered = trackRendered(await renderIntoDocument(<BackingDetails market={valued} balances={balances} />))
 			expect(rendered.container.textContent).toBe(`Holding fee on your holdings over next 30 days${expected}`)
 		})
 	}
@@ -214,8 +206,7 @@ describe('live portfolio scope', () => {
 		test(`handles resolved, ended, and tiny holding fees: ${expected}`, async () => {
 			const valued = { ...market, questionOutcome, shareTokenSupplyAttoShares: 10n ** 18n, settlementRawCollateral: 10n ** 18n, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: projected } }
 			const balances = { scope: shareBalanceScope(valued), yes: amount, no: 0n, invalid: 0n, lp: 0n }
-			const rendered = await renderIntoDocument(<BackingDetails market={valued} balances={balances} />)
-			cleanupRendered = rendered.cleanup
+			const rendered = trackRendered(await renderIntoDocument(<BackingDetails market={valued} balances={balances} />))
 			expect(rendered.container.textContent).toBe(`Holding fee on your holdings over next 30 days${expected}`)
 		})
 	}
@@ -223,16 +214,14 @@ describe('live portfolio scope', () => {
 	test('connects the market fee metric to the current wallet balances', async () => {
 		const valued = { ...market, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: 9n * 10n ** 19n } }
 		const balances = { scope: shareBalanceScope(valued), yes: 10n ** 18n, no: 10n ** 18n, invalid: 10n ** 18n, lp: 0n }
-		const rendered = await renderIntoDocument(<MarketPosition market={valued} holdings={{ balances, balanceState: 'ready', balanceError: undefined, retry: async () => undefined }} wallet={{ networkMismatchReason: undefined }} disabled={false} ownsBalanceError={false} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<MarketPosition market={valued} holdings={{ balances, balanceState: 'ready', balanceError: undefined, retry: async () => undefined }} wallet={{ networkMismatchReason: undefined }} disabled={false} ownsBalanceError={false} />))
 		expect(rendered.container.textContent).toContain('Holding fee on your holdings over next 30 days10% · 0.100000 ETH')
 	})
 
 	test('does not show fees for holdings from another market', async () => {
 		const valued = { ...market, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: 9n * 10n ** 19n } }
 		const balances = { scope: shareBalanceScope({ ...valued, pool: secondPool }), yes: 10n ** 18n, no: 0n, invalid: 0n, lp: 0n }
-		const rendered = await renderIntoDocument(<BackingDetails market={valued} balances={balances} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<BackingDetails market={valued} balances={balances} />))
 		expect(rendered.container.textContent).toBe('Holding fee over next 30 days10%')
 	})
 
@@ -240,22 +229,19 @@ describe('live portfolio scope', () => {
 		test(`does not invent a holding fee when ${Object.keys(unavailable)[0]} is unavailable`, async () => {
 			const base = { ...market, shareTokenSupplyAttoShares: 10n ** 18n, settlementRawCollateral: 10n ** 18n }
 			const selected: LiveMarket = 'valuation' in unavailable ? base : { ...base, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: 9n * 10n ** 17n }, ...unavailable }
-			const rendered = await renderIntoDocument(<BackingDetails market={selected} />)
-			cleanupRendered = rendered.cleanup
+			const rendered = trackRendered(await renderIntoDocument(<BackingDetails market={selected} />))
 			expect(rendered.container.textContent).toBe('')
 		})
 	}
 
 	test('zero healthy commitment does not imply a REP price was accepted', async () => {
-		const rendered = await renderIntoDocument(<LiveQuestionLedgerDetails market={{ ...market, healthyUnderwritingLimitRawCollateral: 0n }} retry={() => undefined} workflowLocked={false} nowSeconds={market.endTime - 1n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LiveQuestionLedgerDetails market={{ ...market, healthyUnderwritingLimitRawCollateral: 0n }} retry={() => undefined} workflowLocked={false} nowSeconds={market.endTime - 1n} />))
 		expect(rendered.container.textContent).toContain('Total / healthy commitment')
 		expect(rendered.container.textContent).not.toContain('last accepted conservative REP price')
 	})
 
 	test('keeps live pool identifiers and operational details in the question ledger view', async () => {
-		const rendered = await renderIntoDocument(<LiveQuestionLedgerDetails market={{ ...market, feeBps: 47n, initialReportPriorityFeeAttoEthPerGas: 2_000_000_000n }} retry={() => undefined} workflowLocked={false} nowSeconds={market.endTime - 1n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LiveQuestionLedgerDetails market={{ ...market, feeBps: 47n, initialReportPriorityFeeAttoEthPerGas: 2_000_000_000n }} retry={() => undefined} workflowLocked={false} nowSeconds={market.endTime - 1n} />))
 		expect(rendered.container.textContent).toContain(pool)
 		expect(rendered.container.textContent).toContain(shareToken)
 		expect(rendered.container.textContent).toContain('Outcome token IDs')
@@ -277,15 +263,13 @@ describe('live portfolio scope', () => {
 	})
 
 	test('returns from a pool with a trading pair to the market lookup landing', async () => {
-		const rendered = await renderIntoDocument(<LiveQuestionLedgerDetails market={{ ...market, pair: `0x${'90'.repeat(20)}` }} retry={() => undefined} workflowLocked={false} nowSeconds={market.endTime - 1n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LiveQuestionLedgerDetails market={{ ...market, pair: `0x${'90'.repeat(20)}` }} retry={() => undefined} workflowLocked={false} nowSeconds={market.endTime - 1n} />))
 		expect(rendered.container.querySelector('.route-header a[href="#/market"]')).not.toBeNull()
 		expect(rendered.container.querySelector(`a[href="#/market/${pool}"]`)?.textContent).toContain('Open market')
 	})
 
 	test('shows the deployed fee when an existing trading pool needs initialization', async () => {
-		const rendered = await renderIntoDocument(<PairInitializationAction market={{ ...market, pair: `0x${'90'.repeat(20)}`, feeBps: 125n }} nowSeconds={market.endTime - 1n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<PairInitializationAction market={{ ...market, pair: `0x${'90'.repeat(20)}`, feeBps: 125n }} nowSeconds={market.endTime - 1n} />))
 		expect(rendered.container.textContent).toContain('needs its first liquidity')
 		expect(rendered.container.textContent).toContain('Trading fee: 1.25%')
 		expect(rendered.container.querySelector(`a[href="#/liquidity/${pool}"]`)?.textContent).toContain('Add first liquidity')
@@ -294,8 +278,7 @@ describe('live portfolio scope', () => {
 	test('does not present placeholder operational facts when live pool reads fail', async () => {
 		let retries = 0
 		const failedMarket: LiveMarket = { ...market, loadError: 'pool RPC failed' }
-		const rendered = await renderIntoDocument(<LiveQuestionLedgerDetails market={failedMarket} retry={() => retries++} workflowLocked={false} nowSeconds={0n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LiveQuestionLedgerDetails market={failedMarket} retry={() => retries++} workflowLocked={false} nowSeconds={0n} />))
 		expect(rendered.container.querySelector('[role="alert"]')?.textContent).toContain('Question details could not be loaded: pool RPC failed')
 		expect(rendered.container.textContent).toContain(pool)
 		expect(rendered.container.textContent).toContain(shareToken)
@@ -318,8 +301,7 @@ describe('live portfolio scope', () => {
 		expect(refreshing.container.querySelectorAll('button:not([aria-label^="Copy"]):not(.favorite-toggle)')).toHaveLength(0)
 		await refreshing.cleanup()
 
-		const failedRetry = await renderIntoDocument(<LiveQuestionLedgerDetails market={failedMarket} refreshError='factory RPC failed' retry={() => undefined} workflowLocked={false} nowSeconds={0n} />)
-		cleanupRendered = failedRetry.cleanup
+		const failedRetry = trackRendered(await renderIntoDocument(<LiveQuestionLedgerDetails market={failedMarket} refreshError='factory RPC failed' retry={() => undefined} workflowLocked={false} nowSeconds={0n} />))
 		expect(failedRetry.container.querySelector('[role="alert"]')?.textContent).toContain('Question details could not be loaded: pool RPC failed. Latest retry failed: factory RPC failed')
 		expect(failedRetry.container.textContent).not.toContain('last successful result')
 		expect(failedRetry.container.querySelectorAll('button:not([aria-label^="Copy"]):not(.favorite-toggle)')).toHaveLength(1)
@@ -327,8 +309,7 @@ describe('live portfolio scope', () => {
 
 	test('identifies stale pool details and offers recovery after refresh fails', async () => {
 		let retries = 0
-		const rendered = await renderIntoDocument(<LiveQuestionLedgerDetails market={market} refreshError='factory RPC failed' retry={() => retries++} workflowLocked={false} nowSeconds={0n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LiveQuestionLedgerDetails market={market} refreshError='factory RPC failed' retry={() => retries++} workflowLocked={false} nowSeconds={0n} />))
 		expect(rendered.container.querySelector('[role="alert"]')?.textContent).toContain('Question refresh failed; showing the last successful result: factory RPC failed')
 		expect(rendered.container.textContent).toContain('Question stateOperational')
 		const retry = rendered.container.querySelector('button:not([aria-label^="Copy"]):not(.favorite-toggle)')
@@ -338,8 +319,7 @@ describe('live portfolio scope', () => {
 	})
 
 	test('keeps stale pool details identified while a refresh is pending', async () => {
-		const rendered = await renderIntoDocument(<LiveQuestionLedgerDetails market={market} refreshing retry={() => undefined} workflowLocked={false} nowSeconds={0n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LiveQuestionLedgerDetails market={market} refreshing retry={() => undefined} workflowLocked={false} nowSeconds={0n} />))
 		expect(rendered.container.querySelector('[role="status"]')?.textContent).toContain('Refreshing question; showing the last successful result.')
 		expect(rendered.container.querySelector('[aria-busy="true"]')).not.toBeNull()
 		expect(rendered.container.textContent).toContain('Question stateOperational')
@@ -348,8 +328,7 @@ describe('live portfolio scope', () => {
 
 	test('shows a recoverable error when question ledger discovery fails', async () => {
 		let retries = 0
-		const rendered = await renderIntoDocument(<QuestionLedgerRouteEmptyState discoveryState='error' discoveryError='RPC unavailable' workflowLocked={false} retry={() => retries++} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<QuestionLedgerRouteEmptyState discoveryState='error' discoveryError='RPC unavailable' workflowLocked={false} retry={() => retries++} />))
 		expect(rendered.container.querySelector('[role="alert"]')?.textContent).toContain('Question discovery failed: RPC unavailable')
 		const retry = rendered.container.querySelector('button:not([aria-label^="Copy"]):not(.favorite-toggle)')
 		if (!(retry instanceof HTMLButtonElement)) throw new Error('Retry discovery button is unavailable')
@@ -358,8 +337,7 @@ describe('live portfolio scope', () => {
 	})
 
 	test('announces when a routed live pool is unavailable in the selected universe', async () => {
-		const rendered = await renderIntoDocument(<QuestionLedgerRouteEmptyState discoveryState='ready' discoveryError={undefined} workflowLocked={false} retry={() => undefined} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<QuestionLedgerRouteEmptyState discoveryState='ready' discoveryError={undefined} workflowLocked={false} retry={() => undefined} />))
 		const empty = rendered.container.querySelector('.empty-state')
 		// The pool route names what is wrong once, and offers both ways out.
 		expect(empty?.querySelector('.empty-state-title')?.textContent).toBe('Question not in this universe')

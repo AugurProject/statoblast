@@ -1,5 +1,16 @@
+export { loadSecurityPoolStress, securityPoolPreventiveOpportunity, type SecurityPoolStress } from './securityPoolStress.js'
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS, ORACLE_ESCALATION_HALT_MULTIPLIER_BPS } from '../initialReport/oracleInitialReport.js'
-export { securityPoolTakeoverSource, securityPoolTakeoverFill } from './securityPoolTakeover.js'
+export {
+	securityPoolReporterFeeBps,
+	securityPoolSettlementBountyRampSeconds,
+	securityPoolSettlementPaymentAttoEth,
+	securityPoolReporterBudgetAttoRep,
+	type SecurityPoolReporterBudget,
+	securityPoolTakeoverSource,
+	securityPoolTakeoverFill,
+	securityPoolFillRestoresSource,
+	securityPoolRestorativeFill,
+} from './securityPoolTakeover.js'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { type Address, type Hex, encodeAbiParameters, encodeFunctionData, formatUnits, isAddress, isHex, getAddress, parseAbi, parseAbiItem, parseAbiParameters, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 
@@ -26,7 +37,7 @@ function address(value: Address, label: string) {
 	if (!isAddress(value) || value.toLowerCase() === zeroAddress) throw new Error(`${label} must be a nonzero address.`)
 }
 
-export const minimumSecurityMultiplierBps = 10_500n
+export const minimumSecurityMultiplierBps = 13_000n
 const maximumFeeBps = 10_000n
 const minimumOutcomeRate = 10n ** 15n
 const outcomeRateScale = 10n ** 18n
@@ -58,7 +69,7 @@ export function validateSecurityPoolEconomics(config: SecurityPoolEconomicsConfi
 const securityPoolFactoryAbi = parseAbi(['function deploySecurityPool(bytes configuration) returns (address securityPool)'])
 // These static named groups retain the original twelve-word configuration encoding.
 const securityPoolConfigurationParameters = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address questionAdmissionPolicy,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint256 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address questionAdmissionPolicy,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 
 /** Every security pool is a clone that binds one word per configuration member. */
@@ -87,7 +98,7 @@ export function buildSecurityPoolDeploymentRequest(parameters: { owner: Address;
 	if (parameters.origin.minimumReportCollateral === 0n) throw new Error('Report collateral floor must be positive.')
 	address(parameters.owner, 'Owner')
 	address(parameters.factory, 'Security pool deployment contract')
-	uint(parameters.origin.universeId, 248, 'Origin universe')
+	uint(parameters.origin.universeId, 256, 'Origin universe')
 	uint(parameters.origin.securityMultiplierBps, 256, 'Security multiplier')
 	uint(parameters.origin.reportPriorityFeeAttoEthPerGas, 256, 'Report priority fee')
 	if (parameters.origin.securityMultiplierBps < minimumSecurityMultiplierBps) throw new Error(`Security multiplier must be at least ${formatUnits(minimumSecurityMultiplierBps, 2)}%.`)
@@ -139,13 +150,15 @@ export {
 	buildSecurityPoolCapitalClaimEarningsRequest,
 	loadSecurityPoolCapitalSnapshot,
 	loadSecurityPoolUnclaimedRepairAuctionBids,
+	securityPoolBackingOpportunity,
 	minimumSecurityPoolHealthFactorBps,
+	securityPoolSafetyBufferBps,
 	loadSecurityPoolClaimableEarnings,
 	type SecurityPoolCapitalSnapshot,
 } from './securityPoolCapital.js'
 /** @public Explicitly bounded commitment takeovers for external keeper implementations. */
-export { buildSecurityPoolCapitalTakeOverWithBoundsRequest } from './securityPoolCapital.js'
-export { buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest } from './securityPoolCapital.js'
+export { buildSecurityPoolCapitalTakeOverBatchRequest, buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest } from './securityPoolCapital.js'
+export { buildSecurityPoolCapitalSettleFreeCutRequest } from './securityPoolCapital.js'
 export { buildSecurityPoolMintRequest, loadSecurityPoolMintQuote } from './securityPoolMint.js'
 /** @public External clients can register an admitted question independently of purchasing shares. */
 export { buildSecurityPoolAddQuestionRequest } from './securityPoolMint.js'
@@ -154,6 +167,7 @@ export {
 	buildSecurityPoolForkPreparationRequest,
 	buildSecurityPoolForkStartRequest,
 	buildSecurityPoolForkFinalizeRequest,
+	decodeBranchStage,
 	decodeForkPhase,
 	loadSecurityPoolForkSnapshot,
 	type SecurityPoolForkSnapshot,
@@ -161,11 +175,20 @@ export {
 /** @public Schemas for external clients that attach owner operations to price reports. */
 export type { SecurityPoolReportOperation, SecurityPoolReportOperations } from './securityPoolPrice.js'
 export {
-	/** @public Price-report sponsorship with attached owner operations, for external clients. */
-	buildSecurityPoolPriceOperationsRequest,
+	SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS,
+	SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS,
+	buildSecurityPoolPriceTakeoverRequest,
+	securityPoolReportedPosition,
+	securityPoolReportedPrices,
+	securityPoolTakeoverRewardFloor,
+	securityPoolReportedRewardFloor,
+} from './securityPoolReportedTakeover.js'
+export {
+	SECURITY_POOL_REPORT_INCLUSION_SECONDS,
 	loadSecurityPoolPriceSnapshot,
 	quoteSecurityPoolPriceFunding,
-	buildSecurityPoolPricePreparationRequest,
+	/** @internal Production callers attach takeovers. Tests also send other operation batches. */
+	buildSecurityPoolPriceOperationsRequest,
 	buildSecurityPoolPriceRequest,
 	buildSecurityPoolPriceApprovalRequest,
 	buildSecurityPoolPriceWrapRequest,
@@ -173,10 +196,7 @@ export {
 } from './securityPoolPrice.js'
 export {
 	loadSecurityPoolAuctionSnapshot,
-	securityPoolAuctionOpeningReason,
 	quoteSecurityPoolAuctionBid,
-	securityPoolAuctionCurrentBackingPerLot,
-	buildSecurityPoolAuctionOpenRequest,
 	buildSecurityPoolAuctionBidRequest,
 	buildSecurityPoolAuctionMaterializeRequest,
 	buildSecurityPoolAuctionClaimAllRequest,

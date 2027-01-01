@@ -5,7 +5,7 @@ import { installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } 
 import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.js'
 import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { useSecurityPool } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPool.js'
-import { renderHookWithProps } from '../../support/renderHook.js'
+import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/renderHook.js'
 import { capitalSnapshot, owner, securityPool } from './capitalFixture.js'
 import { capitalClient } from './capitalClient.js'
 const lifecycle = installDomTestLifecycle({ url: `https://example.test/#/security-pools?securityPool=${securityPool}&owner=${owner}`, afterTest: resetActiveEnvironmentForTesting })
@@ -378,4 +378,19 @@ test('authentication refresh preserves a manually selected universe independentl
 	await waitFor(() => expect(hook.state().snapshot).toBeDefined())
 	expect(hook.state().universeInput).toBe('2')
 	expect(hook.state().snapshot?.universeId).toBe(2n)
+})
+
+test('only repeated owner preview failures alert and the credited account remains usable', async () => {
+	const alerts: unknown[] = []
+	window.addEventListener('zoltar:flow-alert', event => {
+		if (event instanceof CustomEvent) alerts.push(event.detail)
+	})
+	capitalClient().install()
+	const hook = await mount()
+	await waitFor(() => expect(hook.state().snapshot).toBeDefined())
+	expect(hook.state().snapshot?.claimableEarnings).toBeUndefined()
+	for (let i = 2; i <= 6; i++) {
+		await act(() => hook.state().refresh())
+		expect(alerts).toEqual(i < 5 ? [] : ['earnings_preview_degraded'])
+	}
 })

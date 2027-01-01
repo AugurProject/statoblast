@@ -34,7 +34,10 @@ describe('maximum insured exit', () => {
 
 test('exit sizing searches below unrepresentable exact-output candidates (#1724)', () => {
 	const maximum = (1n << 256n) - 1n
-	const parameters = { longOutcome: 'YES' as const, yesReserve: maximum, noReserve: maximum, feeBps: 30n, longShares: maximum }
+	const reserve = 1n << 200n
+	const parameters = { longOutcome: 'YES' as const, yesReserve: reserve, noReserve: reserve, feeBps: 30n, longShares: maximum }
+	// Taking the whole opposite reserve but one share would cost more than uint256 holds.
+	expect(() => quoteExitPosition('YES', reserve - 1n, parameters)).toThrow(RangeError)
 	const result = largestExitForLongShares(parameters)
 	expect(result).toBeGreaterThan(0n)
 	expect(quoteExitPosition('YES', result, parameters).totalLongShares).toBeLessThanOrEqual(maximum)

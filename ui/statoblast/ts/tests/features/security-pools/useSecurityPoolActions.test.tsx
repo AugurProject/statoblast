@@ -1,3 +1,4 @@
+import { deploymentProgressJournal } from '@zoltar/ui-statoblast-shared/features/security-pools/lib/deploymentProgress.js'
 import type { ReadClient, WriteClient } from '@zoltar/ui-core-shared/wallet/chainBackend.js'
 import { formatUnits, getAddress } from '@zoltar/core-shared/evm/ethereum'
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS } from '@zoltar/statoblast-shared/initialReport/oracleInitialReport'
@@ -15,25 +16,14 @@ import { encodeAbiParameters, encodeFunctionData, getCreateAddress, parseAbi, pa
 import { getInfraContractAddresses } from '@zoltar/ui-statoblast-shared/protocol/deploymentHelpers.js'
 import { recoverSecurityPoolDeployment } from '@zoltar/ui-statoblast-shared/protocol/deploymentRecovery.js'
 import { initialDeploymentDraft } from '@zoltar/ui-statoblast-shared/features/security-pools/lib/creation.js'
-import { renderHookWithProps } from '../../support/renderHook.js'
+import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/renderHook.js'
 import { capitalSnapshot, owner, securityPool, token, capital } from './capitalFixture.js'
 import { capitalClient } from './capitalClient.js'
+import { installDeploymentLocks } from './deploymentLocks.js'
 import { getZoltarContractAddresses } from '@zoltar/ui-zoltar-shared/protocol/zoltarDeploymentHelpers.js'
 import { auctionFixture } from './auctionFixture.js'
 const lifecycle = installDomTestLifecycle({
-	beforeTest: ({ window }) => {
-		let active: Promise<unknown> = Promise.resolve()
-		Object.defineProperty(window.navigator, 'locks', {
-			configurable: true,
-			value: {
-				request: (_name: string, callback: () => unknown) => {
-					const next = active.then(callback)
-					active = next.catch(() => undefined)
-					return next
-				},
-			},
-		})
-	},
+	beforeTest: installDeploymentLocks,
 	afterTest: resetActiveEnvironmentForTesting,
 })
 const parameters = { accountAddress: owner, onTransactionRequested: () => undefined, onTransactionSubmitted: () => undefined, onTransactionFinished: () => undefined, onTransactionPresented: () => undefined, refreshState: async () => undefined }
@@ -1371,16 +1361,18 @@ test('changing collateral requires deliberate token-denominated economic amounts
 	expect(hook.state().creationError).toBeDefined()
 })
 
-test('question registration uses policy approval and checks close time at the reviewed block', async () => {
+test('question registration accepts timestamp zero and checks policy and close time at the reviewed block', async () => {
 	const day = 86_400n
 	const { timestamp: now, blockNumber } = capitalSnapshot()
 	const { zoltarQuestionData } = getZoltarContractAddresses()
 	const source = capitalClient()
 	source.setRead('isQuestionAllowed', true)
 	const { hook, requests } = await renderWithDeploymentWallet(source)
-	const horizonReads = () => source.reads.filter(read => read.name === 'maximumQuestionHorizonSeconds' || read.name === 'getQuestionEndDate')
+	const horizonReads = () => source.reads.filter(read => read.name === 'maximumQuestionHorizonSeconds' || read.name === 'maxAnswer' || read.name === 'getQuestionEndDate')
 	const expectReason = async (questionId: string, endTime: bigint, reason: string | undefined) => {
 		// Scoped to the question data contract, so an end-date read anywhere else fails as an unexpected read.
+		source.setRead('questionCreatedTimestamp', 0n, zoltarQuestionData)
+		source.setRead('maxAnswer', questionId === '9' ? 0n : 2n, zoltarQuestionData)
 		source.setRead('getQuestionEndDate', endTime, zoltarQuestionData)
 		await act(() => hook.state().setQuestionInput(questionId))
 		if (reason === undefined) await waitFor(() => expect(hook.state().registerReason).toBeUndefined())
@@ -1389,6 +1381,7 @@ test('question registration uses policy approval and checks close time at the re
 	await expectReason('7', now + day, undefined)
 	await expectReason('8', now, 'has ended')
 	await expectReason('9', 0n, 'does not exist')
+	await expectReason('12', 0n, 'has ended')
 	source.setRead('isQuestionAllowed', false)
 	await expectReason('10', now + 30n * day + 1n, 'not allowed')
 	source.setRead('isQuestionAllowed', true)
@@ -1411,16 +1404,17 @@ test('registration explains the question outcomes and fork threshold before sign
 	const now = capitalSnapshot().timestamp
 	const source = capitalClient()
 	source.setRead('isQuestionAllowed', true)
+	source.setRead('maxAnswer', 2n)
 	source.setRead('getQuestionEndDate', now + 100n)
-	source.setRead('getOutcomeLabels', ['Yes', 'No', 'Other'])
+	source.setRead('getQuestionShape', { numTicks: 1n, outcomeCount: 3n })
 	source.setRead('getForkThresholdAttoRep', 4n * 10n ** 18n)
 	source.setRead('getUniverseTheoreticalSupplyAttoRep', 1_000_000n * 10n ** 18n)
 	const { hook, requests } = await renderWithDeploymentWallet(source)
 	await act(() => {
 		hook.state().setQuestionInput('7')
 	})
-	await waitFor(() => expect(hook.state().registerReason).toBe('Only questions with Yes and No outcomes can be registered'))
-	source.setRead('getOutcomeLabels', ['Yes', 'No'])
+	await waitFor(() => expect(hook.state().registerReason).toBe('Only one-tick Yes and No questions can be registered'))
+	source.setRead('getQuestionShape', { numTicks: 1n, outcomeCount: 2n })
 	source.setRead('getForkThresholdAttoRep', 2n * 10n ** 18n)
 	await act(() => {
 		hook.state().setQuestionInput('8')
@@ -1435,10 +1429,22 @@ test('registration explains the question outcomes and fork threshold before sign
 		await hook.state().register()
 	})
 	expect(requests).toHaveLength(1)
-	source.setRead('getOutcomeLabels', ['No', 'Yes'])
+	source.setRead('getOutcomeLabel', 'No')
 	await act(async () => {
 		await hook.state().register()
 	})
 	expect(requests).toHaveLength(1)
-	expect(hook.state().error).toContain('Only questions with Yes and No outcomes can be registered.')
+	expect(hook.state().error).toContain('Only one-tick Yes and No questions can be registered.')
+})
+
+test('a stale deployment receipt waits for a concurrent replacement claim', async () => {
+	const old = deploymentProgressJournal(MAINNET_NETWORK_PROFILE, owner)
+	const draft = initialDeploymentDraft('0')
+	await old.claim(() => ({ draft, pending: { id: 'old', step: 'rules' } }))
+	const other = deploymentProgressJournal(MAINNET_NETWORK_PROFILE, owner)
+	const replace = other.claim(() => ({ draft, pending: { id: 'new', step: 'rules' } }))
+	await old.write({ draft, rules: token })
+	await replace
+	expect(old.current.value?.pending?.id).toBe('new')
+	expect(old.read()?.pending?.id).toBe('new')
 })

@@ -1,4 +1,5 @@
-import { getEscalationGameDeposits } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
+import { depositIdOf, getEscalationGameDeposits } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { getRepToken } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
@@ -17,6 +18,8 @@ import {
 	statoblast_escalation_EscalationGame_EscalationGame,
 	statoblast_questions_QuestionLedger_QuestionLedger,
 	statoblast_tokens_ShareToken_ShareToken,
+	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
@@ -145,11 +148,22 @@ describe('Statoblast: privileged authorization matrix', () => {
 		await assertRejectsWithoutStateChange(readPoolSnapshot, () => attacker.writeContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedger, functionName: 'initializeSettlement' }), /Only security pool/)
 	})
 
-	test('escalation accounting rejects direct callers without changing capital', async () => {
+	test('reporter custody only pays or burns REP for the canonical game itself', async () => {
 		await securityPool.prepare()
 		const attacker = securityPool.other()
-		for (const functionName of ['burnEscalationWinnerHaircut'] as const) {
-			await assertRejectsWithoutStateChange(readPoolSnapshot, () => attacker.writeContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedger, functionName, args: [1n] }), /Only escalation game/)
+		const reporters = await client.readContract({ abi: securityPoolArtifact.abi, address: securityPool.securityPool, functionName: 'reporters' })
+		// This contract names the real question ledger as its own, but the ledger records a different game or none.
+		const impostorAddress: Address = '0x5e1f00000000000000000000000000000000f0c2'
+		await mockWindow.request({ method: 'anvil_setCode', params: [impostorAddress, `0x73${questionLedger.slice(2)}60005260206000f3`] })
+		const impostor = createWriteClient(mockWindow, BigInt(impostorAddress))
+		for (const { caller, claimedGame, reason } of [
+			{ caller: impostor, claimedGame: impostorAddress, reason: /Reporter game is not registered/ },
+			// A wallet cannot name a question ledger, so the lookup itself reverts.
+			{ caller: attacker, claimedGame: attacker.account.address, reason: /execution reverted/ },
+			{ caller: attacker, claimedGame: questionLedger, reason: /Only canonical reporter game/ },
+		]) {
+			await assert.rejects(caller.simulateContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'burnFromGame', args: [claimedGame, 1n] }), reason)
+			await assert.rejects(caller.simulateContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'transferFromGame', args: [claimedGame, attacker.account.address, 1n] }), reason)
 		}
 	})
 
@@ -187,11 +201,11 @@ describe('Statoblast: privileged authorization matrix', () => {
 		assert.strictEqual(await canonicalLedger(fixture.genesisUniverse), questionLedger)
 		assert.strictEqual(await canonicalLedger(childUniverse), zeroAddress)
 		const attacker = createWriteClient(mockWindow, TEST_ADDRESSES[1])
-		const tokenId = (fixture.genesisUniverse << 8n) | 1n
+		const tokenId = getShareId(fixture.genesisUniverse, 1)
 		const supplyBefore = await shareTokenSupply(client, shareToken, tokenId)
 		await assert.rejects(attacker.writeContract({ abi: tokenAbi, address: shareToken, functionName: 'mintCompleteSets', args: [fixture.genesisUniverse, attacker.account.address, 1n] }), /ShareToken caller is not authorized to mint complete sets/)
 		await assert.rejects(attacker.writeContract({ abi: tokenAbi, address: shareToken, functionName: 'burnCompleteSets', args: [fixture.genesisUniverse, client.account.address, 1n] }), /ShareToken caller is not authorized to burn complete sets/)
-		await assert.rejects(attacker.writeContract({ abi: tokenAbi, address: shareToken, functionName: 'burnTokenId', args: [tokenId, client.account.address] }), /ShareToken caller is not authorized to burn this token id/)
+		await assert.rejects(attacker.writeContract({ abi: tokenAbi, address: shareToken, functionName: 'burnTokenId', args: [fixture.genesisUniverse, 1, client.account.address] }), /ShareToken caller is not authorized to burn this token id/)
 		assert.strictEqual(await shareTokenSupply(client, shareToken, tokenId), supplyBefore)
 	})
 
@@ -265,19 +279,20 @@ describe('Statoblast: privileged authorization matrix', () => {
 			{ name: 'burnReporterRep', data: encodeFunctionData({ abi: parseAbi(['function burnReporterRep(uint256)']), functionName: 'burnReporterRep', args: [1n] }) },
 		]
 		for (const call of internalDelegateCalls) {
-			await assertUnauthorizedUnchanged(() => attacker.sendTransaction({ to: escalationGame, data: call.data }), /revert/i)
+			await assertUnauthorizedUnchanged(() => attacker.sendTransaction({ to: escalationGame, data: call.data }), /^execution reverted$/)
 		}
+		// Claims are open to anyone, but only once the question is final.
 		await assertUnauthorizedUnchanged(
 			() =>
 				writeContractAndWait(attacker, () =>
 					attacker.writeContract({
 						abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 						address: escalationGame,
-						functionName: 'claimLocalDeposit',
-						args: [0n, QuestionOutcome.Yes],
+						functionName: 'claimDeposits',
+						args: [[depositIdOf(escalationGame, QuestionOutcome.Yes, 0n)]],
 					}),
 				),
-			/Only question ledger/,
+			/Question not final/,
 		)
 	})
 })

@@ -41,8 +41,7 @@
 			<section id="lifecycle">
 				<h2>Lifecycle</h2>
 				<ul>
-					<li>Once the question has ended, the question has resolved, or the universe has forked, initialization, liquidity addition, and both swap forms revert permanently.</li>
-					<li>While the question ledger is not operational, the same operations also revert for as long as that state lasts.</li>
+					<li>Once the question has ended or the universe has forked, initialization, liquidity addition, and both swap forms revert permanently.</li>
 					<li>Proportional liquidity removal has no lifecycle guard.</li>
 				</ul>
 			</section>
@@ -119,7 +118,7 @@
 					<dt>Arithmetic and collateral</dt>
 					<dd>
 						Integer-model checks exercise trading math across generated inputs. Router collateral checks verify that calls leave no wrapped collateral or settlement allowance. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditTradingMathFuzz.test.ts"><code>auditTradingMathFuzz.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/audit4TradingRouterCollateralResidue.test.ts"><code>audit4TradingRouterCollateralResidue.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/security/tradingRouterCollateralResidue.test.ts"><code>tradingRouterCollateralResidue.test.ts</code></a
 						>.
 					</dd>
 				</dl>

@@ -1,3 +1,5 @@
+import { isDistribution } from '@zoltar/ui-zoltar-shared/protocol/helpers.js'
+import { maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { tryParseDecimalInput } from '@zoltar/ui-core-shared/forms/decimal.js'
 import * as tradingCopy from '../../../copy/trading.js'
 import * as collateralCopy from '../../../copy/collateral.js'
@@ -135,6 +137,10 @@ function areShareMigrationTargetOutcomeIndexesValid(tradingForkUniverse: ZoltarU
 	const forkQuestionDetails = tradingForkUniverse.forkQuestionDetails
 	if (forkQuestionDetails === undefined) return false
 
+	if (isDistribution(forkQuestionDetails)) {
+		const maximum = maxAnswer(forkQuestionDetails.numTicks, forkQuestionDetails.outcomeLabels.length)
+		return targetOutcomeIndexes.every(answer => answer >= 0n && answer <= maximum)
+	}
 	if (forkQuestionDetails.marketType === 'scalar') {
 		const scalarQuestion = forkQuestionDetails
 		return targetOutcomeIndexes.every(outcomeIndex => isValidScalarOutcomeIndex(scalarQuestion, outcomeIndex))
@@ -174,7 +180,7 @@ type ShareMigrationDefaultsInput = {
  */
 function getShareMigrationCandidates({ selectedShareOutcome, shareBalances, shareMigrationTargets, tradingForkUniverse }: ShareMigrationDefaultsInput) {
 	if (tradingForkUniverse === undefined || !tradingForkUniverse.hasForked) return undefined
-	if (tradingForkUniverse.forkQuestionDetails?.marketType === 'scalar') return undefined
+	if (tradingForkUniverse.forkQuestionDetails?.marketType === 'scalar' || isDistribution(tradingForkUniverse.forkQuestionDetails)) return undefined
 	if (shareMigrationTargets === undefined || 'unavailableReason' in shareMigrationTargets) return undefined
 	const selectedOutcomeBalance = getSelectedOutcomeShareBalance(shareBalances, selectedShareOutcome)
 	return tradingForkUniverse.childUniverses.flatMap(child => {
@@ -193,7 +199,7 @@ function getShareMigrationCandidates({ selectedShareOutcome, shareBalances, shar
 export function getDefaultShareMigrationTargetOutcomeIndexes(input: ShareMigrationDefaultsInput) {
 	const { tradingForkUniverse } = input
 	if (tradingForkUniverse === undefined || !tradingForkUniverse.hasForked) return ''
-	if (tradingForkUniverse.forkQuestionDetails?.marketType === 'scalar') return ''
+	if (tradingForkUniverse.forkQuestionDetails?.marketType === 'scalar' || isDistribution(tradingForkUniverse.forkQuestionDetails)) return ''
 	const candidates = getShareMigrationCandidates(input)
 	if (candidates === undefined) return tradingForkUniverse.childUniverses.map(child => child.outcomeIndex).join(', ')
 	const selectable = candidates.length > 1 ? candidates.filter(candidate => candidate.hasPool) : candidates

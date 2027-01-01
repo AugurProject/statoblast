@@ -1,30 +1,17 @@
 export const claimPayoutDestination = 'Payouts transfer REP to the depositor’s wallet on a successful claim.'
 
-// Mirrors EscalationGameMath.computeAllocatedWinningWithdrawal. Preserve
+// Mirrors EscalationGameMath.computeWinningWithdrawal. Preserve
 // each Solidity division: combining them changes one-atto rounding.
-export const allocatedWinningPayout = (input: { principal: bigint; rewardAmount: bigint; rewardCumulative: bigint; binding: bigint; winningBalance: bigint }) => {
-	const { principal, rewardAmount, rewardCumulative, binding, winningBalance } = input
-	if (Object.values(input).some(value => value < 0n) || rewardCumulative < rewardAmount) throw new Error('Invalid payout interval')
+export const winningPayout = ({ amount, cumulative, binding, winningBalance }: { amount: bigint; cumulative: bigint; binding: bigint; winningBalance: bigint }) => {
+	if (amount < 0n || binding < 0n || winningBalance < 0n || cumulative < amount) throw new Error('Invalid payout interval')
 	const cap = binding + binding / 2n
 	const eligiblePrincipal = winningBalance < cap ? winningBalance : cap
-	let payout = principal
-	let burn = 0n
-	if (eligiblePrincipal > 0n) {
-		const start = rewardCumulative - rewardAmount
-		const end = rewardCumulative < cap ? rewardCumulative : cap
-		const overlap = end > start ? end - start : 0n
-		const eligible = overlap < rewardAmount ? overlap : rewardAmount
-		payout += (eligible * ((binding * 3n) / 5n)) / eligiblePrincipal
-		burn = (eligible * ((binding * 2n) / 5n)) / eligiblePrincipal
+	const through = (end: bigint) => {
+		if (eligiblePrincipal === 0n) return { payout: end, burn: 0n }
+		const eligible = end < cap ? end : cap
+		return { payout: end + (eligible * ((binding * 3n) / 5n)) / eligiblePrincipal, burn: (eligible * ((binding * 2n) / 5n)) / eligiblePrincipal }
 	}
-	return { payout, burn }
-}
-
-export const ordinaryWinningPayout = (input: Parameters<typeof allocatedWinningPayout>[0]) => {
-	const end = input.rewardCumulative
-	const start = end - input.rewardAmount
-	const cumulative = (amount: bigint) => allocatedWinningPayout({ ...input, principal: amount, rewardAmount: amount, rewardCumulative: amount })
-	const before = cumulative(start)
-	const after = cumulative(end)
+	const before = through(cumulative - amount)
+	const after = through(cumulative)
 	return { payout: after.payout - before.payout, burn: after.burn - before.burn }
 }

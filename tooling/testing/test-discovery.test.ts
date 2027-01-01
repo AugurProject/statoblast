@@ -154,7 +154,7 @@ describe('canonical test discovery', () => {
 	test('bytecode coverage finalizes a real worker after its last traced operation', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'zoltar-final-coverage-'))
 		try {
-			const worker = Bun.spawn([process.execPath, 'test', '--preload', './tooling/testing/finalize-solidity-coverage.mts', './solidity/ts/tests/coverage-attribution.test.ts'], {
+			const worker = Bun.spawn([process.execPath, 'test', '--preload', './tooling/testing/finalize-solidity-coverage.mts', './solidity/ts/tests/coverage/coverageAttribution.test.ts'], {
 				env: { ...Bun.env, SOLIDITY_BYTECODE_COVERAGE: '1', SOLIDITY_BYTECODE_COVERAGE_DIRECTORY: directory },
 				stdout: 'ignore',
 				stderr: 'pipe',
@@ -176,7 +176,7 @@ describe('canonical test discovery', () => {
 				expect(record).toContain(`BRH:${taken.filter(count => count > 0).length}`)
 			}
 			await rm(join(directory, 'complete'))
-			await expect(readCompletedSolidityCoverage(directory)).rejects.toThrow()
+			await expect(readCompletedSolidityCoverage(directory)).rejects.toThrow(/ENOENT.*\/complete/)
 		} finally {
 			await rm(directory, { recursive: true, force: true })
 		}
@@ -198,10 +198,9 @@ describe('canonical test discovery', () => {
 		expect(toBunTestPath('./solidity/ts/tests/auction.test.ts')).toBe('./solidity/ts/tests/auction.test.ts')
 	})
 
-	test('the local runner clamps concurrency to the CI-proven maximum', () => {
-		expect(MAXIMUM_TEST_PARALLELISM).toBe(2)
-		expect(getDefaultTestParallelism(128)).toBe(2)
-		expect(getDefaultTestParallelism(1)).toBe(1)
+	test('the local runner scales workers with the machine up to a fixed maximum', () => {
+		expect(MAXIMUM_TEST_PARALLELISM).toBe(8)
+		expect([1, 2, 4, 8, 9, 12, 24, 128].map(getDefaultTestParallelism)).toEqual([1, 2, 2, 2, 3, 4, 8, 8])
 	})
 
 	test('explicit source files and directories suppress canonical full-suite injection', () => {

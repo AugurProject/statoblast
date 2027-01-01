@@ -42,7 +42,7 @@ test('a failed startup check of the public RPC is repeated before scans until it
 	runtime.startupConnectivityPending = await checkStartupConnectivity(runtime, { state }, undefined)
 	expect(runtime.startupConnectivityPending).toBe(true)
 	expect(state.status).toBe('connectivity-degraded')
-	await expect(recheckStartupConnectivity(runtime)).rejects.toThrow()
+	await expect(recheckStartupConnectivity(runtime)).rejects.toThrow('failed while calling eth_chainId: RPC returned HTTP 503')
 	expect(runtime.startupConnectivityPending).toBe(true)
 	const failedCalls = submission.calls()
 	publicAvailable = true

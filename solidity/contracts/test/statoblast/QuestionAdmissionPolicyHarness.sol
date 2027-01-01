@@ -12,7 +12,7 @@ contract QuestionAdmissionPolicyHarness is ISecurityPoolQuestionAdmissionPolicy 
 		unavailable = _unavailable;
 	}
 
-	function isQuestionAllowed(address, uint248, uint256) external view returns (bool) {
+	function isQuestionAllowed(address, uint256, uint256) external view returns (bool) {
 		require(!unavailable, 'Admission unavailable');
 		return allowed;
 	}

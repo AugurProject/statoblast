@@ -79,7 +79,7 @@ function routerEthCall(
 		return {
 			// Even odds deposit every minted YES and NO; the same bounds cover a pair someone initialized first.
 			args: [pool, mint, 5_000n, maximumAfterSlippage(minted), maximumAfterSlippage(minted), minimumAfterSlippage(minted), minimumAfterSlippage(minted), inputInteger(options, 'minimumLiquidity', minimumAfterSlippage(liquidity), 1n, liquidity), snapshot.wallet.address, deadline, budget],
-			evidence: kind === 'create-and-initialize' ? [eventEvidence(snapshot.deployments.tradingFactory, 'PairCreated(address,address,uint248,address,uint256)')] : [eventEvidence(target, 'LiquidityInitialized(address,address,uint256,uint256,uint256)')],
+			evidence: kind === 'create-and-initialize' ? [eventEvidence(snapshot.deployments.tradingFactory, 'PairCreated(address,address,uint256,address,uint256)')] : [eventEvidence(target, 'LiquidityInitialized(address,address,uint256,uint256,uint256)')],
 		}
 	}
 	if (kind === 'add') {

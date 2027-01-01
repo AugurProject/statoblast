@@ -91,14 +91,14 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	/// Targets start at 1:1 or snapshot funded cash/units. Underfunded forks inherit them.
 	/// Funded mints round units down and cap cash; all other unit changes decrease units.
 	/// Fee remainders stay below UNIT_SCALE, so the helper's scaled intermediate fits.
-	function requiredCash(uint64 collateralStateId) public view returns (uint256) {
+	function requiredCollateral(uint64 collateralStateId) public view returns (uint256) {
 		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
 		FundingTarget storage target = fundingTargets[collateralStateId];
-		return SettlementMath.requiredCash(collateralState.units, target.numerator, target.denominator, feeRemainders[collateralStateId]);
+		return SettlementMath.requiredCollateral(collateralState.units, target.numerator, target.denominator, feeRemainders[collateralStateId]);
 	}
 
 	function isCashFunded(uint64 collateralStateId) public view returns (bool) {
-		return _collateralState(collateralStateId).rawCash >= requiredCash(collateralStateId);
+		return _collateralState(collateralStateId).rawCash >= requiredCollateral(collateralStateId);
 	}
 
 	/// @notice Raw collateral that fits the active collateral state's cash and claim-unit bounds.
@@ -109,10 +109,10 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		return SettlementMath.mintCapacity(_backing(collateralStateId, collateralState));
 	}
 
-	function requiredForkCash(uint64 collateralStateId) public view returns (uint256) {
+	function requiredForkCollateral(uint64 collateralStateId) public view returns (uint256) {
 		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
 		FundingTarget memory target = _childTarget(collateralStateId, collateralState);
-		return SettlementMath.requiredCash(collateralState.units, target.numerator, target.denominator, 0);
+		return SettlementMath.requiredCollateral(collateralState.units, target.numerator, target.denominator, 0);
 	}
 
 	function _childTarget(uint64 collateralStateId, UniverseCollateralState storage collateralState) internal view returns (FundingTarget memory) {
@@ -167,7 +167,7 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	function _feeBudget(uint64 collateralStateId, UniverseCollateralState storage collateralState, WeightedQuestion memory state) internal view returns (uint256) {
 		// The fee clock pauses in runoff. Size the dormant stream for the cash at which
 		// it will resume, even if a later child inherits it without another refresh.
-		uint256 cash = Math.max(collateralState.rawCash, requiredCash(collateralStateId));
+		uint256 cash = Math.max(collateralState.rawCash, requiredCollateral(collateralStateId));
 		return SettlementMath.feeBudget(state.units, state.outcomeSupplyAttoShares, minimumOutcomeExchangeRate(), SettlementMath.netCash(cash, feeRemainders[collateralStateId]), collateralState.units);
 	}
 
@@ -223,7 +223,6 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		collateralStateId = ++lastCollateralStateId;
 		fundingTargets[collateralStateId] = FundingTarget(1, 1);
 		collateralStates[collateralStateId].securityPoolTimestamp = securityPoolTimestamp;
-		_setFeeMode({ collateralState: collateralStates[collateralStateId], funded: false });
 		emit CollateralStateCreated(collateralStateId, 0, 0, 0);
 	}
 
@@ -240,15 +239,16 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	/// @notice Create a child with independently supplied collateral and every source outcome liability.
 	/// @dev Source fee escrow and finalized claims remain source obligations and are not duplicated.
 	/// Inherit claim weights and snapshot roots from the sealed source collateral state.
-	/// The child starts with fee accrual disabled.
-	function createChildCollateralState(uint64 sourceStateId, uint256 fundedCash) external onlySettlement returns (uint64 collateralStateId) {
+	/// The child starts with fee accrual disabled and its fee clock at `nativeFeeStart`. This skips the inactive
+	/// fork window without extending any question's calendar deadline, and does not advance the pool time clock.
+	function createChildCollateralState(uint64 sourceStateId, uint256 fundedCollateral, uint48 nativeFeeStart) external onlySettlement returns (uint64 collateralStateId) {
 		UniverseCollateralState storage source = _collateralState(sourceStateId);
 		require(source.isSealed, 'Settlement source not sealed');
-		require(fundedCash <= requiredForkCash(sourceStateId), 'Child cash exceeds liabilities');
+		require(fundedCollateral <= requiredForkCollateral(sourceStateId), 'Child cash exceeds liabilities');
 		collateralStateId = ++lastCollateralStateId;
 		UniverseCollateralState storage child = collateralStates[collateralStateId];
 		fundingTargets[collateralStateId] = _childTarget(sourceStateId, source);
-		child.rawCash = fundedCash;
+		child.rawCash = fundedCollateral;
 		child.units = source.units;
 		child.questionRoot = source.questionRoot;
 		child.finalityRoot = source.finalityRoot;
@@ -259,13 +259,12 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		child.minimumFinalAfter = source.securityPoolTimestamp;
 		child.feeTimeOffset = source.feeTimeOffset;
 		child.finalizedUnitsPrefix = source.finalizedUnitsPrefix;
+		// Record the pause at the inherited fee time, before the clock moves, so the skipped window earns nothing.
 		_setFeeMode({ collateralState: child, funded: false });
-		emit CollateralStateCreated(collateralStateId, sourceStateId, fundedCash, SettlementMath.wholeUnits(source.units));
-	}
-
-	/// @notice Full-precision claim weights for fork auctions and conservation checks.
-	function scaledUnits(uint64 collateralStateId) external view returns (uint256) {
-		return _collateralState(collateralStateId).units;
+		// A source forked at or before its own activation seals one second after its native fork.
+		// A child forked in that same second must not move the inherited fee clock backwards.
+		if (nativeFeeStart > FeeTime.unwrap(_feeTimestamp(child))) child.feeTimeOffset = nativeFeeStart - child.securityPoolTimestamp;
+		emit CollateralStateCreated(collateralStateId, sourceStateId, fundedCollateral, SettlementMath.wholeUnits(source.units));
 	}
 
 	/// @notice Whether sealing at the fork clock keeps this question a live source liability, whose shares migrate to children.
@@ -281,19 +280,8 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		return FeeTime.unwrap(_feeTimestamp(_collateralState(collateralStateId)));
 	}
 
-	/// @notice Skip an inactive fork window without extending any question's calendar deadline.
-	/// @dev The child is prepared before its activation date, so this clock may be in the future
-	/// while fees are disabled. Its security pool finality clock and inherited claims do not advance.
-	function setFeeClock(uint64 collateralStateId, uint48 nativeTimestamp) external onlySettlement {
-		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
-		require(!collateralState.feesEnabled, 'Pause fees before clock change');
-		require(nativeTimestamp >= FeeTime.unwrap(_feeTimestamp(collateralState)), 'Fee clock cannot go backwards');
-		collateralState.feeTimeOffset = nativeTimestamp - collateralState.securityPoolTimestamp;
-		_setFeeMode({ collateralState: collateralState, funded: false });
-	}
-
 	/// @notice Display totals round claim weight up once across the active collateral state.
-	/// Use scaledUnits for exact accounting and never sum rounded question values.
+	/// Use `collateralStates` for exact accounting and never sum rounded question values.
 	function totals(uint64 collateralStateId) external view returns (uint256 rawCash, uint256 wholeUnits, uint256 escrowedFees, uint48 securityPoolTimestamp, bool isSealed, bool feesEnabled) {
 		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
 		return (collateralState.rawCash, SettlementMath.wholeUnits(collateralState.units), collateralState.escrowedFees, collateralState.securityPoolTimestamp, collateralState.isSealed, collateralState.feesEnabled);
@@ -367,7 +355,7 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 			frozen.rawCash -= result.payout;
 			frozen.units -= ClaimUnits.unwrap(result.burned);
 		}
-		_reduceQuestionAndFeeRate(collateralStateId, state, outcomeShares, result.burned);
+		_reduceQuestionAndFeeRate(collateralStateId, questionId, state, outcomeShares, result.burned);
 		_storeQuestion(collateralStateId, questionId, state, 0);
 		_syncFeeMode(collateralStateId, collateralState);
 		rawCash = result.payout;
@@ -377,11 +365,13 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 
 	/// @dev Update the aggregate fee-rate tree in storage and reduce the question
 	/// in memory. The caller persists that question after the tree update.
-	function _reduceQuestionAndFeeRate(uint64 collateralStateId, WeightedQuestion memory state, uint256 outcomeShares, ClaimUnits unitsBurned) private {
+	function _reduceQuestionAndFeeRate(uint64 collateralStateId, uint256 questionId, WeightedQuestion memory state, uint256 outcomeShares, ClaimUnits unitsBurned) private {
 		uint256 oldRate = state.unitsPerSecond;
 		SettlementMath.applyRedemption(state, outcomeShares, unitsBurned);
 		// The end stays fixed, so the aggregate tree needs just one net decrease.
-		if (oldRate != 0) _changeFeeRate(collateralStateId, state.feeEnd, oldRate - state.unitsPerSecond, DECREASE_BALANCE);
+		if (oldRate == 0) return;
+		_changeFeeRate(collateralStateId, state.feeEnd, oldRate - state.unitsPerSecond, DECREASE_BALANCE);
+		emit FeeStreamReplaced(collateralStateId, questionId, uint128(state.unitsPerSecond), state.feeEnd);
 	}
 
 	/// @notice Effective stream after applying the shared horizon, budget and end grid.
@@ -494,14 +484,6 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		return _freezeMatured(collateralStateId, collateralState, securityPoolTimestamp, DustPolicy.CreditToFees);
 	}
 
-	/// @notice Value at the checkpoint, including active claims in sealed sources.
-	function redemptionValueAtCheckpoint(uint64 collateralStateId, uint256 questionId, uint256 shares) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
-		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
-		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
-		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, state.finalAfter, collateralState.securityPoolTimestamp);
-		return _quote(source, frozenStateId, state, shares, _backing(collateralStateId, collateralState));
-	}
-
 	/// @notice A child carries no local supply or cash for an ancestor's reserve.
 	function questionClaim(uint64 collateralStateId, uint256 questionId) external view returns (uint256 supply, uint256 cash) {
 		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
@@ -521,29 +503,21 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		return (result.payout, SettlementMath.wholeUnits(ClaimUnits.unwrap(result.burned)));
 	}
 
-	/// @notice Payable proceeds with an explicit fee cutoff. Both inputs use pool time.
-	function previewRedemptionWithFeeCutoff(uint64 collateralStateId, uint256 questionId, uint256 shares, uint48 securityPoolTimestamp, uint48 feeThrough) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
+	/// @notice Payable proceeds at a pool time, with fees charged through it as `redeem` does.
+	function previewRedemption(uint64 collateralStateId, uint256 questionId, uint256 shares, uint48 securityPoolTimestamp) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
 		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
 		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, state.finalAfter, securityPoolTimestamp);
 		SettlementMath.Backing memory backing = _backing(collateralStateId, collateralState);
 		if (frozenStateId == 0) {
 			if (collateralState.isSealed) return (0, 0);
-			PoolTime finality = _validateClock(collateralState, securityPoolTimestamp);
-			FeeWindow memory window = _feeWindow(collateralState, _feeCutoff(collateralState, finality, feeThrough));
+			FeeWindow memory window = _feeWindow(collateralState, _validateClock(collateralState, securityPoolTimestamp));
 			if (window.funded) {
 				(backing, ) = SettlementMath.backingAfterFees(backing, window.aggregateCharge);
 				_materializeFees(collateralState, state, window.nativeEnd);
 			}
 		}
 		return _quote(source, frozenStateId, state, shares, backing);
-	}
-
-	/// @dev A simulated pause can cap the fee interval but cannot rewind the collateral state
-	/// or push accrual beyond the validated redemption time.
-	function _feeCutoff(UniverseCollateralState storage collateralState, PoolTime finality, uint48 feeThrough) private view returns (PoolTime) {
-		uint256 end = Math.min(PoolTime.unwrap(finality), feeThrough);
-		return PoolTime.wrap(uint48(Math.max(collateralState.securityPoolTimestamp, end)));
 	}
 
 	function _validateClock(UniverseCollateralState storage collateralState, uint48 timestamp) private view returns (PoolTime) {
@@ -559,9 +533,9 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		if (window.funded) _chargeFees(collateralStateId, collateralState, window.aggregateCharge);
 	}
 
-	function _finalizeQuestion(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint256 questionId, WeightedQuestion memory state) private returns (uint64 frozenStateId) {
-		if (!_isMature(collateralState, state.finalAfter, collateralState.securityPoolTimestamp) || state.units == 0) return 0;
-		frozenStateId = _reserveClaim(collateralStateId, collateralState, ClaimUnits.wrap(state.units), DustPolicy.CreditToFees);
+	function _finalizeQuestion(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint256 questionId, WeightedQuestion memory state) private {
+		if (!_isMature(collateralState, state.finalAfter, collateralState.securityPoolTimestamp) || state.units == 0) return;
+		uint64 frozenStateId = _reserveClaim(collateralStateId, collateralState, ClaimUnits.wrap(state.units), DustPolicy.CreditToFees);
 		_storeQuestion(collateralStateId, questionId, state, frozenStateId);
 	}
 

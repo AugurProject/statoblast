@@ -46,7 +46,7 @@ describe('capital lens snapshots', () => {
 			client.readContract({ abi: indexArtifact.abi, address: pool.commitmentIndex, functionName: 'accountOf', args: [owned.account.positionId] }),
 			client.readContract({ abi: capitalArtifact.abi, address: ledger, functionName: 'collateralCustody' }),
 		])
-		expect(pool).toMatchObject({ securityPool: fixture.securityPool, totalPledgedAttoRep: totals[0], totalCommitmentRawCollateral: totals[1], healthyCommitmentRawCollateral: totals[2], priceValid: true, forkTime: 0n, forkChoiceDeadline: 0n })
+		expect(pool).toMatchObject({ securityPool: fixture.securityPool, totalPledgedAttoRep: totals.rep, totalCommitmentRawCollateral: totals.commitment, healthyCommitmentRawCollateral: totals.healthy, priceValid: true, forkTime: 0n, forkChoiceDeadline: 0n })
 		expect(pool.availableMintCapacityRawCollateral).toBe(await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'availableMintCapacity', args: [pool.universeId] }))
 		expect(owned.account).toEqual(account)
 		expect(owned.position).toEqual(position)
@@ -63,8 +63,8 @@ describe('capital lens snapshots', () => {
 		await fixture.mint()
 		await fixture.authorize(0n)
 		const queued = await snapshots()
-		expect(queued.owned.position.batch).not.toBe(0n)
-		expect(queued.owned.reduction).toEqual(await queued.client.readContract({ abi: indexArtifact.abi, address: queued.pool.commitmentIndex, functionName: 'previewReduction', args: [queued.owned.account.positionId, queued.pool.conservativePrice, queued.pool.demandRawCollateral] }))
+		expect(queued.owned.position.queued).toBe(true)
+		expect(queued.owned.reduction).toEqual(await queued.client.readContract({ abi: indexArtifact.abi, address: queued.pool.commitmentIndex, functionName: 'previewReduction', args: [queued.owned.account.positionId, queued.pool.demandRawCollateral] }))
 		const validUntil = queued.pool.priceValidUntil
 		const now = (await queued.client.getBlock()).timestamp
 		await fixture.base.mockWindow.advanceTime(BigInt(validUntil) - now + 1n)
@@ -72,7 +72,7 @@ describe('capital lens snapshots', () => {
 		expect(stale.pool.priceValid).toBe(false)
 		expect(queued.pool.healthyCommitmentRawCollateral).toBeGreaterThan(0n)
 		expect(stale.pool.healthyCommitmentRawCollateral).toBe(queued.pool.healthyCommitmentRawCollateral)
-		expect(stale.owned.withdrawable).toBe(stale.owned.account.freeAttoRep + stale.owned.position.releasedRep)
+		expect(stale.owned.withdrawable).toBe(stale.owned.account.freeAttoRep)
 		expect(stale.owned.principal).toBe(1_000n * unit)
 	})
 	test('fork snapshots retain coordinator windows and exported owner guards', async () => {
@@ -85,7 +85,7 @@ describe('capital lens snapshots', () => {
 			expect(pool.forkChoiceDeadline).toBeGreaterThan(pool.forkTime)
 			expect(pool.forkRecapitalizationDeadline).toBeGreaterThan(pool.forkChoiceDeadline)
 			expect(owned.forkChoiceExported).toBe(true)
-			expect(owned.withdrawable).toBe(owned.account.freeAttoRep + owned.position.releasedRep)
+			expect(owned.withdrawable).toBe(owned.account.freeAttoRep)
 		})
 	})
 })

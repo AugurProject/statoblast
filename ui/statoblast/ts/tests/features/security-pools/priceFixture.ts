@@ -17,11 +17,9 @@ export const priceReportCallback = getAddress('0x0000000000000000000000000000000
 export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 	const source = capitalClient(account)
 	const values: Record<string, unknown> = {
-		forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 10n * unit, true, true],
-		lockedForkCash: 0n,
+		forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, true],
 		choices: [1n, true],
 		getChildUniverseId: 42n,
-		branches: [0n, 1n, 0n, 0n, 0n, true, true, zeroAddress, 0n],
 		getBranchStatus: [2n, 0n, 1n, 0n, 0n, 0n, zeroAddress, 100n, 0n, true],
 		seedPool: token,
 		priceFeed,
@@ -44,7 +42,7 @@ export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 		priceValidityWindowSeconds: 600n,
 		settlementTime: 300n,
 		pendingReportId: 0n,
-		reportCandidates: [owner, 1n],
+		reportCandidates: [owner, 1n, 101n],
 		reportCallback: priceReportCallback,
 		reportOutcome: 0n,
 	}
@@ -53,6 +51,7 @@ export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 	// OpenOracle balances include the virtual one-unit sentinel.
 	let collateralHolding = 2n * unit + 1n
 	let repHolding = 4n * unit + 1n
+	let ethHolding = 1n
 	let wethAllowanceAttoEth = 0n
 	let repAllowanceAttoRep = 0n
 	let baseFeePerGas = 0n
@@ -78,7 +77,7 @@ export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 		reportTimestamp: 800n,
 		settlementTime: 300n,
 		settlementTimestamp: 0n,
-		settlerRewardAttoEth: 101n,
+		settlerRewardAttoEth: 0n,
 		token1: priceWeth,
 		token2: token,
 	}
@@ -100,6 +99,7 @@ export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 			if (request.functionName === 'universeId') return request.address === priceFeed ? 42n : 0n
 			if (request.functionName === 'balanceOf' && request.address === priceWeth) return wethBalanceAttoEth
 			if (request.functionName === 'allowance') return request.address === priceWeth ? wethAllowanceAttoEth : repAllowanceAttoRep
+			if (request.functionName === 'tokenHolder' && request.args?.[1] === zeroAddress) return ethHolding
 			if (request.functionName === 'tokenHolder') return request.args?.[1] === priceWeth ? collateralHolding : repHolding
 			const id = typeof request.args?.[0] === 'bigint' ? request.args[0] : 9n
 			const preimage = { game, helper: { creator: priceFeed, blockTimestamp: 800n, blockNumber: 8n, reportId: id } }
@@ -134,9 +134,10 @@ export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 		backend,
 		fork: () => loadSecurityPoolForkSnapshot({ client: securityPoolReadClient(client), securityPool, owner, universeId: 0n, outcomeIndex: 1n }),
 		/** Sets the funder's OpenOracle balances, including the one-unit sentinel. */
-		setHoldings: (collateral: bigint, rep: bigint) => {
+		setHoldings: (collateral: bigint, rep: bigint, eth = 1n) => {
 			collateralHolding = collateral
 			repHolding = rep
+			ethHolding = eth
 		},
 		setWeth: (amount: bigint) => {
 			wethBalanceAttoEth = amount

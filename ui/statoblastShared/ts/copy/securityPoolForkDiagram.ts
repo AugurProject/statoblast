@@ -13,3 +13,5 @@ export const committed = 'Committed'
 export const pageRange = (start: bigint, end: bigint, total: bigint) => `Branches ${start}–${end} of ${total}`
 
 export const repCommitted = 'committed'
+
+export const creditedOnly = 'Only credited fees are shown. The claim preview is unavailable.'

@@ -1,3 +1,4 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 import { decodeEventLog, encodeFunctionData, keccak256, maxUint256, parseAbi, type Hex } from '@zoltar/core-shared/evm/ethereum'
@@ -9,17 +10,17 @@ import {
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
-import { getPendingReportId, getRequestPriceCostAttoEth, openOracleSettle, openOracleSettleWithGasPrice, requestPriceWithValue, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
+import { openOracleSettleWithGasPrice, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
-const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
+const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 const attoEthPerNanoEth = 10n ** 9n
 const REPORT_PENDING = 0n
 const REPORT_ACCEPTED = 1n
 const REPORT_REJECTED = 2n
 
 type Log = { address: string; topics: readonly Hex[]; data: Hex }
-const feedTopics = new Set([keccak256('PriceReportRejected(uint256,uint8,uint256,uint256,uint256,uint256)'), keccak256('PriceReportDeferred(uint256,uint256,uint256)'), keccak256('PriceReported(uint256,uint256,uint256)'), keccak256('ReportOperationAttempted(uint256,address,uint256,bool)')])
+const feedTopics = new Set([keccak256('PriceReportRejected(uint256,uint8,uint256,uint256)'), keccak256('PriceReportDeferred(uint256,uint256,uint256)'), keccak256('PriceReported(uint256,uint256,uint256)'), keccak256('ReportOperationAttempted(uint256,address,uint256,bool)')])
 
 const feedEvents = (logs: readonly Log[], address: string) =>
 	logs
@@ -59,7 +60,14 @@ describe('Statoblast: shared price feed defers settlements above the report base
 		// Requested at a 1 nanoETH per gas base fee with the default 10 nanoETH per gas report priority fee: a 33 nanoETH per gas ceiling.
 		await setNextBlockBaseFee(1n * attoEthPerNanoEth)
 		await writeContractAndWait(sponsor, () =>
-			sponsor.writeContract({ abi: batchAbi, address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, reportWeth, bounty, { gasLimit: 600_000, minimumPrice: unit, maximumPrice: unit, deadline: Number(timestamp + 5_000n), operations }], value: bounty, gasPrice: 2n * attoEthPerNanoEth }),
+			sponsor.writeContract({
+				abi: batchAbi,
+				address,
+				functionName: 'requestSecurityPoolPriceWithOperations',
+				args: [unit, reportWeth, bounty, MAX_UINT256, { gasLimit: 600_000, minimumPrice: unit, maximumPrice: unit, deadline: Number(timestamp + 5_000n), operations }],
+				value: bounty,
+				gasPrice: 2n * attoEthPerNanoEth,
+			}),
 		)
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		const [, ceiling] = await sponsor.readContract({ ...feed, functionName: 'reportCandidates', args: [report] })
@@ -80,26 +88,6 @@ describe('Statoblast: shared price feed defers settlements above the report base
 	}
 
 	const freeAttoRep = async (owner: `0x${string}`) => (await fixture.owner().readContract({ ...capital(), functionName: 'ownerAccount', args: [owner] })).freeAttoRep
-
-	test('only a feed-accepted report can authorize commitment growth (#1360)', async () => {
-		const { sponsor, settler, feed, report, ceiling } = await settleAboveCeiling()
-		await setNextBlockBaseFee(ceiling)
-		await fixture.base.mockWindow.request({ method: 'evm_mine', params: [] })
-		const proof = { ...feed, functionName: 'reportAuthorization', args: [report, 100n * unit] } as const
-		await expect(sponsor.readContract(proof)).rejects.toThrow('Report candidate not accepted')
-
-		await setNextBlockBaseFee(ceiling)
-		await writeContractAndWait(settler, () => settler.writeContract({ ...feed, functionName: 'recoverReport', args: [report], gasPrice: ceiling, gas: 5_000_000n }))
-		const [price, epoch] = await sponsor.readContract(proof)
-		expect(price).toBeGreaterThan(unit)
-		expect(epoch).toBe(await sponsor.readContract({ ...feed, functionName: 'acceptedEpoch' }))
-		const preview = { ...proof, functionName: 'previewReportAuthorization' } as const
-		expect(await sponsor.readContract({ ...preview, gasPrice: ceiling })).toMatchObject({ status: 6n, maxSettlementBaseFee: ceiling })
-		await setNextBlockBaseFee(ceiling + 1n)
-		await fixture.base.mockWindow.request({ method: 'evm_mine', params: [] })
-		expect(await sponsor.readContract({ ...preview, gasPrice: ceiling + 1n })).toMatchObject({ status: 3n, observation: { conservativePrice: price } })
-		await expect(sponsor.readContract({ ...proof, gasPrice: ceiling + 1n })).rejects.toThrow('Report base fee limit exceeded')
-	})
 
 	test('a third-party settlement one attoETH per gas above the ceiling leaves the report pending and its funding released', async () => {
 		const { sponsor, feed, weth, report, receipt, spike, lastSettlementBefore } = await settleAboveCeiling()
@@ -180,30 +168,5 @@ describe('Statoblast: shared price feed defers settlements above the report base
 		expect(await freeAttoRep(sponsor.account.address)).toBe(3_000n * unit)
 		await setNextBlockBaseFee(1n * attoEthPerNanoEth)
 		await expect(sponsor.writeContract({ ...feed, functionName: 'recoverReport', args: [report], gasPrice: 2n * attoEthPerNanoEth, gas: 5_000_000n })).rejects.toThrow('No report to recover')
-	})
-
-	test('an older report settled after a newer canonical price is rejected yet still runs its sponsor operations', async () => {
-		const { sponsor, settler, feed, report, ceiling } = await sponsorReportWithWithdrawal()
-		await fixture.base.mockWindow.advanceTime(10n)
-		await setNextBlockBaseFee(0n)
-		await requestPriceWithValue(settler, feed.address, await getRequestPriceCostAttoEth(settler, feed.address), unit)
-		const newerReport = await getPendingReportId(settler, feed.address)
-		expect(newerReport).not.toBe(report)
-		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(settler, newerReport)
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [newerReport] })).toBe(REPORT_ACCEPTED)
-		const lastPrice = await sponsor.readContract({ ...feed, functionName: 'lastPrice' })
-		const liquidationPrice = await sponsor.readContract({ ...feed, functionName: 'liquidationPrice' })
-		expect(liquidationPrice).toBeLessThan(lastPrice)
-		expect(liquidationPrice).toBeGreaterThan(0n)
-		expect(await sponsor.readContract({ ...feed, functionName: 'conservativePrice' })).toBeGreaterThan(lastPrice)
-		await setNextBlockBaseFee(ceiling)
-		const receipt = await settler.waitForTransactionReceipt({ hash: await openOracleSettleWithGasPrice(settler, report, ceiling) })
-
-		// The older observation grants no price authority, but the fresh canonical price still satisfies the sponsor's signed bounds.
-		expect(feedEvents(receipt.logs, feed.address)).toEqual(['PriceReportRejected(Report timestamp not newer)', 'ReportOperationAttempted(success=true)'])
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(REPORT_REJECTED)
-		expect(await sponsor.readContract({ ...feed, functionName: 'lastPrice' })).toBe(lastPrice)
-		expect(await freeAttoRep(sponsor.account.address)).toBe(2_999n * unit)
 	})
 })

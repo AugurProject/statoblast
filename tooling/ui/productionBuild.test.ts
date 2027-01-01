@@ -538,9 +538,9 @@ async function checkStatoblastForkAuction(driver: ProductionBrowserDriver) {
 	await driver.waitForExpression(`Boolean(${yesChoice})`)
 	await driver.evaluate(`${yesChoice}.click()`)
 	await driver.waitForBodyText('Lower asks already fill the auction')
-	expect(await driver.evaluate(`document.querySelectorAll('.statoblast-fork-workflow > li').length`)).toBe(7)
+	expect(await driver.evaluate(`document.querySelectorAll('.statoblast-fork-workflow > li').length`)).toBe(6)
 	expect(await driver.evaluate(`document.querySelectorAll('.statoblast-branch-recapitalization').length`)).toBe(1)
-	expect(await driver.evaluate(`Boolean(document.querySelector('.statoblast-fork-workflow > li:nth-child(5) .statoblast-auction-ask-scale'))`)).toBe(true)
+	expect(await driver.evaluate(`Boolean(document.querySelector('.statoblast-fork-workflow > li:nth-child(4) .statoblast-auction-ask-scale'))`)).toBe(true)
 }
 
 async function openSavedStatoblastItem(driver: ProductionBrowserDriver, kind: 'pool' | 'question') {
@@ -1048,6 +1048,10 @@ productWorkflow('openoracle-report', 'openoracle', '#/open-oracle?simulate=1&gen
 		expect(await nextReport()).toBe(before)
 	}
 	await driver.clickButton('Create standalone OpenOracle report')
+	await driver.waitForBodyText('Include by')
+	await driver.waitForBodyText('Last valid block')
+	expect(await nextReport()).toBe(before)
+	await driver.clickButton('Create oracle report')
 	await driver.clickButton(`Open report #${before}`)
 	expect(await nextReport()).toBe(before + 1n)
 	const stored = decodeFunctionResult({ abi, functionName: 'storedGame', data: await readBrowserContract(driver, oracleAddress, encodeFunctionData({ abi, functionName: 'storedGame', args: [before] })) })

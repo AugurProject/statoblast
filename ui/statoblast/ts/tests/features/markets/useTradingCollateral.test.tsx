@@ -9,7 +9,7 @@ import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { MAINNET_NETWORK_PROFILE } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { createMulticallStub, createReadContractStub } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { useTradingCollateral } from '@zoltar/ui-statoblast-shared/features/markets/hooks/useTradingCollateral.js'
-import { renderHookWithProps } from '../../support/renderHook.js'
+import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/renderHook.js'
 import { capitalClient } from '../security-pools/capitalClient.js'
 import { capitalSnapshot, owner, securityPool, token } from '../security-pools/capitalFixture.js'
 
@@ -22,6 +22,7 @@ async function setup(balance = 0n, allowance = 0n) {
 	source.setRead('securityPoolOf', securityPool)
 	source.setRead('questionId', zeroHash)
 	source.setRead('purchasePreview', [0n, 0n, true])
+	source.setRead('aggregate3', undefined)
 	source.setRead('refreshSecurityPoolFees', undefined)
 	source.setRead('rawCollateralToAttoShares', 1_875_101n)
 	source.setRead('availableMintCapacity', 20_000_000n)
@@ -82,7 +83,7 @@ test('mint preview uses quoted shares, fee and capacity with directional limits 
 		}),
 	)
 	expect(quoteBatches).toHaveBeenCalledTimes(before + 1)
-	expect(quoteBatches.mock.calls.at(-1)?.[0]).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
+	expect(quoteBatches.mock.calls.at(-1)?.[0]).toEqual(['aggregate3', 'refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
 })
 
 test('the current mint quote blocks an amount above free pool capacity', async () => {
@@ -90,7 +91,7 @@ test('the current mint quote blocks an amount above free pool capacity', async (
 	source.setRead('availableMintCapacity', 1_999_999n)
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(hook.state().mintQuote?.capacity).toBe(1_999_999n))
-	expect(hook.state().reason).toBe('Insufficient shared REP backing after queued commitment reductions.')
+	expect(hook.state().reason).toBe('Not enough capacity at the last accepted REP price after queued exits.')
 })
 
 test('Max finds the largest affordable amount with room for the fresh rounded fee cap without refreshing or changing the draft', async () => {

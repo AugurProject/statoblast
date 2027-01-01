@@ -41,7 +41,7 @@ export async function loadQuestionLedgerDetails(client: ReadClient, questionLedg
 		])
 		return { central, securityPoolAddress, escalationGameAddress, systemState, outcome, forkTime, forkQuestionId, initialReportingResponseWindow, hasForkContinuationEscalationGame, hasReachedNonDecision }
 	}
-	const [state, marketDetails] = await Promise.all([readState(), loadMarketDetails(client, questionId)])
+	const [state, marketDetails] = await Promise.all([readState(), loadMarketDetails(client, questionId, blockNumber)])
 	const { central, securityPoolAddress, escalationGameAddress, outcome, forkTime, forkQuestionId, initialReportingResponseWindow, hasForkContinuationEscalationGame, hasReachedNonDecision } = state
 	return {
 		securityPoolAddress,

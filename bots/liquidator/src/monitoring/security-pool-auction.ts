@@ -4,6 +4,7 @@ import { verifyRuntimeIdentity } from '@zoltar/bot-shared/monitoring/runtime-ide
 import { boundCloneImplementation, repairAuctionCloneBindings, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { record } from '@zoltar/bot-shared/infrastructure/json-validation'
 import type { ReadClient } from './read-client.ts'
+import { reserveFinalClaimsCall } from './security-pool-checkpoint.ts'
 import type { SecurityPoolPosition } from './security-pool-monitor.ts'
 
 /** A winning bid whose lots have not been claimed into its bidder's account. A takeover first claims this one bid into the bidder's position. */
@@ -24,7 +25,7 @@ function address(value: unknown): Address {
 }
 const links = [
 	parseAbiItem('function forkController() view returns (address)'),
-	parseAbiItem('function repairAuctions(uint248 universeId) view returns (address)'),
+	parseAbiItem('function repairAuctions(uint256 universeId) view returns (address)'),
 	parseAbiItem('function collateralToken() view returns (address)'),
 	parseAbiItem('function minimumCommitmentRawCollateral() view returns (uint256)'),
 	parseAbiItem('function statoblastSecurityMultiplierBps() view returns (uint256)'),
@@ -87,11 +88,10 @@ export async function authenticateSecurityPoolAuction(client: ReadClient, snapsh
 }
 
 /**
- * A takeover of a winning bid first claims that one bid, moving its lots into the bidder's own position (merging into
- * any position the bidder already held), so the target is that resulting position, not the bid's lots alone. The claim
- * is simulated at the pinned block to read the exact position the takeover would act on.
+ * Simulate the individual claim at the pinned block. A keeper's claim can leave
+ * distressed lots separate from an existing position, so use the returned ID.
  */
-export async function loadSecurityPoolAuctionPosition(client: ReadClient, multicall3: Address, snapshot: SecurityPoolCapitalSnapshot, auction: Awaited<ReturnType<typeof authenticateSecurityPoolAuction>>, bidId: bigint): Promise<SecurityPoolPosition | undefined> {
+export async function loadSecurityPoolAuctionPosition(client: ReadClient, multicall3: Address, snapshot: SecurityPoolCapitalSnapshot, auction: Awaited<ReturnType<typeof authenticateSecurityPoolAuction>>, bidId: bigint, finalClaimsPending: boolean): Promise<SecurityPoolPosition | undefined> {
 	if (bidId <= 0n || bidId > auction.bidCount) throw new Error('Auction bid is outside the authenticated registry')
 	const blockNumber = snapshot.blockNumber
 	const lens = await client.readContract({ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'lens', blockNumber })
@@ -105,13 +105,8 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 	if (position.claimed || fill.filledLots === 0n) return undefined
 	const bidder = getAddress(position.bidder)
 	if (bidder === zeroAddress || getAddress(fill.bidder) !== bidder) throw new Error('Auction bid identity changed')
-	// A healthy lot cannot merge into a liquidating primary. Skip just
-	// that bid so a single blocked merge cannot interrupt the sweep.
-	if (BigInt(position.liquidationStarted) === 0n && snapshot.forkTime === 0n) {
-		const ledger = { address: snapshot.underwriterLedger, abi: capitalAbi, blockNumber }
-		const { positionId } = await client.readContract({ ...ledger, functionName: 'ownerAccount', args: [bidder] })
-		if (positionId !== 0n && BigInt(await client.readContract({ ...ledger, functionName: 'liquidationStarted', args: [positionId] })) !== 0n) return undefined
-	}
+	// Lots outside liquidation have nothing to take over, and only the bidder can claim fully backed ones.
+	if (BigInt(position.liquidationStarted) === 0n) return undefined
 	const materialize = { address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'claimRepairAuctionBids', args: [[bidId]] } as const
 	const [joined] = await client.multicall({ contracts: [materialize], allowFailure: false, blockNumber, multicallAddress: multicall3 })
 	const id = joined?.[0]
@@ -121,33 +116,39 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 			materialize,
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'accountOf', args: [id] },
 			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationStarted', args: [id] },
-			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'takeoverRewardPaidAttoRep', args: [id] },
-			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationElapsed', args: [id] },
+			// The allowance depends on demand, and a takeover reserves final claims before it computes the allowance.
+			...(finalClaimsPending ? [reserveFinalClaimsCall(snapshot.underwriterLedger)] : []),
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'liquidationTerms', args: [id] },
+			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'totals' },
 		],
 		allowFailure: false,
 		blockNumber,
 		multicallAddress: multicall3,
 	})
-	const terms = merged[5]
-	if (!Array.isArray(terms) || terms.length !== 3) throw new Error('Invalid liquidation terms')
+	const terms: unknown = merged.at(-2)
+	const totals: unknown = merged.at(-1)
+	if (!Array.isArray(terms) || terms.length !== 9) throw new Error('Invalid liquidation terms')
+	if (!Array.isArray(totals) || totals.length !== 3) throw new Error('Invalid pool totals')
 	const account = record(merged[1], 'Merged auction position')
 	if (address(account['owner']) !== bidder) throw new Error('Merged auction position belongs to another owner')
-	const batch = uint(account['batch'])
+	const queued = account['queued']
+	if (typeof queued !== 'boolean') throw new Error('Invalid position queue state')
 	return {
 		id: bidId,
 		auctionTarget: { auction: auction.address, bidId, bidder },
 		owner: bidder,
-		batch,
+		queued,
 		rep: uint(account['rep']),
 		commitment: uint(account['commitment']),
 		maxHealthyPrice: uint(account['maxHealthyPrice']),
 		targetCommitment: uint(account['targetCommitment']),
 		liquidationTerms: [uint(terms[0]), uint(terms[1]), uint(terms[2])],
 		liquidationStarted: uint(merged[2]),
-		liquidationElapsed: uint(merged[4]),
-		takeoverRewardPaidAttoRep: uint(merged[3]),
-		reductionStatus: batch === 0n ? 'No pending reduction' : 'Bidder position has a pending reduction',
+		liquidationElapsed: uint(terms[3]),
+		takeoverRewardPaidAttoRep: uint(terms[4]),
+		reporterBudget: { reporter: address(terms[5]), attoRep: uint(terms[6]) },
+		reductionStatus: queued ? 'Bidder position has a pending reduction' : 'No pending reduction',
 		stalledReduction: false,
+		poolHealthyRawCollateral: uint(totals[2]),
 	}
 }

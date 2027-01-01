@@ -89,20 +89,12 @@ function getCurrentStepTitle() {
 
 installTestRouting()
 describe('ZoltarMigrationSection', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('the single migration form shows outcomes and amount together and confirms an irreversible burn', async () => {
 		const sends: bigint[] = []
 		const actionDataNotice = 'Data from 6m ago. Checked again before sending.'
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, { ...createProps({ zoltarMigrationForm: createForm({ amount: '15' }), onMigrateInternalRep: amount => sends.push(amount) }), singleForm: true, actionDataNotice }))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, { ...createProps({ zoltarMigrationForm: createForm({ amount: '15' }), onMigrateInternalRep: amount => sends.push(amount) }), singleForm: true, actionDataNotice })))
 		const queries = within(document.body)
 		expect(queries.getByRole('checkbox', { name: /Yes/ })).toBeTruthy()
 		expect(queries.getByLabelText('Amount to migrate')).toBeTruthy()
@@ -119,8 +111,7 @@ describe('ZoltarMigrationSection', () => {
 
 	test('the single migration form retains the approval when prepared REP covers the amount', async () => {
 		const props = { ...createProps({ zoltarMigrationForm: createForm({ amount: '5' }), zoltarForkApproval: { value: 0n, error: undefined, loading: false } }), singleForm: true }
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, props))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, props)))
 		const queries = within(document.body)
 		const amount = queries.getByLabelText('Amount to migrate')
 		const max = queries.getByRole('button', { name: 'Max' })
@@ -136,16 +127,17 @@ describe('ZoltarMigrationSection', () => {
 
 	test('explains why eight undeployed outcomes block moving past selection (#1369)', async () => {
 		const childUniverses = Array.from({ length: 8 }, (_, index) => ({ ...noChild, outcomeIndex: BigInt(index), outcomeLabel: `Outcome ${index + 1}`, universeId: BigInt(10 + index) }))
-		const rendered = await renderIntoDocument(
-			h(
-				ZoltarMigrationSection,
-				createProps({
-					zoltarUniverse: createUniverse({ childUniverses }),
-					zoltarMigrationForm: createForm({ outcomeIndexes: childUniverses.map(child => child.outcomeIndex) }),
-				}),
+		trackRendered(
+			await renderIntoDocument(
+				h(
+					ZoltarMigrationSection,
+					createProps({
+						zoltarUniverse: createUniverse({ childUniverses }),
+						zoltarMigrationForm: createForm({ outcomeIndexes: childUniverses.map(child => child.outcomeIndex) }),
+					}),
+				),
 			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		const queries = within(document.body)
 		expect(queries.getByText('Select up to seven undeployed outcomes per migration so the transaction fits the network gas limit.')).toBeTruthy()
 		expectTransactionButtonDisabled(document.body, 'Migrate REP')
@@ -154,21 +146,22 @@ describe('ZoltarMigrationSection', () => {
 
 	test('shows full fork question facts alongside REP migration outcome selection', async () => {
 		const question = createMarketDetails({ title: 'Which proposal wins?', description: 'Use the certified final tally.', marketType: 'categorical', outcomeLabels: ['Alpha', 'Beta'], questionId: '0x1234' })
-		const rendered = await renderIntoDocument(
-			h(
-				ZoltarMigrationSection,
-				createProps({
-					zoltarUniverse: createUniverse({
-						forkQuestionDetails: question,
-						childUniverses: [
-							{ ...yesChild, outcomeLabel: 'Alpha' },
-							{ ...noChild, outcomeLabel: 'Beta' },
-						],
+		trackRendered(
+			await renderIntoDocument(
+				h(
+					ZoltarMigrationSection,
+					createProps({
+						zoltarUniverse: createUniverse({
+							forkQuestionDetails: question,
+							childUniverses: [
+								{ ...yesChild, outcomeLabel: 'Alpha' },
+								{ ...noChild, outcomeLabel: 'Beta' },
+							],
+						}),
 					}),
-				}),
+				),
 			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		const queries = within(document.body)
 		expect(queries.getByRole('heading', { name: 'Fork question' })).toBeTruthy()
 		expect(queries.getByText('Which proposal wins?')).toBeTruthy()
@@ -184,8 +177,7 @@ describe('ZoltarMigrationSection', () => {
 	test('keeps every migration control disabled before a fork and unlocks after a fork', async () => {
 		const updates: Partial<ZoltarMigrationFormState>[] = []
 		const props = createProps({ zoltarUniverse: createUniverse({ hasForked: false, childUniverses: [], forkTime: 0n }), onZoltarMigrationFormChange: update => updates.push(update) })
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, props))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, props)))
 		const queries = within(document.body)
 		expect(document.querySelector('.migration-wizard')).toBeTruthy()
 		// The fork requirement is stated once, in the panel, and describes the disabled Continue button.
@@ -205,16 +197,14 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('shows the pre-fork preview with no wallet REP instead of claiming migration is complete', async () => {
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ accountAddress: undefined, zoltarForkRepBalanceAttoRep: 0n, zoltarMigrationPreparedRepBalanceAttoRep: 0n, zoltarUniverse: createUniverse({ hasForked: false, childUniverses: [], forkTime: 0n }) })))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ accountAddress: undefined, zoltarForkRepBalanceAttoRep: 0n, zoltarMigrationPreparedRepBalanceAttoRep: 0n, zoltarUniverse: createUniverse({ hasForked: false, childUniverses: [], forkTime: 0n }) }))))
 		expect(document.querySelector('.migration-wizard')).toBeTruthy()
 		expect(within(document.body).queryByText('All your REP here is migrated')).toBeNull()
 		expect(within(document.body).getByRole('button', { name: 'Continue' }).hasAttribute('disabled')).toBe(true)
 	})
 
 	test('waits for required related-universe details instead of showing an empty wizard', async () => {
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ loadingZoltarUniverse: true, zoltarUniverse: createUniverse({ childUniverses: [], relatedUniversesLoaded: false }) })))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ loadingZoltarUniverse: true, zoltarUniverse: createUniverse({ childUniverses: [], relatedUniversesLoaded: false }) }))))
 		expect(document.querySelector('.migration-wizard')).toBeNull()
 		expect(within(document.body).queryByText('No child universes available.')).toBeNull()
 		expect(within(document.body).getByText('Loading universe details…')).toBeTruthy()
@@ -229,8 +219,7 @@ describe('ZoltarMigrationSection', () => {
 				retries += 1
 			},
 		}
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, props))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, props)))
 		const queries = within(document.body)
 		expect(queries.getByText(props.zoltarUniverseError)).toBeTruthy()
 		expect(document.querySelector('.migration-wizard')).toBeNull()
@@ -244,8 +233,7 @@ describe('ZoltarMigrationSection', () => {
 	test('starts on outcome selection with outcome names, their index and child universe, and destination status', async () => {
 		const updates: Partial<ZoltarMigrationFormState>[] = []
 		const deployed: bigint[] = []
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ universeBrowserHref: '#/pools/universes?universe=1', onDeployChildUniverse: outcomeIndex => deployed.push(outcomeIndex), onZoltarMigrationFormChange: update => updates.push(update) })))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ universeBrowserHref: '#/pools/universes?universe=1', onDeployChildUniverse: outcomeIndex => deployed.push(outcomeIndex), onZoltarMigrationFormChange: update => updates.push(update) }))))
 		const queries = within(document.body)
 
 		expect(getCurrentStepTitle()).toBe('Select outcomes')
@@ -265,8 +253,7 @@ describe('ZoltarMigrationSection', () => {
 	test('#1477: isolates and escapes look-alike outcome labels on cards and selected chips', async () => {
 		const labels = ['Yes', 'Y\u0435s', 'Yes\u2063', '\u202EseY']
 		const childUniverses = labels.map((outcomeLabel, position) => ({ ...yesChild, outcomeIndex: BigInt(position + 1), outcomeLabel, universeId: BigInt(position + 10) }))
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ childUniverses }), zoltarMigrationForm: createForm({ outcomeIndexes: [4n] }) })))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ childUniverses }), zoltarMigrationForm: createForm({ outcomeIndexes: [4n] }) }))))
 		const cards = Array.from(document.querySelectorAll('.migration-outcome-row .migration-outcome-label'))
 		expect(cards.map(card => card.querySelector('bdi.on-chain-text')?.textContent)).toEqual(['Yes', 'Y\u0435s', 'Yes\\u{2063}', '\\u{202E}seY'])
 		expect(cards.map(card => card.querySelector('.outcome-identity')?.textContent)).toEqual(['#1 · 0xa', '#2 · 0xb', '#3 · 0xc', '#4 · 0xd'])
@@ -276,8 +263,7 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('explains that migrating deploys missing universes and gives disabled Deploy buttons one shared reason', async () => {
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ accountAddress: undefined })))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ accountAddress: undefined }))))
 		expect(document.body.textContent).toContain('Migrating deploys any that are missing, so deploying first is optional.')
 		expectTransactionButtonDisabled(document.body, 'Deploy No universe', 'Connect a wallet before deploying a child universe.')
 		expect(document.body.textContent?.split('Connect a wallet before deploying a child universe.').length).toBe(2)
@@ -288,15 +274,16 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('uses the scalar picker for deployed, undeployed and Invalid outcomes without listing ticks', async () => {
-		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: [], numTicks: 10n ** 25n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
+		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: ['Lower', 'Upper'], numTicks: 10n ** 25n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
 		const maxIndex = getScalarOutcomeIndex(question, question.numTicks)
 		const child = { ...yesChild, outcomeIndex: maxIndex, outcomeLabel: '100 °C' }
 		const updates: Partial<ZoltarMigrationFormState>[] = []
 		const deployments: bigint[] = []
-		const rendered = await renderIntoDocument(
-			h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ forkQuestionDetails: question, childUniverses: [child] }), zoltarMigrationForm: createForm({ outcomeIndexes: [] }), onDeployChildUniverse: index => deployments.push(index), onZoltarMigrationFormChange: update => updates.push(update) })),
+		trackRendered(
+			await renderIntoDocument(
+				h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ forkQuestionDetails: question, childUniverses: [child] }), zoltarMigrationForm: createForm({ outcomeIndexes: [] }), onDeployChildUniverse: index => deployments.push(index), onZoltarMigrationFormChange: update => updates.push(update) })),
+			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		const q = within(document.body)
 		expect(document.querySelectorAll('.migration-outcome-row')).toHaveLength(0)
 		q.getByRole('button', { name: 'Deploy 0 °C universe' }).click()
@@ -325,12 +312,11 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('reads only the picker outcome plus chosen scalar outcomes and disables deployment while resolving', async () => {
-		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: [], numTicks: 10n ** 25n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
+		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: ['Lower', 'Upper'], numTicks: 10n ** 25n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
 		const selectedIndex = getScalarOutcomeIndex(question, question.numTicks)
 		const reads: (readonly bigint[])[] = []
 		const onScalarOutcomesChange = (indexes: readonly bigint[]) => reads.push(indexes)
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ forkQuestionDetails: question, childUniverses: [] }), zoltarMigrationForm: createForm({ outcomeIndexes: [selectedIndex] }), onScalarOutcomesChange })))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ forkQuestionDetails: question, childUniverses: [] }), zoltarMigrationForm: createForm({ outcomeIndexes: [selectedIndex] }), onScalarOutcomesChange }))))
 		const q = within(document.body)
 		expect(q.getByRole('button', { name: 'Deploy 0 °C universe' }).hasAttribute('disabled')).toBe(true)
 		await waitFor(() => expect(reads.at(-1)).toEqual([selectedIndex, getScalarOutcomeIndex(question, 0n)]))
@@ -349,8 +335,7 @@ describe('ZoltarMigrationSection', () => {
 	test('pages categorical choices without losing selected outcomes', async () => {
 		const children = Array.from({ length: 12 }, (_, i) => ({ ...yesChild, universeId: BigInt(i + 2), outcomeIndex: BigInt(i + 1), outcomeLabel: `Option ${i + 1}` }))
 		const updates: Partial<ZoltarMigrationFormState>[] = []
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ childUniverses: children }), onZoltarMigrationFormChange: update => updates.push(update) })))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ childUniverses: children }), onZoltarMigrationFormChange: update => updates.push(update) }))))
 		const q = within(document.body)
 		expect(document.querySelectorAll('.migration-outcome-row')).toHaveLength(10)
 		await act(() => q.getByRole('button', { name: 'Next page' }).click())
@@ -362,12 +347,11 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('keeps scalar selections visible and removable after moving the picker', async () => {
-		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: [], numTicks: 20n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
+		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: ['Lower', 'Upper'], numTicks: 20n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
 		const index = getScalarOutcomeIndex(question, 10n)
 		const updates: Partial<ZoltarMigrationFormState>[] = []
 		const child = { ...yesChild, outcomeIndex: index, outcomeLabel: '50 °C' }
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ forkQuestionDetails: question, childUniverses: [child] }), zoltarMigrationForm: createForm({ outcomeIndexes: [index] }), onZoltarMigrationFormChange: update => updates.push(update) })))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ forkQuestionDetails: question, childUniverses: [child] }), zoltarMigrationForm: createForm({ outcomeIndexes: [index] }), onZoltarMigrationFormChange: update => updates.push(update) }))))
 		const q = within(document.body)
 		await act(() => {
 			fireEvent.input(q.getByRole('slider', { name: 'Select outcome' }), { target: { value: '10' } })
@@ -375,20 +359,19 @@ describe('ZoltarMigrationSection', () => {
 		await act(() => {
 			fireEvent.input(q.getByRole('slider', { name: 'Select outcome' }), { target: { value: '1' } })
 		})
-		expect(q.getByRole('button', { name: 'Remove 50 °C · 0x2' })).toBeTruthy()
+		expect(q.getByRole('button', { name: 'Remove 50 °C #11 · 0x2' })).toBeTruthy()
 		expect(q.getByRole('button', { name: 'Deploy 5 °C universe' })).toBeTruthy()
 		expect(q.getByText('Not deployed')).toBeTruthy()
-		q.getByRole('button', { name: 'Remove 50 °C · 0x2' }).click()
+		q.getByRole('button', { name: 'Remove 50 °C #11 · 0x2' }).click()
 		expect(updates).toEqual([{ outcomeIndexes: [] }])
 		await act(() => render(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ forkQuestionDetails: question, childUniverses: [child] }), zoltarMigrationForm: createForm({ outcomeIndexes: [] }) })), rendered.container))
-		expect(q.queryByRole('button', { name: 'Remove 50 °C · 0x2' })).toBeNull()
+		expect(q.queryByRole('button', { name: 'Remove 50 °C #11 · 0x2' })).toBeNull()
 	})
 
 	test('keeps selections from other categorical pages visible and removable', async () => {
 		const children = Array.from({ length: 12 }, (_, i) => ({ ...yesChild, universeId: BigInt(i + 2), outcomeIndex: BigInt(i + 1), outcomeLabel: `Option ${i + 1}` }))
 		const updates: Partial<ZoltarMigrationFormState>[] = []
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ childUniverses: children }), zoltarMigrationForm: createForm({ outcomeIndexes: [1n, 11n] }), onZoltarMigrationFormChange: update => updates.push(update) })))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ childUniverses: children }), zoltarMigrationForm: createForm({ outcomeIndexes: [1n, 11n] }), onZoltarMigrationFormChange: update => updates.push(update) }))))
 		const q = within(document.body)
 		expect(q.getByRole('button', { name: 'Remove Option 11 #11 · 0xc' })).toBeTruthy()
 		await act(() => q.getByRole('button', { name: 'Next page' }).click())
@@ -405,8 +388,7 @@ describe('ZoltarMigrationSection', () => {
 			props = { ...props, zoltarMigrationForm: { ...props.zoltarMigrationForm, ...update } }
 			render(h(ZoltarMigrationSection, props), rendered.container)
 		}
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, props))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, props)))
 		expectTransactionButtonDisabled(document.body, 'Continue', 'Select at least one outcome.')
 		await act(() => within(document.body).getByRole('button', { name: 'Yes #1 · 0x2' }).click())
 		expectTransactionButtonEnabled(document.body, 'Continue')
@@ -415,16 +397,14 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('blocks Continue until an outcome is selected', async () => {
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarMigrationForm: createForm({ outcomeIndexes: [] }) })))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarMigrationForm: createForm({ outcomeIndexes: [] }) }))))
 		expectTransactionButtonDisabled(document.body, 'Continue', 'Select at least one outcome.')
 		expect(getStepButton('Amount').disabled).toBe(true)
 		expect(getStepButton('Review').disabled).toBe(true)
 	})
 
 	test('moves forward with Continue and skips approval that is not needed', async () => {
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps()))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps())))
 		await act(() => within(document.body).getByRole('button', { name: 'Continue' }).click())
 		expect(getCurrentStepTitle()).toBe('Amount')
 		await act(() => within(document.body).getByRole('button', { name: 'Continue' }).click())
@@ -436,17 +416,18 @@ describe('ZoltarMigrationSection', () => {
 
 	test('labels the amount Max with the total it fills in', async () => {
 		const updates: Partial<ZoltarMigrationFormState>[] = []
-		const rendered = await renderIntoDocument(
-			h(
-				ZoltarMigrationSection,
-				createProps({
-					zoltarForkRepBalanceAttoRep: 2_550_000n * ATTO_REP,
-					zoltarMigrationPreparedRepBalanceAttoRep: 360_000n * ATTO_REP,
-					onZoltarMigrationFormChange: update => updates.push(update),
-				}),
+		trackRendered(
+			await renderIntoDocument(
+				h(
+					ZoltarMigrationSection,
+					createProps({
+						zoltarForkRepBalanceAttoRep: 2_550_000n * ATTO_REP,
+						zoltarMigrationPreparedRepBalanceAttoRep: 360_000n * ATTO_REP,
+						onZoltarMigrationFormChange: update => updates.push(update),
+					}),
+				),
 			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		await openStep('Amount')
 		expect(within(document.body).getByLabelText('Amount to migrate')).not.toBeNull()
 		expect(within(document.body).queryByRole('button', { name: 'Max' })).toBeNull()
@@ -458,17 +439,18 @@ describe('ZoltarMigrationSection', () => {
 
 	test('shows the approval step only for wallet REP that the migration burns', async () => {
 		const approvals: (bigint | undefined)[] = []
-		const rendered = await renderIntoDocument(
-			h(
-				ZoltarMigrationSection,
-				createProps({
-					onApproveZoltarForkRep: amount => approvals.push(amount),
-					zoltarForkApproval: { error: undefined, loading: false, value: 0n },
-					zoltarMigrationPreparedRepBalanceAttoRep: 4n * ATTO_REP,
-				}),
+		trackRendered(
+			await renderIntoDocument(
+				h(
+					ZoltarMigrationSection,
+					createProps({
+						onApproveZoltarForkRep: amount => approvals.push(amount),
+						zoltarForkApproval: { error: undefined, loading: false, value: 0n },
+						zoltarMigrationPreparedRepBalanceAttoRep: 4n * ATTO_REP,
+					}),
+				),
 			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		await openStep('Approve')
 		expect(getStepButton('Review').disabled).toBe(true)
 		expectTransactionButtonDisabled(document.body, 'Continue')
@@ -479,17 +461,18 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('child REP needs no approval', async () => {
-		const rendered = await renderIntoDocument(
-			h(
-				ZoltarMigrationSection,
-				createProps({
-					zoltarForkApproval: { error: undefined, loading: false, value: 0n },
-					zoltarMigrationPreparedRepBalanceAttoRep: 0n,
-					zoltarUniverse: createUniverse({ reputationTokenKind: 'child', reputationTokenSymbol: 'REP4' }),
-				}),
+		trackRendered(
+			await renderIntoDocument(
+				h(
+					ZoltarMigrationSection,
+					createProps({
+						zoltarForkApproval: { error: undefined, loading: false, value: 0n },
+						zoltarMigrationPreparedRepBalanceAttoRep: 0n,
+						zoltarUniverse: createUniverse({ reputationTokenKind: 'child', reputationTokenSymbol: 'REP4' }),
+					}),
+				),
 			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		await openStep('Review')
 		expect(getStepButton('Approve').textContent).toContain('Not needed')
 		expect(document.body.querySelector('.approval-amount-field')).toBeNull()
@@ -498,17 +481,18 @@ describe('ZoltarMigrationSection', () => {
 
 	test('reviews the migration in plain language and submits the wallet REP it burns', async () => {
 		const preparations: bigint[] = []
-		const rendered = await renderIntoDocument(
-			h(
-				ZoltarMigrationSection,
-				createProps({
-					zoltarMigrationChildSplitAmountsAttoRep: { '2': 7n * ATTO_REP },
-					zoltarMigrationForm: createForm({ outcomeIndexes: [2n, 1n] }),
-					onMigrateInternalRep: amount => preparations.push(amount),
-				}),
+		trackRendered(
+			await renderIntoDocument(
+				h(
+					ZoltarMigrationSection,
+					createProps({
+						zoltarMigrationChildSplitAmountsAttoRep: { '2': 7n * ATTO_REP },
+						zoltarMigrationForm: createForm({ outcomeIndexes: [2n, 1n] }),
+						onMigrateInternalRep: amount => preparations.push(amount),
+					}),
+				),
 			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		await openStep('Review')
 		const summary = document.body.querySelector('.migration-review-summary')
 		expect(summary?.querySelector('p')?.textContent).toBe('Migrate 10 REP to:')
@@ -534,8 +518,7 @@ describe('ZoltarMigrationSection', () => {
 
 	test('keeps Migrate REP in its own slot on every step and never sends from Continue', async () => {
 		const preparations: bigint[] = []
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarMigrationForm: createForm({ amount: '', outcomeIndexes: [] }), onMigrateInternalRep: amount => preparations.push(amount) })))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarMigrationForm: createForm({ amount: '', outcomeIndexes: [] }), onMigrateInternalRep: amount => preparations.push(amount) }))))
 		const navigationButtons = () => {
 			const navigation = document.body.querySelector<HTMLElement>('.migration-wizard-nav')
 			if (navigation === null) throw new Error('Missing wizard navigation')
@@ -561,23 +544,23 @@ describe('ZoltarMigrationSection', () => {
 		{ name: 'insufficient wallet REP', prepared: 4n * ATTO_REP, allowance: 6n * ATTO_REP, wallet: 5n * ATTO_REP, reachable: false },
 		{ name: 'fully covered by the migration balance', prepared: 10n * ATTO_REP, allowance: 0n, wallet: 0n, reachable: true },
 	])('only reaches review with $name', async ({ prepared, allowance, wallet, reachable }) => {
-		const rendered = await renderIntoDocument(
-			h(
-				ZoltarMigrationSection,
-				createProps({
-					zoltarMigrationPreparedRepBalanceAttoRep: prepared,
-					zoltarForkRepBalanceAttoRep: wallet,
-					zoltarForkApproval: { error: undefined, loading: false, value: allowance },
-				}),
+		trackRendered(
+			await renderIntoDocument(
+				h(
+					ZoltarMigrationSection,
+					createProps({
+						zoltarMigrationPreparedRepBalanceAttoRep: prepared,
+						zoltarForkRepBalanceAttoRep: wallet,
+						zoltarForkApproval: { error: undefined, loading: false, value: allowance },
+					}),
+				),
 			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		expect(getStepButton('Review').disabled).toBe(!reachable)
 	})
 
 	test('keeps Migrate disabled off the app chain and explains recovery', async () => {
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ isOnActiveAppChain: false })))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ isOnActiveAppChain: false }))))
 		await openStep('Review')
 		expectTransactionButtonDisabled(document.body, 'Migrate REP')
 		expect(document.body.textContent).toContain('Switch to Sepolia')
@@ -586,8 +569,7 @@ describe('ZoltarMigrationSection', () => {
 	test('offers the network switch fix on Migrate instead of the hint text', async () => {
 		const calls: string[] = []
 		const walletActions = { isConnectingWallet: false, isManagingWallet: false, onConnect: () => calls.push('connect'), onSwitchNetwork: () => calls.push('switch') }
-		const rendered = await renderIntoDocument(h(WalletActionsProvider, { walletActions, children: h(ZoltarMigrationSection, createProps({ isOnActiveAppChain: false })) }))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(WalletActionsProvider, { walletActions, children: h(ZoltarMigrationSection, createProps({ isOnActiveAppChain: false })) })))
 		await openStep('Review')
 		expectTransactionButtonDisabled(document.body, 'Migrate REP')
 		const fix = within(document.body).getByRole('button', { name: 'Switch to Sepolia' })
@@ -598,16 +580,14 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('stops outcome balance spinners when reads finish without a value', async () => {
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarMigrationChildRepBalancesAttoRep: {}, zoltarMigrationChildSplitAmountsAttoRep: {} })))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarMigrationChildRepBalancesAttoRep: {}, zoltarMigrationChildSplitAmountsAttoRep: {} }))))
 		expect(rendered.container.querySelectorAll('.migration-outcome-metric .loading').length).toBe(0)
 	})
 
 	test('falls back to the first unfinished step and stays there once it is fixed', async () => {
 		let form = createForm()
 		const Harness = () => h(ZoltarMigrationSection, createProps({ zoltarMigrationForm: form }))
-		const rendered = await renderIntoDocument(h(Harness, {}))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(Harness, {})))
 		await openStep('Review')
 		form = createForm({ amount: '' })
 		await act(() => render(h(Harness, {}), rendered.container))
@@ -650,8 +630,7 @@ describe('ZoltarMigrationSection', () => {
 					},
 				}),
 			)
-		const rendered = await renderIntoDocument(h(Harness, {}))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(Harness, {})))
 		await openStep('Amount')
 		expectTransactionButtonDisabled(document.body, 'Continue', 'Migration balances could not be loaded. Retry to continue.')
 		await act(() => within(document.body).getByRole('button', { name: 'Retry' }).click())
@@ -660,56 +639,55 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('shows completion once every outcome received the whole migration balance', async () => {
-		const rendered = await renderIntoDocument(
-			h(
-				ZoltarMigrationSection,
-				createProps({
-					zoltarForkRepBalanceAttoRep: 0n,
-					zoltarMigrationChildRepBalancesAttoRep: { '2': 10n * ATTO_REP },
-					zoltarMigrationChildSplitAmountsAttoRep: { '2': 10n * ATTO_REP },
-					zoltarUniverse: createUniverse({ childUniverses: [yesChild] }),
-				}),
+		trackRendered(
+			await renderIntoDocument(
+				h(
+					ZoltarMigrationSection,
+					createProps({
+						zoltarForkRepBalanceAttoRep: 0n,
+						zoltarMigrationChildRepBalancesAttoRep: { '2': 10n * ATTO_REP },
+						zoltarMigrationChildSplitAmountsAttoRep: { '2': 10n * ATTO_REP },
+						zoltarUniverse: createUniverse({ childUniverses: [yesChild] }),
+					}),
+				),
 			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		expect(document.body.textContent).toContain('All your REP here is migrated')
 		expect(document.body.querySelector('.migration-wizard')).toBeNull()
 	})
 
 	test('keeps the scalar picker after the migration balance went to one value, since other values can still receive it', async () => {
-		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: [], numTicks: 20n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
+		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: ['Lower', 'Upper'], numTicks: 20n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
 		const index = getScalarOutcomeIndex(question, 10n)
 		const child = { ...yesChild, outcomeIndex: index, outcomeLabel: '50 °C' }
-		const rendered = await renderIntoDocument(
-			h(
-				ZoltarMigrationSection,
-				createProps({
-					zoltarForkRepBalanceAttoRep: 0n,
-					zoltarMigrationChildRepBalancesAttoRep: { '2': 10n * ATTO_REP },
-					zoltarMigrationChildSplitAmountsAttoRep: { '2': 10n * ATTO_REP },
-					zoltarMigrationForm: createForm({ outcomeIndexes: [index] }),
-					zoltarUniverse: createUniverse({ forkQuestionDetails: question, childUniverses: [child] }),
-				}),
+		trackRendered(
+			await renderIntoDocument(
+				h(
+					ZoltarMigrationSection,
+					createProps({
+						zoltarForkRepBalanceAttoRep: 0n,
+						zoltarMigrationChildRepBalancesAttoRep: { '2': 10n * ATTO_REP },
+						zoltarMigrationChildSplitAmountsAttoRep: { '2': 10n * ATTO_REP },
+						zoltarMigrationForm: createForm({ outcomeIndexes: [index] }),
+						zoltarUniverse: createUniverse({ forkQuestionDetails: question, childUniverses: [child] }),
+					}),
+				),
 			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		expect(document.body.textContent).not.toContain('All your REP here is migrated')
 		expect(document.body.querySelector('.migration-wizard')).toBeTruthy()
 		expect(within(document.body).getByRole('slider', { name: 'Select outcome' })).toBeTruthy()
 	})
 
 	test('offers wallet import only for outcome REP the account holds', async () => {
-		const rendered = await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarMigrationChildRepBalancesAttoRep: { '2': 5n * ATTO_REP }, zoltarMigrationChildSplitAmountsAttoRep: { '2': 5n * ATTO_REP } })))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps({ zoltarMigrationChildRepBalancesAttoRep: { '2': 5n * ATTO_REP }, zoltarMigrationChildSplitAmountsAttoRep: { '2': 5n * ATTO_REP } }))))
 		const walletTokensSection = Array.from(document.querySelectorAll('details')).find(details => details.querySelector('summary')?.textContent === 'Add child-universe REP to your wallet')
 		if (walletTokensSection === undefined) throw new Error('Expected outcome REP section')
 		expect(walletTokensSection.open).toBe(false)
 		expect(walletTokensSection.textContent).toContain('Yes')
 		expect(walletTokensSection.textContent).toContain(CHILD_REP_ADDRESS)
-		await cleanupRenderedComponent()
-		cleanupRenderedComponent = undefined
-		const withoutHeldTokens = await renderIntoDocument(h(ZoltarMigrationSection, createProps()))
-		cleanupRenderedComponent = withoutHeldTokens.cleanup
+		await rendered.cleanup()
+		trackRendered(await renderIntoDocument(h(ZoltarMigrationSection, createProps())))
 		expect(Array.from(document.querySelectorAll('summary')).some(summary => summary.textContent === 'Add child-universe REP to your wallet')).toBe(false)
 	})
 })

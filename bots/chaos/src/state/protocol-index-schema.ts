@@ -187,15 +187,15 @@ export function parseEscalationDeposit(value: unknown, label: string): Escalatio
 }
 
 function derivedChildUniverseId(universeId: string, outcomeIndex: string) {
-	return (BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [BigInt(universeId), BigInt(outcomeIndex)]))) & ((1n << 248n) - 1n)).toString()
+	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [BigInt(universeId), BigInt(outcomeIndex)]))).toString()
 }
 
 export function parseMigrationRepSplitProgress(value: unknown, label: string): MigrationRepSplitProgressSnapshot {
 	const progress = requiredRecord(value, label)
 	assertExactKeys(progress, ['childMigrationRepAmountAttoRep', 'childUniverseId', 'outcomeIndex', 'universeId'], [], label)
-	const universeId = boundedUnsignedString(progress['universeId'], `${label}.universeId`, 248)
+	const universeId = boundedUnsignedString(progress['universeId'], `${label}.universeId`, 256)
 	const outcomeIndex = boundedUnsignedString(progress['outcomeIndex'], `${label}.outcomeIndex`, 256)
-	const childUniverseId = boundedUnsignedString(progress['childUniverseId'], `${label}.childUniverseId`, 248)
+	const childUniverseId = boundedUnsignedString(progress['childUniverseId'], `${label}.childUniverseId`, 256)
 	if (childUniverseId !== derivedChildUniverseId(universeId, outcomeIndex)) throw new Error(`${label}.childUniverseId does not match its parent/outcome derivation`)
 	return {
 		childMigrationRepAmountAttoRep: boundedUnsignedString(progress['childMigrationRepAmountAttoRep'], `${label}.childMigrationRepAmountAttoRep`, 256),

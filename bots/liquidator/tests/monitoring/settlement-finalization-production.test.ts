@@ -24,7 +24,7 @@ describe('security pool settlement finalizer', () => {
 		const { child, forks, forkTime } = await fixture.forkAndStartYesBranch()
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ address: forks, abi: forkArtifact.abi, functionName: 'activateBranch', args: [child] }))
-		const [, activatedAt] = await owner.readContract({ address: forks, abi: forkArtifact.abi, functionName: 'clocks', args: [child] })
+		const { activatedAt } = await owner.readContract({ address: forks, abi: forkArtifact.abi, functionName: 'getBranchStatus', args: [child] })
 		let rejectedRanges = 0
 		const limitedFinalizer: Pick<typeof finalizer, 'getBlock' | 'readContract' | 'getLogs'> = {
 			getBlock: finalizer.getBlock,

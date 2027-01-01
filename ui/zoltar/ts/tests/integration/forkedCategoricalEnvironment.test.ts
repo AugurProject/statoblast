@@ -36,7 +36,10 @@ void describe('forked categorical simulation backend', () => {
 		expect(overview?.relatedUniversesLoaded).toBe(false)
 		expect(overview?.childUniverses).toEqual([])
 		expect(overview?.forkQuestionDetails).toBeUndefined()
-		expect(calls).toEqual(['getUniverseTheoreticalSupplyAttoRep'])
+		expect(calls).toEqual(['getForkThresholdAttoRep', 'getUniverseTheoreticalSupplyAttoRep'])
+		calls.length = 0
+		expect(await loadZoltarUniverseSummary({ ...client, readContract }, 123456n)).toBeUndefined()
+		expect(calls).toEqual([])
 	})
 
 	void test('bootstraps a forked five-way categorical universe with two deployed child universes', async () => {

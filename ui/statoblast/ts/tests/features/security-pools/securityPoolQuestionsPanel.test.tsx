@@ -36,9 +36,11 @@ test('the approved question page verifies only its visible IDs and offers a chec
 					case 'maximumQuestionHorizonSeconds':
 						return { status: 'success', result: 86_400n }
 					case 'questions':
-						return { status: 'success', result: [id === 8n ? 'Can this be registered?' : 'Another approved question', '', 1n, id === 11n ? 100_000n : 1000n, 0n, 0n, 0n, ''] }
-					case 'getOutcomeLabels':
-						return { status: 'success', result: ['Yes', 'No'] }
+						return { status: 'success', result: [id === 8n ? 'Can this be registered?' : 'Another approved question', '', 1n, id === 11n ? 100_000n : 1000n, 1n, 0n, 0n, ''] }
+					case 'getQuestionShape':
+						return { status: 'success', result: { outcomeCount: 2n } }
+					case 'getOutcomeLabel':
+						return { status: 'success', result: contract.args?.[1] === 1n ? 'Yes' : 'No' }
 					default:
 						throw new Error('Unexpected read of an approved question')
 				}

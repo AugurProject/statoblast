@@ -3,24 +3,24 @@ import type { SecurityPoolReadClient } from './securityPoolRead.js'
 import { decodeAddress, decodeUint } from './securityPoolDecoding.js'
 
 const abi = parseAbi([
-	'function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintRawCollateral,address recipient,uint256 minimumShares,uint256 maximumFee)',
+	'function createCompleteSet(uint256 universeId,uint256 questionId,uint256 mintRawCollateral,address recipient,uint256 minimumShares,uint256 maximumFee)',
 	'function addQuestion(uint256 questionId) returns (address)',
 	'function factory() view returns (address)',
-	'function originUniverseId() view returns (uint248)',
-	'function getQuestionLedger(uint256 questionId,uint248 universeId) view returns (address)',
+	'function originUniverseId() view returns (uint256)',
+	'function getQuestionLedger(uint256 questionId,uint256 universeId) view returns (address)',
 	'function rawCollateralToAttoShares(uint256 amountRawCollateral) view returns (uint256)',
 	'function collateralCustody() view returns (address)',
 	'function refreshSecurityPoolFees()',
-	'function purchaseQuote(uint248 universeId,uint256 questionId,uint256 mintRawCollateral) view returns (uint256 fee)',
-	'function underwriterLedger(uint248 universeId) view returns (address)',
+	'function purchaseQuote(uint256 universeId,uint256 questionId,uint256 mintRawCollateral) view returns (uint256 fee)',
+	'function underwriterLedger(uint256 universeId) view returns (address)',
 	'function isPriceValid() view returns (bool)',
-	'function availableMintCapacity(uint248 universeId) view returns (uint256)',
+	'function availableMintCapacity(uint256 universeId) view returns (uint256)',
 ])
-const factoryAbi = parseAbi(['function getQuestionLedger(address securityPool,uint256 questionId,uint248 universeId) view returns (address)'])
+const factoryAbi = parseAbi(['function getQuestionLedger(address securityPool,uint256 questionId,uint256 universeId) view returns (address)'])
 
 /** Complete sets remain question-specific and are funded by collateral alone. */
 export function buildSecurityPoolMintRequest(parameters: { trader: Address; securityPool: Address; universeId: bigint; questionId: bigint; recipient: Address; minimumShares: bigint; mintRawCollateral: bigint; maximumPurchaseFeeRawCollateral: bigint }) {
-	const universeId = decodeUint(parameters.universeId, 'Universe ID', 248)
+	const universeId = decodeUint(parameters.universeId, 'Universe ID', 256)
 	const questionId = decodeUint(parameters.questionId, 'Question ID')
 	const cash = decodeUint(parameters.mintRawCollateral, 'Mint collateral')
 	if (cash === 0n) throw new Error('Enter a positive collateral amount.')
@@ -55,7 +55,7 @@ export type SecurityPoolMintQuote = {
 /** Quotes units and fees at one block. The atomic purchase still checks available mint capacity, excluding queued reductions. */
 export async function loadSecurityPoolMintQuote(parameters: { client: SecurityPoolReadClient & Pick<PublicClient, 'multicall'>; multicallAddress: Address; securityPool: Address; universeId: bigint; questionId: bigint; mintRawCollateral: bigint; blockNumber?: bigint }): Promise<SecurityPoolMintQuote> {
 	const securityPool = decodeAddress(parameters.securityPool, 'Security pool')
-	const universeId = decodeUint(parameters.universeId, 'Universe ID', 248)
+	const universeId = decodeUint(parameters.universeId, 'Universe ID', 256)
 	const questionId = decodeUint(parameters.questionId, 'Question ID')
 	const cash = decodeUint(parameters.mintRawCollateral, 'Mint collateral')
 	if (cash === 0n) throw new Error('Enter a positive collateral amount.')
@@ -64,7 +64,7 @@ export async function loadSecurityPoolMintQuote(parameters: { client: SecurityPo
 	const read = (target: Address, functionName: string, args: readonly (Address | bigint)[] = []) => parameters.client.readContract({ address: target, abi, functionName, args, blockNumber })
 	const [factoryValue, originValue, servicesValue] = await Promise.all([read(securityPool, 'factory'), read(securityPool, 'originUniverseId'), read(securityPool, 'collateralCustody')])
 	const services = decodeAddress(servicesValue, 'Pool operations contract')
-	const originUniverseId = decodeUint(originValue, 'Origin universe', 248)
+	const originUniverseId = decodeUint(originValue, 'Origin universe', 256)
 	// A question is registered once the factory's registry holds its origin-universe ledger.
 	const originLedgerValue = await parameters.client.readContract({ address: decodeAddress(factoryValue, 'Security pool deployment contract'), abi: factoryAbi, functionName: 'getQuestionLedger', args: [securityPool, questionId, originUniverseId], blockNumber })
 	const originLedger = decodeAddress(originLedgerValue, 'Question pool', true)

@@ -90,23 +90,16 @@ runs:
         path: ${{ inputs.profile == 'contracts' && steps.projects.outputs.component_artifact_outputs || steps.projects.outputs.full_only_cache_paths }}
         key: ${{ runner.os }}-generated-${{ inputs.profile }}-${{ env.BUN_VERSION }}-${{ inputs.profile == 'contracts' && steps.projects.outputs.contract_cache_key || steps.projects.outputs.generated_cache_key }}
 
+    - name: Install native Solidity compiler
+      if: inputs.profile != 'root' && inputs.build-inputs == '' && (inputs.verify-generated == 'true' || steps.generated-cache.outputs.cache-hit != 'true' || (inputs.profile == 'full' && steps.contract-cache.outputs.cache-hit != 'true'))
+      uses: ./.github/actions/setup-native-solc
+
     - name: Generate and verify generated artifacts
       if: inputs.profile != 'root' && inputs.build-inputs == '' && (inputs.verify-generated == 'true' || steps.generated-cache.outputs.cache-hit != 'true' || (inputs.profile == 'full' && steps.contract-cache.outputs.cache-hit != 'true'))
       shell: bash
       env:
         PROFILE: ${{ inputs.profile }}
-        # The native compiler produces the same output as the pinned WASM `solc` several times faster. Keep this
-        # release and checksum in step with `solc` in solidity/package.json; solidity/ts/nativeSolc.ts rejects a mismatch.
-        SOLC_RELEASE: v0.8.39+commit.ce47f2c8
-        SOLC_SHA256: b8b0642d46838575d3177628b685564b52f51f2aee546cb4dce781951d23c666
       run: |
-        if [[ "${RUNNER_OS}" == "Linux" && "${RUNNER_ARCH}" == "X64" ]]; then
-          solc_path="${RUNNER_TEMP}/solc-${SOLC_RELEASE}"
-          curl --fail --silent --show-error --location --retry 3 --output "${solc_path}" "https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-${SOLC_RELEASE}"
-          echo "${SOLC_SHA256}  ${solc_path}" | sha256sum --check --strict
-          chmod +x "${solc_path}"
-          export ZOLTAR_SOLC_NATIVE_PATH="${solc_path}"
-        fi
         if [[ "${PROFILE}" == "contracts" ]]; then
           bun ./tooling/contracts/ensure-contract-artifacts.mts --headless
         else

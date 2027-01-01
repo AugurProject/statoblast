@@ -54,7 +54,7 @@ function depositCandidates(snapshot: EcosystemSnapshot, options: PlanningOptions
 		.map(capital => {
 			// Automatic deposits should fund at least one commitment. Explicit top-ups may be smaller.
 			const ceil = (value: bigint, divisor: bigint) => (value + divisor - 1n) / divisor
-			const base = ceil(amount(capital.minimumCommitmentRawCollateral) * amount(capital.ownerConservativePrice), ONE_TOKEN)
+			const base = ceil(amount(capital.minimumCommitmentRawCollateral) * amount(capital.conservativePrice), ONE_TOKEN)
 			const secured = ceil(base * amount(capital.securityMultiplierBps), 10_000n)
 			const required = ceil(secured * (amount(capital.targetHealthFactorBps) || 10_000n), 10_000n)
 			const minimum = options.operationInputs?.['amount'] !== undefined || required === 0n ? 1n : required
@@ -157,6 +157,7 @@ export function capitalAction(kind: CapitalAction): OperationDefinition {
 	const id = `statoblast.capital.${kind}`
 	const method = { withdraw: 'withdrawPrincipal', claim: 'claimEarnings', 'reduce-to-zero': 'setCommitment', 'try-execute-reduction': 'tryExecuteReduction' }[kind]
 	const label = { withdraw: 'Withdraw free REP from the security pool', claim: 'Claim security pool earnings', 'reduce-to-zero': 'Reduce security pool commitment to zero', 'try-execute-reduction': 'Try to execute commitment reduction' }[kind]
+	const event = { withdraw: undefined, claim: undefined, 'reduce-to-zero': undefined, 'try-execute-reduction': 'ReductionExecuted(uint256,uint256)' }[kind]
 	function candidates(snapshot: EcosystemSnapshot, options: PlanningOptions) {
 		return (kind === 'withdraw' || kind === 'claim' ? ownerCapital(snapshot, options) : openCapital(snapshot, options)).filter(capital => {
 			if (kind === 'withdraw') return amount(capital.withdrawableAttoRep) > 0n
@@ -179,7 +180,7 @@ export function capitalAction(kind: CapitalAction): OperationDefinition {
 			postconditions: [label],
 			risk: 'medium',
 			snapshot,
-			steps: [encodeStep({ abi: securityPoolUnderwriterLedgerAbi, args, functionName: method, id: kind, label, to: capital.underwriterLedger, ...(kind === 'try-execute-reduction' ? { evidence: [eventEvidence(capital.underwriterLedger, 'ReductionExecuted(uint256,uint256)')] } : {}) })],
+			steps: [encodeStep({ abi: securityPoolUnderwriterLedgerAbi, args, functionName: method, id: kind, label, to: capital.underwriterLedger, ...(event === undefined ? {} : { evidence: [eventEvidence(capital.underwriterLedger, event)] }) })],
 		})
 	}
 	return {
@@ -202,7 +203,7 @@ export function capitalAction(kind: CapitalAction): OperationDefinition {
 
 /** Invert the contract's three ceil divisions with floors, preserving its rounding. */
 function affordableCommitment(capital: SecurityPoolCapitalSnapshot, health: bigint, principal = amount(capital.principalAttoRep)) {
-	const price = amount(capital.ownerConservativePrice)
+	const price = amount(capital.conservativePrice)
 	const multiplier = amount(capital.securityMultiplierBps)
 	if (price === 0n || multiplier === 0n) return 0n
 	return (((((principal * 10_000n) / health) * 10_000n) / multiplier) * 10n ** 18n) / price

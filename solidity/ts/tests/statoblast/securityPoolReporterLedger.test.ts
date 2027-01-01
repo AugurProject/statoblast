@@ -14,6 +14,7 @@ import {
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as artifact,
 	test_statoblast_SecurityPoolReporterLedgerHarness_SecurityPoolReporterLedgerHarness as harness,
 	test_statoblast_SecurityPoolReporterLedgerHarness_SecurityPoolReporterAuthorityHarness as authorityArtifact,
+	ReputationToken_ReputationToken as tokenArtifact,
 	Zoltar_Zoltar as zoltarArtifact,
 } from '../../types/contractArtifact'
 
@@ -57,7 +58,7 @@ describe('Statoblast: central reporter custody', () => {
 				args: [0n, outcome, forkQuestion, false],
 			}),
 		)
-		return BigInt.asUintN(248, BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [0n, outcome]))))
+		return BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [0n, outcome])))
 	}
 
 	beforeEach(async () => {
@@ -111,7 +112,7 @@ describe('Statoblast: central reporter custody', () => {
 		await deposit(second, 20n * unit)
 		expect(await balance(first)).toBe(10n * unit)
 		expect(await balance(second)).toBe(20n * unit)
-		expect((await book())[0]).toBe(30n * unit)
+		expect((await book()).liveAttoRep).toBe(30n * unit)
 		expect(await getERC20Balance(owner, getRepTokenAddress(0n), ledger)).toBe(30n * unit)
 		await expect(owner.writeContract({ abi: artifact.abi, address: ledger, functionName: 'depositAndScheduleFinality', args: [first, unit, 0] })).rejects.toThrow('Only canonical reporter game')
 		await expect(owner.writeContract({ abi: artifact.abi, address: ledger, functionName: 'scheduleFinality', args: [first, 0] })).rejects.toThrow('Only canonical reporter game')
@@ -121,6 +122,26 @@ describe('Statoblast: central reporter custody', () => {
 		await withdraw(first, 3n * unit)
 		expect(await balance(first)).toBe(7n * unit)
 		expect(await balance(second)).toBe(20n * unit)
+	})
+
+	test('burning a game balance destroys only that REP, for its own game and within its balance', async () => {
+		const first = await createGame(questionId)
+		const second = await createGame(questionId + 1n)
+		await deposit(first, 10n * unit)
+		await deposit(second, 20n * unit)
+		const supply = () => owner.readContract({ abi: zoltarArtifact.abi, address: getZoltarAddress(), functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [0n] })
+		const supplyBefore = await supply()
+		const burn = async (amount: bigint) => await writeContractAndWait(owner, () => owner.writeContract({ abi: harness.abi, address: first, functionName: 'burn', args: [amount] }))
+		await expect(owner.writeContract({ abi: artifact.abi, address: ledger, functionName: 'burnFromGame', args: [first, unit] })).rejects.toThrow('Only canonical reporter game')
+		await expect(burn(11n * unit)).rejects.toThrow('Reporter escrow is insufficient')
+		await burn(3n * unit)
+		expect(await balance(first)).toBe(7n * unit)
+		expect(await balance(second)).toBe(20n * unit)
+		expect((await book()).liveAttoRep).toBe(27n * unit)
+		expect(await getERC20Balance(owner, getRepTokenAddress(0n), ledger)).toBe(27n * unit)
+		expect(await supply()).toBe(supplyBefore - 3n * unit)
+		// The burn leaves no spending approval behind.
+		expect(await owner.readContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(0n), functionName: 'allowance', args: [ledger, getZoltarAddress()] })).toBe(0n)
 	})
 
 	test('keeping the same reporter deadline reuses the roots and finalizes the added REP', async () => {
@@ -202,22 +223,22 @@ describe('Statoblast: central reporter custody', () => {
 		await forkUniverse(owner, 0n, questionId)
 		expect((await getUniverseData(owner, 0n)).forkTime).toBe(1_001n)
 		await rootCall(encodeFunctionData({ abi: artifact.abi, functionName: 'freezeFork', args: [0n] }))
-		expect((await book())[0]).toBe(20n * unit)
-		expect((await book())[1]).toBe(10n * unit)
+		expect((await book()).liveAttoRep).toBe(20n * unit)
+		expect((await book()).finalAttoRep).toBe(10n * unit)
 		expect(await getERC20Balance(owner, getRepTokenAddress(0n), ledger)).toBe(10n * unit)
 		await expect(withdraw(liveGame, unit)).rejects.toThrow('Use child reporter escrow')
 		const child = await createChild(1n)
 		const childState = await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'question', args: [child, questionId + 1n] })
-		expect(childState[0].sourceGame).toBe(liveGame)
-		expect(childState[0].balanceAttoRep).toBe(20n * unit)
-		expect(childState[0].finalAfter).toBe(1_001n)
-		expect((await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'question', args: [child, questionId] }))[0].balanceAttoRep).toBe(0n)
+		expect(childState.state.sourceGame).toBe(liveGame)
+		expect(childState.state.balanceAttoRep).toBe(20n * unit)
+		expect(childState.state.finalAfter).toBe(1_001n)
+		expect((await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'question', args: [child, questionId] })).state.balanceAttoRep).toBe(0n)
 		const childGame = await createGame(questionId + 1n, child)
 		await withdraw(childGame, 4n * unit)
 		expect(await balance(childGame)).toBe(16n * unit)
 		expect(await balance(liveGame)).toBe(20n * unit)
 		const otherChild = await createChild(2n)
-		expect((await book(otherChild))[0]).toBe(20n * unit)
+		expect((await book(otherChild)).liveAttoRep).toBe(20n * unit)
 		await withdraw(finalGame, 10n * unit)
 		expect(await getERC20Balance(owner, getRepTokenAddress(0n), ledger)).toBe(0n)
 		await expect(createChild(1n)).rejects.toThrow('Reporter child already exists')
@@ -234,16 +255,16 @@ describe('Statoblast: central reporter custody', () => {
 		const floor = 2_000n
 		await ethereum.setTime(floor - 1n)
 		await deposit(unrelated, 0n)
-		expect((await book(child))[0]).toBe(10n * unit)
+		expect((await book(child)).liveAttoRep).toBe(10n * unit)
 		await deposit(unrelated, 0n)
-		expect((await book(child))[0]).toBe(0n)
-		expect((await book(child))[1]).toBe(10n * unit)
+		expect((await book(child)).liveAttoRep).toBe(0n)
+		expect((await book(child)).finalAttoRep).toBe(10n * unit)
 		const untouched = await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'question', args: [child, questionId] })
-		expect(untouched[1]).toBe(true)
-		expect(untouched[0].sourceGame).toBe(source)
+		expect(untouched.finalClaim).toBe(true)
+		expect(untouched.state.sourceGame).toBe(source)
 		const lateGame = await createGame(questionId, child)
 		await withdraw(lateGame, 10n * unit)
-		expect((await book(child))[1]).toBe(0n)
+		expect((await book(child)).finalAttoRep).toBe(0n)
 	})
 
 	test('cannot borrow another question escrow for admission and charges only the triggering question haircut', async () => {
@@ -254,7 +275,7 @@ describe('Statoblast: central reporter custody', () => {
 		await deposit(other, threshold)
 		expect(await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'forkAdmissionShortfallAttoRep', args: [0n, questionId] })).toBe(1n)
 		// The shortfall comes only from the payer's approved REP, never from another question's escrow.
-		await expect(rootCall(encodeFunctionData({ abi: artifact.abi, functionName: 'triggerFork', args: [0n, questionId, owner.account.address] }))).rejects.toThrow()
+		await expect(rootCall(encodeFunctionData({ abi: artifact.abi, functionName: 'triggerFork', args: [0n, questionId, owner.account.address] }))).rejects.toThrow('SafeERC20Ops token call reverted')
 		await expect(rootCall(encodeFunctionData({ abi: artifact.abi, functionName: 'triggerFork', args: [0n, questionId + 2n, owner.account.address] }))).rejects.toThrow('Triggering question lacks fork admission REP')
 		await deposit(trigger, 1n)
 		expect(await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'forkAdmissionShortfallAttoRep', args: [0n, questionId] })).toBe(0n)
@@ -270,17 +291,17 @@ describe('Statoblast: central reporter custody', () => {
 		}
 		expect(reportedBalances).toEqual([threshold - haircut])
 		expect(await balance(other)).toBe(threshold)
-		expect((await book())[0]).toBe(2n * threshold - haircut)
+		expect((await book()).liveAttoRep).toBe(2n * threshold - haircut)
 		expect(await getERC20Balance(owner, getRepTokenAddress(0n), ledger)).toBe(0n)
 		const child = await createChild(1n)
-		expect((await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'question', args: [child, questionId] }))[0].balanceAttoRep).toBe(threshold - haircut)
-		expect((await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'question', args: [child, questionId + 1n] }))[0].balanceAttoRep).toBe(threshold)
+		expect((await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'question', args: [child, questionId] })).state.balanceAttoRep).toBe(threshold - haircut)
+		expect((await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'question', args: [child, questionId + 1n] })).state.balanceAttoRep).toBe(threshold)
 		const forkTime = (await getUniverseData(owner, 0n)).forkTime
 		await ethereum.setTime(forkTime + 3n * 86_400n)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint', args: [child] }))
-		expect((await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'question', args: [child, questionId] }))[1]).toBe(true)
-		expect((await book(child))[0]).toBe(threshold)
-		expect((await book(child))[1]).toBe(threshold - haircut)
+		expect((await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'question', args: [child, questionId] })).finalClaim).toBe(true)
+		expect((await book(child)).liveAttoRep).toBe(threshold)
+		expect((await book(child)).finalAttoRep).toBe(threshold - haircut)
 	})
 
 	test('pulls exactly the admission shortfall from the payer into the triggering question escrow', async () => {
@@ -293,7 +314,7 @@ describe('Statoblast: central reporter custody', () => {
 		expect(payerBefore - (await getERC20Balance(owner, getRepTokenAddress(0n), owner.account.address))).toBe(7n)
 		const haircut = threshold / 5n
 		expect(await balance(trigger)).toBe(threshold - haircut)
-		expect((await book())[0]).toBe(threshold - haircut)
+		expect((await book()).liveAttoRep).toBe(threshold - haircut)
 		expect(await owner.readContract({ abi: zoltarArtifact.abi, address: getZoltarAddress(), functionName: 'getMigrationRepBalanceAttoRep', args: [ledger, 0n] })).toBe(threshold - haircut)
 		expect(await getERC20Balance(owner, getRepTokenAddress(0n), ledger)).toBe(0n)
 	})
@@ -309,11 +330,11 @@ describe('Statoblast: central reporter custody', () => {
 		await ethereum.setTime(1_001n + 70n * 86_400n)
 		await forkUniverse(owner, child, questionId)
 		await rootCall(encodeFunctionData({ abi: artifact.abi, functionName: 'freezeFork', args: [child] }))
-		expect((await book(child))[0]).toBe(0n)
-		expect((await book(child))[1]).toBe(10n * unit)
+		expect((await book(child)).liveAttoRep).toBe(0n)
+		expect((await book(child)).finalAttoRep).toBe(10n * unit)
 		const lateGame = await createGame(questionId, child)
 		await withdraw(lateGame, 10n * unit)
-		expect((await book(child))[1]).toBe(0n)
+		expect((await book(child)).finalAttoRep).toBe(0n)
 		expect(await getERC20Balance(owner, getRepTokenAddress(child), ledger)).toBe(0n)
 	})
 })

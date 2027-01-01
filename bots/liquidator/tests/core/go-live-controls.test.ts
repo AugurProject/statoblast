@@ -135,6 +135,20 @@ describe('liquidator go-live controls', () => {
 		})
 	}
 
+	test('a pause arriving during resume persistence wins in memory and on disk', async () => {
+		const fixture = controls({ ...settings, paused: true }, [])
+		const resume = fixture.controller.setPaused({ paused: false, revision: 'reviewed-policy' })
+		// Let the gate enter persist, but pause before the resume continuation publishes its result.
+		await Promise.resolve()
+		expect(fixture.events).toEqual(['persist'])
+		const pause = fixture.controller.setPaused({ paused: true })
+		await Promise.allSettled([resume, pause])
+		expect(fixture.settings().paused).toBe(true)
+		expect(fixture.state.paused).toBe(true)
+		await expect(resume).rejects.toThrow('newer pause')
+		await expect(pause).resolves.toEqual({ paused: true })
+	})
+
 	test('refuses live resume when the reviewed policy is missing or stale', async () => {
 		const fixture = controls({ ...settings, privateKey: keyA, runtime: { ...settings.runtime, execute: true } }, [])
 		for (const revision of [undefined, 'previous-policy']) {
@@ -219,7 +233,7 @@ describe('liquidator go-live controls', () => {
 			expect(restarted.settings.privateKey).toBe(keyA)
 			expect(restarted.settings.runtime.execute).toBe(true)
 			expect(restarted.settings.paused).toBe(false)
-			await expect(acquireBotProcessLocks({ ...lockSettings, stateFile: join(directory, 'other.json') }, { label: 'contender', signerLocksInDryRun: false })).rejects.toThrow()
+			await expect(acquireBotProcessLocks({ ...lockSettings, stateFile: join(directory, 'other.json') }, { label: 'contender', signerLocksInDryRun: false })).rejects.toThrow('is already locked')
 			const candidateLocks = await acquireBotProcessLocks({ ...lockSettings, privateKey: keyB, stateFile: join(directory, 'candidate.json') }, { label: 'candidate', signerLocksInDryRun: false })
 			await candidateLocks.release()
 		} finally {

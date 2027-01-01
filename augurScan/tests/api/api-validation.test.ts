@@ -293,7 +293,7 @@ test('requires complete, renderable state catalog entities', () => {
 		created_timestamp: '2026-01-01T00:00:00Z',
 		start_time: '1767225600',
 		end_time: '1798761600',
-		num_ticks: '0',
+		num_ticks: '1',
 		display_value_min: '0',
 		display_value_max: '0',
 		answer_unit: '',

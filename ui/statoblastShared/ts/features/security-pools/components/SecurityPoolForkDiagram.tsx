@@ -1,9 +1,12 @@
+import { accruedOnly } from '../../../copy/securityPoolCapital.js'
+import { isDistribution } from '@zoltar/ui-zoltar-shared/protocol/helpers.js'
+import { formatDistribution, maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { useEffect, useState } from 'preact/hooks'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { usePageVisible } from '@zoltar/ui-core-shared/hooks/useDataRefresh.js'
 import { readOptionalMulticall } from '@zoltar/ui-zoltar-shared/protocol/core.js'
-import type { SecurityPoolForkSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { decodeBranchStage, type SecurityPoolForkSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact } from '../../../contractArtifact.js'
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
 import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction.js'
@@ -12,7 +15,7 @@ import { IdentifierValue } from '@zoltar/ui-core-shared/components/IdentifierVal
 import { OnChainText } from '@zoltar/ui-core-shared/components/OnChainText.js'
 import { PaginationControls } from '@zoltar/ui-core-shared/components/PaginationControls.js'
 import { useUniverseName } from '@zoltar/ui-core-shared/components/UniverseNames.js'
-import { formatScalarOutcomeLabel, getScalarOutcomeIndex, getScalarOutcomeIndexDescriptor } from '@zoltar/ui-core-shared/lib/scalarOutcome.js'
+import { formatScalarOutcomeLabel, getScalarOutcomeIndexDescriptor } from '@zoltar/ui-core-shared/lib/scalarOutcome.js'
 import { formatUniverseIdHex } from '@zoltar/ui-core-shared/lib/universeLabels.js'
 import type { MarketDetails, ZoltarChildUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
 import type { ForkPageDisplay } from '../../../protocol/forkDisplayCache.js'
@@ -42,7 +45,7 @@ function useBranchBacking(fork: VerifiedFork | undefined, children: readonly Kno
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed, abort.signal)
 		void readOptionalMulticall(
 			client,
-			targets.map(child => ({ address: fork.controller, abi: forkArtifact.abi, functionName: 'branches' as const, args: [child.universeId] as const })),
+			targets.map(child => ({ address: fork.controller, abi: forkArtifact.abi, functionName: 'getBranchStatus' as const, args: [child.universeId] as const })),
 			fork.blockNumber,
 		)
 			.then(results => {
@@ -50,8 +53,8 @@ function useBranchBacking(fork: VerifiedFork | undefined, children: readonly Kno
 				for (const [index, target] of targets.entries()) {
 					const read = results[index]
 					if (read?.status !== 'success') continue
-					const [parent, outcomeIndex, backing, , , prepared] = read.result
-					if (!prepared) amounts.set(target.outcomeIndex, 0n)
+					const { parent, outcome: outcomeIndex, chosenPledgedAttoRep: backing, stage } = read.result
+					if (decodeBranchStage(stage) === 'unprepared') amounts.set(target.outcomeIndex, 0n)
 					else if (parent === fork.universeId && outcomeIndex === target.outcomeIndex) amounts.set(outcomeIndex, backing)
 				}
 				if (!abort.signal.aborted) setResult({ key, amounts })
@@ -64,6 +67,7 @@ function useBranchBacking(fork: VerifiedFork | undefined, children: readonly Kno
 
 function branchLabel(question: MarketDetails, outcomeIndex: bigint) {
 	if (outcomeIndex === 0n) return invalid
+	if (isDistribution(question)) return formatDistribution(question.outcomeLabels, question.numTicks, outcomeIndex)
 	if (question.marketType === 'scalar') {
 		const outcome = getScalarOutcomeIndexDescriptor(question, outcomeIndex)
 		return outcome.kind === 'tick' ? formatScalarOutcomeLabel(question, outcome.tickIndex) : undefined
@@ -73,23 +77,18 @@ function branchLabel(question: MarketDetails, outcomeIndex: bigint) {
 
 function BranchNodes({ question, selected, confirmed, knownChildren, branch, verifiedFork }: { question: MarketDetails; selected: bigint | undefined; confirmed: boolean; knownChildren: readonly KnownChild[]; branch: ForkPageDisplay['branch']; verifiedFork: VerifiedFork | undefined }) {
 	const [page, setPage] = useState<{ start: bigint; selected: bigint | undefined }>()
-	const scalar = question.marketType === 'scalar'
-	const total = scalar ? question.numTicks + 2n : BigInt(question.outcomeLabels.length + 1)
+	let total = BigInt(question.outcomeLabels.length + 1)
+	if (question.marketType === 'scalar') total = question.numTicks + 2n
+	else if (isDistribution(question)) total = maxAnswer(question.numTicks, question.outcomeLabels.length) + 1n
 	let selectedOffset = 0n
 	if (selected === 0n) selectedOffset = total - 1n
-	else if (selected !== undefined) {
-		selectedOffset = selected - 1n
-		if (scalar) {
-			const outcome = getScalarOutcomeIndexDescriptor(question, selected)
-			if (outcome.kind === 'tick') selectedOffset = outcome.tickIndex
-		}
-	}
+	else if (selected !== undefined) selectedOffset = selected - 1n
 	const initialStart = selectedOffset < total ? (selectedOffset / branchPageSize) * branchPageSize : 0n
 	const start = page !== undefined && page.selected === selected ? page.start : initialStart
 	const choices: BranchChoice[] = []
 	for (let index = start; index < start + branchPageSize && index < total; index++) {
 		let outcomeIndex = 0n
-		if (index < total - 1n) outcomeIndex = scalar ? getScalarOutcomeIndex(question, index) : index + 1n
+		if (index < total - 1n) outcomeIndex = index + 1n
 		const label = branchLabel(question, outcomeIndex)
 		if (label !== undefined) choices.push({ outcomeIndex, label })
 	}
@@ -191,10 +190,11 @@ export function SecurityPoolForkDiagram({
 				</div>
 				<div className='statoblast-fork-diagram-stays'>
 					<small>{copy.stays}</small>
-					<strong>{copy.fees}</strong>
+					<strong>{hasPositionOwner && snapshot.claimableEarnings === undefined ? accruedOnly : copy.fees}</strong>
 					{hasPositionOwner && (
 						<div className='statoblast-fork-diagram-amounts'>
 							<CurrencyValue value={feesRawCollateral} units={snapshot.collateral.decimals} suffix={snapshot.collateral.symbol} />
+							{snapshot.claimableEarnings === undefined && <small>{copy.creditedOnly}</small>}
 						</div>
 					)}
 					{unpledgedRep > 0n && (

@@ -1,10 +1,9 @@
+import { shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import type { Hash } from '@zoltar/core-shared/evm/ethereum'
-import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as ledger,
@@ -13,7 +12,7 @@ import {
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as custody,
 	statoblast_tokens_ShareToken_ShareToken as shares,
 } from '../../types/contractArtifact'
-import { createE2E, YES } from '../auditE2EHarness'
+import { createE2E, YES } from '../forkLifecycleHarness'
 import { collateralBalance } from './burnEvidence'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
@@ -30,13 +29,8 @@ describe('Security pool fork and exit gas', () => {
 		const parent = fixture.poolFor(base.questionId)
 		await fixture.prepare()
 		await fixture.mint(3n * unit)
-		for (let i = 1; i < questions; i++) {
-			const question = { ...base.questionData, title: `Funded sibling ${i}` }
-			await createQuestion(owner, question, base.outcomes)
-			const id = getQuestionId(question, base.outcomes)
-			await fixture.register(id)
-			await fixture.mint(unit, id)
-		}
+		const siblings = await fixture.registerNewQuestions(Array.from({ length: questions - 1 }, (_, index) => ({ ...base.questionData, title: `Funded sibling ${index + 1}` })))
+		await fixture.mintEach(unit, siblings)
 		const gas = async (hash: Promise<Hash>) => (await owner.getTransactionReceipt({ hash: await hash })).gasUsed
 		const samples = []
 		let source = base.genesisUniverse
@@ -45,13 +39,17 @@ describe('Security pool fork and exit gas', () => {
 		// has no assignable funds. Check actual token custody outside gas samples.
 		const settlement = { abi: custody.abi, address: await owner.readContract({ abi: root.abi, address: securityPool, functionName: 'collateralCustody' }) }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'claimLedger' }) }
+		// The purchase fees stay in custody for the first universe's underwriters until they claim them.
+		const purchaseFees = BigInt(questions) * (await owner.readContract({ abi: root.abi, address: securityPool, functionName: 'minimumPurchaseFeeRawCollateral' }))
+		const feesOwedIn = (universe: bigint) => (universe === base.genesisUniverse ? purchaseFees : 0n)
 		const assertBacking = async (active: bigint, expected: bigint) => {
 			const [id, available, owed] = await owner.readContract({ ...settlement, functionName: 'universes', args: [active] })
 			const [cash, , escrow, , sealed] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [id] })
 			expect(sealed).toBe(false)
-			expect(available + owed + escrow).toBe(0n)
+			expect(available + escrow).toBe(0n)
+			expect(owed).toBe(feesOwedIn(active))
 			expect(cash).toBe(expected)
-			expect(await collateralBalance(owner, securityPool, settlement.address)).toBe(expected)
+			expect(await collateralBalance(owner, securityPool, settlement.address)).toBe(expected + purchaseFees)
 		}
 		let remaining = BigInt(questions + 2) * unit
 		await assertBacking(source, remaining)
@@ -74,13 +72,14 @@ describe('Security pool fork and exit gas', () => {
 			const [historicalCash, , , , sealed] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [sourceCollateralStateId] })
 			expect(sealed).toBe(true)
 			expect(historicalCash).toBe(remaining)
-			expect(available + owed).toBe(0n)
+			expect(available).toBe(0n)
+			expect(owed).toBe(feesOwedIn(source))
 			await assertBacking(child, remaining)
 			const materialize = await gas(writeContractAndWait(trader, () => trader.writeContract({ ...chain.forker(), functionName: 'materialize', args: [pool, child, true], gas: 3_000_000n })))
 			pool = await chain.poolOf(base.questionId, child)
 			let migrate = 0n
 			for (const outcome of [0n, 1n, 2n]) {
-				const used = await gas(writeContractAndWait(trader, () => trader.writeContract({ abi: shares.abi, address: parent.shareToken, functionName: 'migrate', args: [source * 256n + outcome, [BigInt(YES)]], gas: 500_000n })))
+				const used = await gas(writeContractAndWait(trader, () => trader.writeContract({ abi: shares.abi, address: parent.shareToken, functionName: 'migrate', args: [source, shareOutcome(outcome), [BigInt(YES)]], gas: 500_000n })))
 				if (used > migrate) migrate = used
 			}
 			const cash = () => collateralBalance(owner, securityPool, trader.account.address)

@@ -1,13 +1,17 @@
+import { isDistribution } from '@zoltar/ui-zoltar-shared/protocol/helpers.js'
+import { DistributionPicker } from '@zoltar/ui-zoltar-shared/features/universes/components/DistributionPicker.js'
+import { maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { getBrowserStorage } from '@zoltar/ui-core-shared/lib/browserStorage.js'
 import { sameAddress } from '@zoltar/ui-core-shared/lib/address.js'
 import { formatScalarOutcomeLabel, getScalarOutcomeIndex, getScalarOutcomeIndexDescriptor } from '@zoltar/ui-core-shared/lib/scalarOutcome.js'
 import { ScalarOutcomePicker } from '@zoltar/ui-core-shared/components/ScalarOutcomePicker.js'
 import type { ComponentChildren } from 'preact'
 import type { MarketDetails, ZoltarChildUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
+import * as auctionCopy from '../../../copy/securityPoolRepairAuction.js'
 import * as pageCopy from '../../../copy/securityPoolForkPage.js'
 import { addToCalendar, deadlineChecking } from '../../../copy/questionPage.js'
 import { buildStatoblastCalendarEvent, downloadStatoblastCalendarEvent, LAST_CALENDAR_START } from '../../reporting/lib/escalationReminder.js'
-import { useOldActionDataNotice, useStatoblastRefreshError, type RegisterStatoblastPageRefresh } from '../../useStatoblastPageRefresh.js'
+import { useOldActionDataNotice, useStatoblastRefreshError } from '../../useStatoblastPageRefresh.js'
 import { tryAgain } from '../../../copy/securityPoolPage.js'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
@@ -21,8 +25,6 @@ import { useSecurityPoolSharedFork, type SecurityPoolSharedForkParameters } from
 import { useSecurityPoolDeadline } from '../hooks/useSecurityPoolDeadline.js'
 import { SecurityPoolForkShares } from './SecurityPoolForkShares.js'
 import { SecurityPoolForkDiagram } from './SecurityPoolForkDiagram.js'
-import { SecurityPoolPriceReport } from './SecurityPoolPriceReport.js'
-import { branchPriceTarget } from '../hooks/useSecurityPoolPrice.js'
 import { SecurityPoolRepairAuction } from './SecurityPoolRepairAuction.js'
 import * as copy from '../../../copy/securityPoolSharedFork.js'
 import { connect } from '../../../copy/securityPool.js'
@@ -35,16 +37,12 @@ export function SecurityPoolSharedFork({
 	forkQuestionRead,
 	onBranchCommitted,
 	childUniverses,
-	autoRefresh,
-	registerPageRefresh,
 	...parameters
 }: SecurityPoolSharedForkParameters & {
 	forkQuestion?: MarketDetails | undefined
 	forkQuestionRead?: ForkQuestionRead | undefined
 	onBranchCommitted?: ((committed: boolean) => void) | undefined
 	childUniverses?: readonly Pick<ZoltarChildUniverseSummary, 'outcomeIndex' | 'universeId' | 'exists'>[] | undefined
-	autoRefresh?: boolean | undefined
-	registerPageRefresh?: RegisterStatoblastPageRefresh | undefined
 }) {
 	const model = useSecurityPoolSharedFork(parameters)
 	const state = model.state
@@ -90,8 +88,8 @@ export function SecurityPoolSharedFork({
 		downloadStatoblastCalendarEvent(event, pageCopy.branchChoiceCalendarFile)
 	}
 	const disabled = parameters.actions.busy !== undefined
-	const [pricedBranch, setPricedBranch] = useState<bigint>()
 	const [finalizedAuctionBranch, setFinalizedAuctionBranch] = useState<bigint>()
+	const [missingAuctionBranch, setMissingAuctionBranch] = useState<bigint>()
 	const openedPositionKey = display === undefined || branch === undefined ? undefined : `statoblast:opened-branch-position:${display.chainId}:${display.securityPool}:${display.owner}:${branch.universeId}`
 	const rememberOpen = () => {
 		if (openedPositionKey !== undefined && model.openReason === undefined) {
@@ -111,23 +109,22 @@ export function SecurityPoolSharedFork({
 			if (!(error instanceof DOMException)) throw error
 		}
 	}
-	const priceSection = useRef<HTMLDivElement>(null)
 	const auctionSection = useRef<HTMLDivElement>(null)
 	const openSection = (section: HTMLDivElement | null) => {
 		section?.scrollIntoView({ block: 'start' })
 		section?.focus({ preventScroll: true })
 	}
-	const priceTarget = branchPriceTarget(state)
-	const accepted = branch !== undefined && pricedBranch === branch.universeId
 	const finalized = branch !== undefined && finalizedAuctionBranch === branch.universeId
 	const migrationStarted = branch?.started === true || model.savedBranch?.started === true
 	const walletReason = parameters.bidder === undefined ? connect : undefined
-	const priceReason = walletReason ?? (migrationStarted ? undefined : pageCopy.branchPriceLockedReason)
 	let auctionReason = walletReason
-	if (auctionReason === undefined) {
-		if (!migrationStarted) auctionReason = pageCopy.auctionLockedReason
-		else if (!accepted && !finalized) auctionReason = branch?.ready ? pageCopy.auctionClosed : pageCopy.auctionNeedsPrice
-	}
+	if (auctionReason === undefined && !migrationStarted) auctionReason = pageCopy.auctionLockedReason
+	const auctionMissing = branch !== undefined && missingAuctionBranch === branch.universeId
+	if (auctionReason === undefined && auctionMissing) auctionReason = auctionCopy.noAuction
+	// An activated branch still pays refunds and claims from the auction it finalized.
+	if (auctionReason === undefined && branch?.ready && !finalized) auctionReason = pageCopy.auctionClosed
+	const latestTime = approximateTime ?? choiceTime
+	const biddingEnded = branch?.ready === true || auctionMissing || (activationAt !== undefined && latestTime !== undefined && latestTime >= activationAt)
 	const [confirmedChoice, setConfirmedChoice] = useState(false)
 	useEffect(() => setConfirmedChoice(false), [model.outcomeInput, model.sourceInput])
 	useEffect(() => {
@@ -139,26 +136,9 @@ export function SecurityPoolSharedFork({
 	const startBranch = <SecurityPoolButton model={parameters.actions} action='startSecurityPoolFork' label={copy.start} pendingLabel={copy.starting} reason={model.startReason} onClick={model.start} />
 	const activateBranch = <SecurityPoolButton model={parameters.actions} action='finalizeSecurityPoolFork' label={copy.finalize} pendingLabel={copy.finalizing} reason={model.finalizeReason} onClick={model.finalize} />
 	const openBranch = <ActionLauncherButton tone='secondary' idleLabel={copy.open} pendingLabel={copy.loading} availability={{ disabled: disabled || model.openReason !== undefined, reason: disabled ? copy.busy : model.openReason }} onClick={rememberOpen} />
-	const pricePanel = migrationStarted ? (
-		<div ref={priceSection} tabIndex={-1} className='statoblast-fork-step-body'>
-			<SecurityPoolPriceReport
-				hideReportingDeadline
-				scope='branch'
-				target={priceTarget}
-				displayTarget={priceTarget ?? model.savedBranch}
-				actions={parameters.actions}
-				bidder={parameters.bidder}
-				returnFundsOnly={activationChecking || (activationAt !== undefined && choiceTime !== undefined && choiceTime >= activationAt)}
-				referencePrice={shownPool?.acceptedPrice}
-				onPriceAccepted={setPricedBranch}
-				autoRefresh={autoRefresh ?? false}
-				registerPageRefresh={registerPageRefresh}
-			/>
-		</div>
-	) : undefined
 	const auctionPanel = migrationStarted ? (
 		<div ref={auctionSection} tabIndex={-1} className='statoblast-fork-step-body' hidden={auctionReason !== undefined}>
-			<SecurityPoolRepairAuction fork={state} savedBranch={model.savedBranch} actions={parameters.actions} bidder={parameters.bidder} onAuctionFinalized={setFinalizedAuctionBranch} sharedDeadline sharedDeadlineChecking={activationChecking} />
+			<SecurityPoolRepairAuction fork={state} savedBranch={model.savedBranch} actions={parameters.actions} bidder={parameters.bidder} onAuctionFinalized={setFinalizedAuctionBranch} onAuctionMissing={setMissingAuctionBranch} sharedDeadline sharedDeadlineChecking={activationChecking} />
 		</div>
 	) : undefined
 	return (
@@ -220,16 +200,10 @@ export function SecurityPoolSharedFork({
 					</ForkStep>
 					<ForkStep title={copy.start} done={branch?.started === true} detail={pageCopy.pendingSharedStep} actionDataNotice={actionDataNotice} action={startBranch} />
 					<ForkStep
-						title={pageCopy.branchRepPrice}
-						body={pricePanel}
-						done={accepted}
-						detail={branch?.ready && !accepted ? pageCopy.branchPriceClosed : pageCopy.branchPriceConsequence}
-						action={<ActionLauncherButton tone='secondary' idleLabel={pageCopy.openPriceStep} pendingLabel={pageCopy.openPriceStep} availability={{ disabled: priceReason !== undefined, reason: priceReason }} onClick={() => openSection(priceSection.current)} />}
-					/>
-					<ForkStep
 						title={pageCopy.repairAuction}
 						body={auctionPanel}
 						done={finalized}
+						detail={biddingEnded ? undefined : pageCopy.auctionSummary}
 						action={<ActionLauncherButton tone='secondary' idleLabel={pageCopy.openAuctionStep} pendingLabel={pageCopy.openAuctionStep} availability={{ disabled: auctionReason !== undefined, reason: auctionReason }} onClick={() => openSection(auctionSection.current)} />}
 					/>
 					<ForkStep title={copy.finalize} done={branch?.ready === true} detail={pageCopy.pendingSharedStep} actionDataNotice={actionDataNotice} action={activateBranch} />
@@ -241,7 +215,7 @@ export function SecurityPoolSharedFork({
 	)
 }
 
-function ForkStep({ title, done, detail, children, body, action, actionDataNotice }: { title: string; done: boolean; detail?: string; children?: ComponentChildren; body?: ComponentChildren; action: ComponentChildren; actionDataNotice?: string | undefined }) {
+function ForkStep({ title, done, detail, children, body, action, actionDataNotice }: { title: string; done: boolean; detail?: string | undefined; children?: ComponentChildren; body?: ComponentChildren; action: ComponentChildren; actionDataNotice?: string | undefined }) {
 	return (
 		<li data-done={done}>
 			<div className='statoblast-fork-step-row'>
@@ -263,6 +237,10 @@ function BranchChoices({ question, read, value, onChange, disabled }: { question
 		if (read === undefined) return undefined
 		if (read.loading) return <UserMessage announcement='polite' detail={pageCopy.loadingForkQuestion} />
 		return <RetryableNotice message={read.error ?? pageCopy.forkQuestionUnavailable} retryLabel={tryAgain} onRetry={read.retry} />
+	}
+	if (isDistribution(question)) {
+		const answer = /^\d+$/u.test(value) ? BigInt(value) : undefined
+		return <DistributionPicker key={question.questionId} labels={question.outcomeLabels} ticks={question.numTicks} answer={answer !== undefined && answer <= maxAnswer(question.numTicks, question.outcomeLabels.length) ? answer : undefined} onChange={next => onChange(next?.toString() ?? '')} disabled={disabled} />
 	}
 	if (question.marketType === 'scalar') {
 		const outcome = /^\d+$/u.test(value) ? BigInt(value) : undefined

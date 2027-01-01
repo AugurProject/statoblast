@@ -146,7 +146,7 @@ function deploymentQuestionsLabel({ admissionMode, fixedQuestionCount }: Securit
 
 function DeploymentSummary({ actions, economicsOnly = false }: { actions: SecurityPoolActions; economicsOnly?: boolean }) {
 	const { collateral, economicsDraft } = actions
-	const universeId = securityPoolUnsignedId(actions.originInput, 248)
+	const universeId = securityPoolUnsignedId(actions.originInput, 256)
 	const universeName = useUniverseName(universeId ?? 0n)
 	const amount = (value: string) => (value === '' ? undefined : `${value} ${collateral.symbol}`)
 	const minimumOutcomeRate = securityPoolAmountOrUndefined(economicsDraft.minimumOutcomeRate)

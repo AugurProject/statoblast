@@ -30,7 +30,6 @@ export function capitalSnapshot(overrides: Partial<SecurityPoolAccountSnapshot> 
 		acceptedPrice: 2n * unit,
 		conservativePrice: 2n * unit,
 		liquidationPrice: 2n * unit,
-		ownerConservativePrice: 2n * unit,
 		oracleExposureLimitRawCollateral: 100n * unit,
 		securityMultiplierBps: 10_500n,
 		priceValidUntil: 2_000n,
@@ -41,8 +40,6 @@ export function capitalSnapshot(overrides: Partial<SecurityPoolAccountSnapshot> 
 		healthyCommitmentRawCollateral: 20n * unit,
 		availableMintCapacityRawCollateral: 10n * unit,
 		totalFreeAttoRep: 100n * unit,
-		currentBatch: 1n,
-		nextBatch: 2n,
 		forkTime: 0n,
 		forkChoiceDeadline: 0n,
 		forkRecapitalizationDeadline: 0n,
@@ -51,7 +48,7 @@ export function capitalSnapshot(overrides: Partial<SecurityPoolAccountSnapshot> 
 		forkChoiceExported: false,
 		unclaimedRepairAuctionBids: 0n,
 		ownerAccount: { freeAttoRep: 0n, feesRawCollateral: unit, targetHealthFactorBps: 12_000n, positionId: 1n },
-		positions: [{ id: 1n, owner, batch: 0n, rep: 30n * unit, commitment: 10n * unit, maxHealthyPrice: (28n * unit) / 10n, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }],
+		positions: [{ id: 1n, owner, queued: false, rep: 30n * unit, commitment: 10n * unit, maxHealthyPrice: (28n * unit) / 10n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }],
 		ownerPrincipalAttoRep: 30n * unit,
 		ownerCommitmentRawCollateral: 10n * unit,
 		withdrawableAttoRep: (48n * unit) / 10n,
@@ -80,6 +77,7 @@ export type CentralSecurityPoolMode = 'active' | 'stale' | 'runoff' | 'sealed' |
 // Central security pool, question and collateral state reads for an underwriter ledger bound to `securityPool` at universe 42, question 7.
 export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolMode) {
 	switch (name) {
+		case 'aggregate3':
 		case 'refreshSecurityPoolFees':
 			return undefined
 		case 'priceValidUntil':

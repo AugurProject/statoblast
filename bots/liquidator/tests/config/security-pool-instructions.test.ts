@@ -20,18 +20,18 @@ test('explicit bid and branch instructions round trip using decimal token amount
 })
 
 test('rejects duplicate identities, fractional lots, invalid health, and unbounded integers', () => {
-	for (const input of [
-		[bid, bid],
-		[{ ...bid, lots: '0.5' }],
-		[{ ...scope, action: 'capital-health', targetHealthFactorBps: '9999' }],
-		[{ ...scope, action: 'vault-withdraw', vault: scope.securityPool, amountAttoRep: '1' }],
-		[{ ...bid, universeId: (2n ** 248n).toString() }],
-		[{ ...bid, maximumCollateral: '0' }],
-		[{ ...scope, action: 'auction-claim', bidIds: [] }],
-		[{ ...scope, action: 'auction-claim', bidIds: ['0'] }],
-		[{ ...scope, action: 'auction-claim', bidIds: ['3', '3'] }],
-		[{ ...scope, action: 'auction-claim', bidIds: Array.from({ length: 65 }, (_, index) => String(index + 1)) }],
-		[{ ...scope, action: 'auction-activate', bidId: '1' }],
-	])
-		expect(() => parseSecurityPoolInstructions(input)).toThrow()
+	for (const [input, message] of [
+		[[bid, bid], 'Duplicate security pool instruction id'],
+		[[{ ...bid, lots: '0.5' }], 'Instruction lots must be a uint128 decimal string'],
+		[[{ ...scope, action: 'capital-health', targetHealthFactorBps: '9999' }], 'Instruction health must be between 100% and 10000%'],
+		[[{ ...scope, action: 'vault-withdraw', vault: scope.securityPool, amountAttoRep: '1' }], 'Unsupported security pool instruction action'],
+		[[{ ...bid, universeId: (2n ** 256n).toString() }], 'Instruction universeId must be a uint256 decimal string'],
+		[[{ ...bid, maximumCollateral: '0' }], 'Auction bid limits must be positive'],
+		[[{ ...scope, action: 'auction-claim', bidIds: [] }], 'Instruction bidIds must list 1–64 bid IDs'],
+		[[{ ...scope, action: 'auction-claim', bidIds: ['0'] }], 'Instruction bidIds must be positive uint256 decimal strings'],
+		[[{ ...scope, action: 'auction-claim', bidIds: ['3', '3'] }], 'Instruction bidIds must not repeat a bid'],
+		[[{ ...scope, action: 'auction-claim', bidIds: Array.from({ length: 65 }, (_, index) => String(index + 1)) }], 'Instruction bidIds must list 1–64 bid IDs'],
+		[[{ ...scope, action: 'auction-activate', bidId: '1' }], 'Unsupported security pool instruction action'],
+	] as const)
+		expect(() => parseSecurityPoolInstructions(input)).toThrow(message)
 })

@@ -115,12 +115,10 @@ export interface PoolSnapshot {
 	shareToken: Address
 	coordinator: Address
 	childPoolPreparations: Record<string, { securityPool: Address; branchReady: boolean; sourcePool: Address; sourceGame: Address; childUniverseId: string; childPool: Address; game: Address; historyReady: boolean }>
-	/** Canonical price authority, shared by security pool questions. It creates every candidate report. */
+	/** Canonical price authority, shared by security pool questions. It creates each report. */
 	priceFeed: Address
 	/** Settlement callback relay the feed binds into each report it creates. */
 	reportCallback?: Address
-	/** Funding sponsor of each current or retained shared candidate, keyed by report ID. */
-	reportSponsors?: Readonly<Record<string, Address>>
 	/** Conservative report exposure across this feed at the snapshot block. */
 	oracleExposureRawCollateral: CanonicalUintString
 	escalationGame: Address
@@ -130,15 +128,21 @@ export interface PoolSnapshot {
 	escalationFinalQuestionResolution: number
 	systemState: number
 	questionOutcome: number
+	/** Settlement contract that holds the pool's collateral and checkpoints its fees. */
+	collateralCustody: Address
 	settlementRawCollateral: CanonicalUintString
 	purchaseQuote?: { spender: Address; mintRawCollateral: CanonicalUintString; feeRawCollateral: CanonicalUintString; minimumShares: string } | undefined
 	projectedSettlementRawCollateral: CanonicalUintString
 	shareTokenSupplyAttoShares: CanonicalUintString
 	additionalMintCapacityRawCollateral: CanonicalUintString
 	securityPoolTime: string
+	/** Security pool time of the last fee checkpoint in this pool and universe, shared by all its questions. */
 	lastSettlementSecurityPoolTime: string
+	/** The same checkpoint on the native clock, which `feeTimestamp` returns. */
+	lastSettlementFeeTimestamp: string
 	escalationRepBalanceAttoRep: CanonicalUintString
-	escalationResidualSweepExpectedSuccess: boolean
+	/** REP that `settleGame` would burn at the anchor block; zero when there is nothing to sweep. */
+	escalationResidualBurnAttoRep: CanonicalUintString
 	requestPriceCostAttoEth: CanonicalUintString
 	lastRepPerEthPrice: string
 	minimumToken1ReportRawCollateral: CanonicalUintString
@@ -150,10 +154,8 @@ export interface PoolSnapshot {
 	ownQuestionForkSpender: Address
 	escalationCanTriggerOwnFork: boolean
 	escalationForkContinuation: boolean
-	escalationForkResumed: boolean
 	escalationGameEndTime: string
 	escalationHasReachedNonDecision: boolean
-	escalationNonDecisionState: number
 	initialEscalationGameDepositAttoRep: CanonicalUintString
 	escalationStartBondAttoRep: CanonicalUintString
 	escalationNonDecisionThresholdAttoRep: CanonicalUintString
@@ -197,7 +199,6 @@ export interface AuctionRefundSnapshot {
 }
 
 export interface AuctionSnapshot {
-	openingExpectedSuccess: boolean
 	collateralToken: Address
 	walletCollateral: CanonicalUintString
 	collateralAllowance: CanonicalUintString
@@ -206,11 +207,9 @@ export interface AuctionSnapshot {
 	universeId: string
 	forkController: Address
 	endTime: string
-	opened: boolean
 	finalized: boolean
 	lotRawCollateral: CanonicalUintString
 	repGrid: CanonicalUintString
-	unroundedCollateralAttoRepPerLot: CanonicalUintString
 	maximumBidAttoRepPerLot: CanonicalUintString
 	maximumAdmissibleBidAttoRepPerLot: CanonicalUintString
 	bids: AuctionBidSnapshot[]

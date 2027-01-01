@@ -13,7 +13,7 @@ describe('Statoblast: targeted reduction preview', () => {
 	let client: WriteClient
 	let address: Address
 	let harness: Address
-	const preview = (id: bigint, price: bigint, demand: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [id, price, demand] })
+	const preview = async (id: bigint, price: bigint, demand: bigint) => (await client.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'previewReductionAt', args: [id, price, demand] })).result
 	const account = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'accountOf', args: [id] })
 	const create = async (rep: bigint, commitment: bigint, price: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args: [addressString(rep + commitment + price), rep, commitment, price] }))
@@ -36,7 +36,7 @@ describe('Statoblast: targeted reduction preview', () => {
 		await request(first, 0n)
 		await request(second, 0n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'updatePosition', args: [second, 600n, 6n, 300n] }))
-		expect(await preview(first, 10n, 6n)).toMatchObject({ status: 5n, queuedAheadCommitment: 0n })
+		expect(await preview(first, 10n, 6n)).toMatchObject({ status: 4n, queuedAheadCommitment: 0n })
 		expect(await preview(second, 10n, 6n)).toMatchObject({ queuedAheadCommitment: 5n })
 		await tryExecuteReduction(second, 10n, 6n)
 		expect((await account(second)).commitment).toBe(6n)
@@ -44,14 +44,13 @@ describe('Statoblast: targeted reduction preview', () => {
 		expect((await account(first)).commitment).toBe(0n)
 	})
 
-	test('normalizes the first pending batch without counting active roots as earlier requests', async () => {
+	test('does not count active positions as earlier requests', async () => {
 		await create(100n, 10n, 20n)
 		const id = await create(60n, 6n, 20n)
 		await request(id, 2n)
-		expect(await preview(id, 10n, 12n)).toEqual({ status: 5n, effectiveCurrentBatch: 1n, healthyCommitment: 16n, spareCommitment: 4n, queuedAheadCommitment: 0n, commitmentReduction: 4n, releasedRep: 0n })
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'currentBatch' })).toBe(0n)
+		expect(await preview(id, 10n, 12n)).toEqual({ status: 4n, healthyCommitment: 16n, spareCommitment: 4n, queuedAheadCommitment: 0n, commitmentReduction: 4n, releasedRep: 0n })
 		await tryExecuteReduction(id, 10n, 12n)
-		expect(await account(id)).toMatchObject({ batch: 0n, rep: 60n, commitment: 2n })
+		expect(await account(id)).toMatchObject({ queued: false, rep: 60n, commitment: 2n })
 		expect((await preview(id, 10n, 12n)).status).toBe(0n)
 	})
 
@@ -60,10 +59,10 @@ describe('Statoblast: targeted reduction preview', () => {
 		const earlier = await create(90n, 9n, 30n)
 		await request(earlier, 5n)
 		await request(later, 3n)
-		expect(await preview(later, 10n, 18n)).toMatchObject({ status: 2n, commitmentReduction: 5n, releasedRep: 0n })
-		expect(await preview(later, 10n, 15n)).toMatchObject({ status: 3n, spareCommitment: 2n, queuedAheadCommitment: 4n })
-		expect(await preview(later, 10n, 12n)).toMatchObject({ status: 4n, spareCommitment: 5n, queuedAheadCommitment: 4n })
-		expect(await preview(later, 10n, 8n)).toMatchObject({ status: 5n, spareCommitment: 9n, queuedAheadCommitment: 4n })
+		expect(await preview(later, 10n, 18n)).toMatchObject({ status: 1n, commitmentReduction: 5n, releasedRep: 0n })
+		expect(await preview(later, 10n, 15n)).toMatchObject({ status: 2n, spareCommitment: 2n, queuedAheadCommitment: 4n })
+		expect(await preview(later, 10n, 12n)).toMatchObject({ status: 3n, spareCommitment: 5n, queuedAheadCommitment: 4n })
+		expect(await preview(later, 10n, 8n)).toMatchObject({ status: 4n, spareCommitment: 9n, queuedAheadCommitment: 4n })
 		await tryExecuteReduction(later, 10n, 12n)
 		expect((await account(later)).commitment).toBe(8n)
 		await tryExecuteReduction(later, 10n, 8n)
@@ -75,10 +74,10 @@ describe('Statoblast: targeted reduction preview', () => {
 		const healthy = await create(70n, 7n, 20n)
 		await request(healthy, 4n)
 		await request(unhealthy, 0n)
-		expect(await preview(unhealthy, 10n, 5n)).toMatchObject({ status: 3n, queuedAheadCommitment: 3n, commitmentReduction: 5n, releasedRep: 50n })
-		expect(await preview(unhealthy, 10n, 4n)).toMatchObject({ status: 5n, spareCommitment: 3n })
+		expect(await preview(unhealthy, 10n, 5n)).toMatchObject({ status: 2n, queuedAheadCommitment: 3n, commitmentReduction: 5n, releasedRep: 50n })
+		expect(await preview(unhealthy, 10n, 4n)).toMatchObject({ status: 4n, spareCommitment: 3n })
 		await tryExecuteReduction(unhealthy, 10n, 4n)
-		expect((await account(unhealthy)).releasedRep).toBe(50n)
+		expect(await account(unhealthy)).toMatchObject({ rep: 0n, commitment: 0n })
 		expect(await preview(unhealthy, 10n, 4n)).toMatchObject({ status: 0n, commitmentReduction: 0n, releasedRep: 0n })
 	})
 
@@ -94,27 +93,39 @@ describe('Statoblast: targeted reduction preview', () => {
 		for (const id of [first, second]) expect(await preview(id, 10n, 0n)).toMatchObject({ status: 0n, commitmentReduction: 0n, releasedRep: 0n })
 	})
 
-	test('reserves closed-batch reductions before newer requests and promotes an emptied batch in the view', async () => {
+	test('reserves an older reduction before a newer request', async () => {
 		const older = await create(90n, 9n, 30n)
 		await request(older, 5n)
 		await tryExecuteReduction(older, 10n, 9n)
 		const newer = await create(80n, 8n, 40n)
 		await request(newer, 3n)
-		expect(await preview(newer, 10n, 12n)).toMatchObject({ status: 4n, effectiveCurrentBatch: 1n, queuedAheadCommitment: 4n })
+		expect(await preview(newer, 10n, 12n)).toMatchObject({ status: 3n, queuedAheadCommitment: 4n })
 		await tryExecuteReduction(older, 10n, 0n)
 		expect((await account(older)).commitment).toBe(5n)
-		expect(await preview(newer, 10n, 8n)).toMatchObject({ status: 5n, effectiveCurrentBatch: 2n, queuedAheadCommitment: 0n })
+		expect(await preview(newer, 10n, 8n)).toMatchObject({ status: 4n, queuedAheadCommitment: 0n })
 		await tryExecuteReduction(newer, 10n, 8n)
 		expect((await account(newer)).commitment).toBe(3n)
 	})
 
-	test('marks imported reduction unavailable until sealed while preserving its target and batch priority', async () => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'initBatches', args: [7n, 8n] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPartial', args: [addressString(1n), 90n, 9n, 30n, 7n, 5n] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPartial', args: [addressString(2n), 80n, 8n, 40n, 8n, 3n] }))
-		expect(await preview(2n, 10n, 8n)).toMatchObject({ status: 1n, effectiveCurrentBatch: 7n, queuedAheadCommitment: 4n, commitmentReduction: 5n })
+	test('fresh reductions follow the highest imported order even when the last import came earlier', async () => {
+		const target = { abi: harnessArtifact.abi, address: harness }
+		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'importPartial', args: [addressString(1n), 90n, 9n, 30n, 5n, 41n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'importPartial', args: [addressString(2n), 80n, 8n, 40n, 3n, 12n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'sealImports' }))
+		const fresh = await create(100n, 10n, 20n)
+		await request(fresh, 0n)
+		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'reductionOrder', args: [fresh] })).toBe(42n)
+		expect((await preview(fresh, 10n, 17n)).queuedAheadCommitment).toBe(9n)
+		await tryExecuteReduction(fresh, 10n, 17n)
+		expect((await account(fresh)).commitment).toBe(10n)
+	})
+
+	test('an imported reduction preserves its target and priority through sealing', async () => {
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPartial', args: [addressString(1n), 90n, 9n, 30n, 5n, 1n] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPartial', args: [addressString(2n), 80n, 8n, 40n, 3n, 2n] }))
+		expect(await preview(2n, 10n, 8n)).toMatchObject({ status: 4n, queuedAheadCommitment: 4n, commitmentReduction: 5n })
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'sealImports' }))
-		expect((await preview(2n, 10n, 8n)).status).toBe(5n)
+		expect((await preview(2n, 10n, 8n)).status).toBe(4n)
 		await tryExecuteReduction(2n, 10n, 8n)
 		expect((await account(2n)).commitment).toBe(3n)
 	})

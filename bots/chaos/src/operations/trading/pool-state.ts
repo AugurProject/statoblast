@@ -6,7 +6,7 @@ import { timestampDeadlineHasRequiredSafety } from '../timing.ts'
 import type { EcosystemSnapshot, PairSnapshot, PlanningOptions, PoolSnapshot } from '../types.ts'
 
 /** `TwoWayConstantProductPair.TradingStatus.Uninitialized`: a deployed pair without liquidity. */
-export const UNINITIALIZED_PAIR_STATUS = 5
+export const UNINITIALIZED_PAIR_STATUS = 3
 
 export const poolForPair = (snapshot: EcosystemSnapshot, pair: PairSnapshot) => snapshot.pools.find(pool => sameAddress(pool.address, pair.pool))
 

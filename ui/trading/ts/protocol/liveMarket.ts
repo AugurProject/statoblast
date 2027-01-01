@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import type { TradingCollateral } from './collateral.js'
 import type { SecurityPoolMintFees } from '@zoltar/trading-shared/trading/securityPoolMint'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
@@ -53,12 +54,8 @@ function resolvedOutcomeLabel(questionOutcome: number) {
 
 export function marketNewRiskBlocker(market: MarketLifecycle, nowSeconds: bigint) {
 	if (market.loadError !== undefined) return blockerCopy.marketDataUnavailable
-	if (market.tradingStatus !== undefined && market.tradingStatus !== 5) {
-		if (market.tradingStatus === 1) return blockerCopy.questionEnded
-		if (market.tradingStatus === 2) return blockerCopy.poolInactive
-		if (market.tradingStatus === 3) return blockerCopy.universeForked
-		if (market.tradingStatus === 4) return resolvedOutcomeLabel(market.questionOutcome)
-	}
+	if (market.tradingStatus === 1) return blockerCopy.questionEnded
+	if (market.tradingStatus === 2) return blockerCopy.universeForked
 	if (market.universeForkTime !== 0n) return blockerCopy.universeForked
 	if (market.systemState !== 0) return blockerCopy.poolInactive
 	if (market.questionOutcome !== 3) return resolvedOutcomeLabel(market.questionOutcome)
@@ -111,13 +108,13 @@ export function forkMigrationSettled(balances: Pick<LiveBalances, 'invalid' | 'y
 }
 
 export function shareBalanceScope(market: Pick<LiveMarket, 'pool' | 'shareToken' | 'universeId'>) {
-	const invalidTokenId = market.universeId << 8n
+	const invalidTokenId = getShareId(market.universeId, 0)
 	return {
 		pool: market.pool,
 		shareToken: market.shareToken,
 		invalidTokenId,
-		yesTokenId: invalidTokenId | 1n,
-		noTokenId: invalidTokenId | 2n,
+		yesTokenId: getShareId(market.universeId, 1),
+		noTokenId: getShareId(market.universeId, 2),
 	} as const
 }
 

@@ -1,3 +1,7 @@
+import { MAX_TICKS } from './constantSum.js'
+
+export { MAX_TICKS }
+
 export type ScalarQuestionDetails = Readonly<{
 	answerUnit: string
 	displayValueMax: bigint
@@ -15,30 +19,13 @@ export type ScalarOutcomeIndexDescriptor =
 
 const SCALAR_DECIMAL_PLACES = 18
 const SCALAR_DECIMAL_BASE = 10n ** BigInt(SCALAR_DECIMAL_PLACES)
-const SCALAR_PART_BIT_LENGTH = 120n
 const SCALAR_TOTAL_BITS = 256n
-const SCALAR_PART_MASK = (1n << SCALAR_PART_BIT_LENGTH) - 1n
-const SCALAR_RESERVED_BITS_MASK = ((1n << 15n) - 1n) << 240n
 export const MAX_PRECISE_SCALAR_TICK_COUNT = BigInt(Number.MAX_SAFE_INTEGER)
-
-function combineUint256FromTwoWithInvalid(invalid: boolean, firstPart: bigint, secondPart: bigint) {
-	const normalizedFirstPart = firstPart & SCALAR_PART_MASK
-	const normalizedSecondPart = secondPart & SCALAR_PART_MASK
-	const highestBit = invalid ? 0n : 1n
-	return (highestBit << (SCALAR_TOTAL_BITS - 1n)) | (normalizedFirstPart << SCALAR_PART_BIT_LENGTH) | normalizedSecondPart
-}
 
 function validateTickIndex(question: ScalarQuestionDetails, tickIndex: bigint) {
 	if (question.numTicks <= 0n) throw new Error('Scalar question numTicks must be positive')
-	if (question.numTicks > SCALAR_PART_MASK) throw new Error('The number of scalar ticks is out of range.')
+	if (question.numTicks > MAX_TICKS) throw new Error('The number of scalar ticks is out of range.')
 	if (tickIndex < 0n || tickIndex > question.numTicks) throw new Error('Tick index is out of range')
-}
-
-function splitScalarOutcomeIndex(outcomeIndex: bigint) {
-	const invalid = outcomeIndex >> (SCALAR_TOTAL_BITS - 1n) === 0n
-	const firstPart = (outcomeIndex >> SCALAR_PART_BIT_LENGTH) & SCALAR_PART_MASK
-	const secondPart = outcomeIndex & SCALAR_PART_MASK
-	return { invalid, firstPart, secondPart }
 }
 
 export function clampScalarTickIndex(tickIndex: bigint, numTicks: bigint) {
@@ -60,7 +47,7 @@ export function formatScalarDisplayValue(value: bigint) {
 
 export function getScalarOutcomeIndex(question: ScalarQuestionDetails, tickIndex: bigint) {
 	validateTickIndex(question, tickIndex)
-	return combineUint256FromTwoWithInvalid(false, question.numTicks - tickIndex, tickIndex)
+	return tickIndex + 1n
 }
 
 export function getScalarDisplayValue(question: ScalarQuestionDetails, tickIndex: bigint) {
@@ -84,8 +71,8 @@ export function getScalarTickIndexForDisplayValue(question: ScalarQuestionDetail
 
 /**
  * Ticks closer together than one 18-decimal display unit can floor to the
- * same value. Such inexact ticks are named by their index, matching
- * `ScalarOutcomes.getScalarOutcomeName`, so distinct answers never share a label.
+ * same value. Such inexact ticks are named by their index so distinct
+ * answers never share a label.
  */
 function formatScalarTickAnnotation(question: ScalarQuestionDetails, tickIndex: bigint) {
 	const scalarRange = question.displayValueMax - question.displayValueMin
@@ -101,14 +88,10 @@ export function formatScalarOutcomeLabel(question: ScalarQuestionDetails, tickIn
 }
 
 export function getScalarOutcomeIndexDescriptor(question: ScalarQuestionDetails, outcomeIndex: bigint): ScalarOutcomeIndexDescriptor {
-	if (question.numTicks < 0n || question.numTicks > SCALAR_PART_MASK || outcomeIndex < 0n || outcomeIndex >= 1n << SCALAR_TOTAL_BITS) return { kind: 'malformed' }
-	if ((outcomeIndex & SCALAR_RESERVED_BITS_MASK) !== 0n) return { kind: 'malformed' }
-
-	const { invalid, firstPart, secondPart } = splitScalarOutcomeIndex(outcomeIndex)
-	if (invalid) return firstPart === 0n && secondPart === 0n ? { kind: 'invalid' } : { kind: 'malformed' }
-	if (question.numTicks === 0n || firstPart + secondPart !== question.numTicks) return { kind: 'malformed' }
-	if (secondPart > question.numTicks) return { kind: 'malformed' }
-	return { kind: 'tick', tickIndex: secondPart }
+	if (question.numTicks < 0n || question.numTicks > MAX_TICKS || outcomeIndex < 0n || outcomeIndex >= 1n << SCALAR_TOTAL_BITS) return { kind: 'malformed' }
+	if (outcomeIndex === 0n) return { kind: 'invalid' }
+	if (question.numTicks === 0n || outcomeIndex > question.numTicks + 1n) return { kind: 'malformed' }
+	return { kind: 'tick', tickIndex: outcomeIndex - 1n }
 }
 
 export function isValidScalarOutcomeIndex(question: ScalarQuestionDetails, outcomeIndex: bigint) {

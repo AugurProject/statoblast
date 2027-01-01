@@ -6,7 +6,7 @@ import type { PendingTransactionIntent } from '#state/operator-state'
 
 const attemptedTopic = keccak256(toHex('ReportOperationAttempted(uint256,address,uint256,bool)'))
 const deferredTopic = keccak256(toHex('PriceReportDeferred(uint256,uint256,uint256)'))
-const rejectedTopic = keccak256(toHex('PriceReportRejected(uint256,uint8,uint256,uint256,uint256,uint256)'))
+const rejectedTopic = keccak256(toHex('PriceReportRejected(uint256,uint8,uint256,uint256)'))
 
 /** Resolve from the receipt so live submission and restart recovery agree. */
 export function reportOperationOutcomes(intent: Pick<PendingTransactionIntent, 'reportOperations' | 'sender' | 'label'>, receipt: TransactionReceipt) {

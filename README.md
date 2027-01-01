@@ -37,7 +37,7 @@ OpenOracle owns report browsing, standalone report creation, disputes, settlemen
 
 ## Prerequisites
 
-- Bun 1.4.4 (the version pinned by `packageManager` and CI)
+- Bun 1.5.0 (the version pinned by `packageManager` and CI)
 - Node.js 20+ on `PATH`: `bun x tsc` and other package binaries honor their `#!/usr/bin/env node` shebangs, so setup, UI builds, and TypeScript checks fail without it
 - Docker, only for the container workflows (`testnetwork/`, `reth/`, bot images, and UI publishing)
 
@@ -106,6 +106,8 @@ Simulation uses a browser-local chain with funded test accounts. You can use it 
 
 Serve commands prepare Yes-genesis scenario snapshots. To rebuild or check them directly, use `bun run ui:snapshots <app>` or `bun run ui:snapshots:check`.
 
+UI tests keep the scenarios they seed in `node_modules/.cache/zoltar-seeded-scenarios` and reuse them until a compiled file they were seeded from changes. Set `ZOLTAR_SIMULATION_SNAPSHOTS=0` to seed every scenario live.
+
 ## Common Commands
 
 Each serve command first builds the selected app and its dependencies, then serves the app. Watch commands also rebuild the selected app and its dependencies as you edit.
@@ -141,7 +143,7 @@ Root scripts are grouped by prefix:
 
 - `setup`, `generate`, `compile-contracts`, `shared:build`, `ui:vendor`, `ensure-*`: install dependencies and create generated outputs. `tooling/repo/generated-artifacts.ts` lists every generated output with the command that recreates it.
 - `app:serve:<app>`, `app:watch:<app>`, `ui:build*`, `ui:browser-smoke:<app>`, `ui:layout-scan`, `ui:publish:*`: build, serve, smoke-test, layout-scan, and publish the UI apps.
-- `test`, `test:*`, `coverage*`: `test` runs `tsc` and then the canonical root suite (`test:run`), which includes the project registry and CI tooling tests. Run `test:preflight` to check that subset on its own. Browser workflow and live integration suites have dedicated commands.
+- `test`, `test:*`, `coverage*`: `test` runs `tsc` and then the canonical root suite (`test:run`), which includes the project registry and CI tooling tests. It uses one worker per three CPU cores, from 2 to 8; pass `--parallel=<count>` to `test:run` to change that. Local runs use fewer fuzz seeds than CI; set `ZOLTAR_FULL_FUZZ=1` to run them all. Run `test:preflight` to check that subset on its own. Browser workflow and live integration suites have dedicated commands.
 - `check`, `check:*`, `lint:*`, `docs:check*`, `format*`, `knip*`: static analysis. `check` runs `check:static` (Biome and custom lint rules), `docs:check`, and `check:repository`. `check:complete` adds formatting, dead-code analysis, and generated-output freshness, and is the repository's `check` task in `validate`.
 - `validate`: comprehensive local validation with browser smoke. `test:all` is an alias. CI additionally runs mutation smoke, the browser workflow tier, dependency auditing and augurScan PostgreSQL integration.
 - `projects:*`: run one task (`setup`, `test`, `check`, `typecheck`, `workers`) across the projects registered in `tooling/repo/projects.ts`.
@@ -159,6 +161,9 @@ CI and local validation share the component registry in `tooling/repo/projects.t
 - `bun run tsc` prepares missing or stale contract artifacts and shared build outputs, then runs the registered project typechecks. `bun run tsc:app` refreshes Trading vendor inputs and then typechecks the UI apps. Both commands can write generated files.
 - `bun run test:launch-invariants` runs the [economic invariant gate](#economic-invariant-gate).
 - `bun run coverage` runs every canonically discovered TypeScript test, reports weighted coverage for UI, shared, and tooling source, counts statically identified executable lines and functions in unloaded source as zero-hit coverage, and checks product TypeScript from the `origin/main` merge base through committed, staged, unstaged, and untracked task changes. Set `COVERAGE_BASE_REF` or pass `--base-ref` to the reporter to use another comparison ref. Use `bun run coverage:full` to enforce the same policy with the slower Solidity bytecode trace phase.
+- `bun run test:mutation:contracts` makes each contract change listed in `solidity/ts/tests/contractMutations.json`, one at a time in a temporary copy, and fails if the named test still passes. Add an entry when a test exists to protect one specific check. Each entry recompiles the contracts, so set `ZOLTAR_SOLC_NATIVE_PATH` to a native build of the pinned compiler to save time. CI runs it weekly.
+- The [test stability workflow](./.github/workflows/test-stability.yml) runs only when started by hand. It runs the contract mutations and every `audit*Fuzz.test.ts` suite, with seeds that no earlier run has used. The job summary shows its first seed, and a failing test names the seed to replay.
+- `protocolArithmeticProofs.test.ts` needs `z3` on `PATH` and is skipped without it. CI installs Z3 and sets `ZOLTAR_REQUIRE_Z3=1` so the proofs cannot be skipped there.
 - `bun run lint:fix` and `bun run knip:fix` apply automatic lint and dead-code fixes.
 
 ### Compare Solidity revisions

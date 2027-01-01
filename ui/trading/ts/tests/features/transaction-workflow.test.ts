@@ -45,7 +45,7 @@ describe('transaction workflow state machine', () => {
 		state = transactionWorkflowReducer(state, { type: 'signature-requested', context, operation: 'settlement' })
 		state = transactionWorkflowReducer(state, { type: 'broadcast', context, operation: 'settlement', transactionHash: originalHash })
 		expect(transactionPhase(state)).toBe('pending')
-		expect(() => transactionWorkflowReducer(state, { type: 'broadcast', context, operation: 'trade', transactionHash: replacementHash })).toThrow()
+		expect(() => transactionWorkflowReducer(state, { type: 'broadcast', context, operation: 'trade', transactionHash: replacementHash })).toThrow('A broadcast must follow the matching signature request')
 	})
 
 	test.each([
@@ -87,8 +87,8 @@ describe('transaction workflow state machine', () => {
 	})
 
 	test('rejects illegal receipt and replacement transitions', () => {
-		expect(() => transactionWorkflowReducer(idleTransactionWorkflow, { type: 'confirmed', context })).toThrow()
-		expect(() => transactionWorkflowReducer(idleTransactionWorkflow, { type: 'replaced', context, replacementHash })).toThrow()
+		expect(() => transactionWorkflowReducer(idleTransactionWorkflow, { type: 'confirmed', context })).toThrow('Stale transaction workflow event')
+		expect(() => transactionWorkflowReducer(idleTransactionWorkflow, { type: 'replaced', context, replacementHash })).toThrow('Stale transaction workflow event')
 	})
 
 	test('rejects cross-controller failures and protects uncertain broadcasts from input changes', () => {

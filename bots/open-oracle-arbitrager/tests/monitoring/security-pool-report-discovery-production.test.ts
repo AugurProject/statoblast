@@ -19,11 +19,13 @@ import { openOracleSettle, wrapWeth } from '../../../../solidity/ts/testSupport/
 describe('native security pool report discovery', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	for (const branch of ['origin', 'child'] as const)
-		test(`indexes concurrent ${branch} reports without question adapters and removes settled reports`, async () => {
+		test(`indexes each ${branch} report without question adapters and removes settled reports`, async () => {
 			const context = await (async () => {
 				if (branch === 'child') {
 					const child = await prepareSecurityPoolCollateralRepairAuction(fixture)
 					expect(await child.owner.getCode({ address: fixture.poolFor(fixture.base.questionId, child.child, fixture.poolFor(fixture.base.questionId).questionLedger).questionLedger })).toBeUndefined()
+					// A branch accepts price reports only once it is active.
+					await child.finalize()
 					return { owner: child.owner, mock: child.mock, feed: child.feed, universeId: child.child }
 				}
 				const securityPool = await fixture.deploySecurityPool()
@@ -63,37 +65,41 @@ describe('native security pool report discovery', () => {
 				const bounty = await context.owner.readContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'getRequestPriceCostAttoEth' })
 				const minimum = await context.owner.readContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })
 				const funding = minimum > 10n * unit ? minimum : 10n * unit
-				await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'requestSecurityPoolPrice', args: [unit, funding, bounty], value: bounty }))
+				const inclusionDeadline = (await context.owner.getBlock()).timestamp + 120n
+				await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'requestSecurityPoolPrice', args: [unit, funding, bounty, inclusionDeadline], value: bounty }))
 				return context.owner.readContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'pendingReportId' })
 			}
+			const snapshot = async (cursor?: Awaited<ReturnType<typeof discoverStoredReports>>['cursor'], watched: readonly bigint[] = []) => {
+				const block = await client.getBlock()
+				if (block.number === undefined || block.hash === undefined) throw new Error('Missing canonical report block')
+				const stored = await discoverStoredReports([client], config, block.number, block.hash, cursor, watched)
+				const policies = await discoverCoordinatorPolicies([client], config, block.number, block.hash, [], stored.reports)
+				expect(policies).toHaveLength(1)
+				expect(policies[0]?.coordinator.toLowerCase()).toBe(context.feed.toLowerCase())
+				const pending = await pendingCoordinatorReports(client, { ...config, coordinatorAddresses: [context.feed] }, block.number, policies)
+				return { block: { number: block.number, hash: block.hash }, stored, policies, pending }
+			}
+			const reportIds = (reports: readonly { readonly reportId: bigint }[]) => reports.map(report => report.reportId)
 			const first = await request()
-			const second = await request()
-			expect(second).not.toBe(first)
-			const block = await client.getBlock()
-			if (block.number === undefined || block.hash === undefined) throw new Error('Missing canonical report block')
-			const indexed = await discoverStoredReports([client], config, block.number, block.hash)
-			expect(indexed.reports.map(report => report.reportId)).toEqual(expect.arrayContaining([first, second]))
-			const policies = await discoverCoordinatorPolicies([client], config, block.number, block.hash, [], indexed.reports)
-			expect(policies).toHaveLength(1)
-			expect(policies[0]?.coordinator.toLowerCase()).toBe(context.feed.toLowerCase())
-			const reports = await pendingCoordinatorReports(client, { ...config, coordinatorAddresses: [context.feed] }, block.number, policies)
-			expect(reports.map(report => report.helper.reportId).sort()).toEqual([first, second].sort())
-			// The feed itself creates each concurrent report and binds its callback relay into each.
-			expect(reports.map(report => report.helper.creator.toLowerCase())).toEqual([context.feed.toLowerCase(), context.feed.toLowerCase()])
-			const relay = policies[0]?.reportCallback?.toLowerCase()
+			const opened = await snapshot()
+			expect(reportIds(opened.stored.reports)).toContain(first)
+			expect(opened.pending.map(report => report.helper.reportId)).toEqual([first])
+			// The feed itself creates the report and binds its callback relay into it.
+			expect(opened.pending[0]?.helper.creator.toLowerCase()).toBe(context.feed.toLowerCase())
+			const relay = opened.policies[0]?.reportCallback?.toLowerCase()
 			if (relay === undefined) throw new Error('Shared feed policy has no callback relay')
 			expect(relay).not.toBe(context.feed.toLowerCase())
-			expect(reports.map(report => report.game.callbackContract.toLowerCase())).toEqual([relay, relay])
+			expect(opened.pending[0]?.game.callbackContract.toLowerCase()).toBe(relay)
 			await context.mock.advanceTime(481n)
 			await openOracleSettle(context.owner, first)
-			const settledBlock = await client.getBlock()
-			if (settledBlock.number === undefined || settledBlock.hash === undefined) throw new Error('Missing canonical settlement block')
-			const remaining = await discoverStoredReports([client], config, settledBlock.number, settledBlock.hash, indexed.cursor)
-			expect(remaining.reports.map(report => report.reportId)).not.toContain(first)
-			expect(remaining.reports.map(report => report.reportId)).toContain(second)
-			const retained = await discoverStoredReports([client], config, settledBlock.number, settledBlock.hash, remaining.cursor, [first])
-			expect(retained.reports.map(report => report.reportId)).toContain(first)
+			const second = await request()
+			const renewed = await snapshot(opened.stored.cursor)
+			expect(reportIds(renewed.stored.reports)).not.toContain(first)
+			expect(reportIds(renewed.stored.reports)).toContain(second)
+			expect(renewed.pending.map(report => report.helper.reportId)).toEqual([second])
+			// A watched settled report stays available beside the pending one.
+			expect(reportIds((await snapshot(renewed.stored.cursor, [first])).stored.reports)).toEqual(expect.arrayContaining([first, second]))
 			const unapproved = { ...config, operatorSettings: { ...settings, approvedUniverses: [context.universeId + 1n] } }
-			expect(await discoverCoordinatorPolicies([client], unapproved, settledBlock.number, settledBlock.hash, [], remaining.reports)).toEqual([])
+			expect(await discoverCoordinatorPolicies([client], unapproved, renewed.block.number, renewed.block.hash, [], renewed.stored.reports)).toEqual([])
 		}, 300_000)
 })

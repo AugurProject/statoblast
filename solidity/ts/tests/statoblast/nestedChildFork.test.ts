@@ -1,4 +1,4 @@
-import { readCapitalPoolState } from '../../testSupport/capitalLens'
+import { readCapitalPoolState, readOwnerCollateral } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeFunctionData, getAddress, maxUint256, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -12,7 +12,7 @@ import { getInfraContractAddresses } from '../../testSupport/simulator/utils/con
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { forkUniverse, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { BRANCH_GAS, createE2E, NO, NONE, WEEK, YES } from '../auditE2EHarness'
+import { BRANCH_GAS, createE2E, NO, NONE, WEEK, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 
@@ -53,7 +53,7 @@ describe('nested child fork during the parent fork phases', () => {
 		const grandchild = await e2e.startAndActivateBranch(A, NO)
 		const target = await e2e.coordinator()
 		expect(await e2e.owner().readContract({ ...target, functionName: 'isReady', args: [grandchild] })).toBe(true)
-		const [, , chosenPledgedAttoRep] = await e2e.owner().readContract({ ...target, functionName: 'branches', args: [grandchild] })
+		const { chosenPledgedAttoRep } = await e2e.owner().readContract({ ...target, functionName: 'getBranchStatus', args: [grandchild] })
 		expect(chosenPledgedAttoRep).toBeGreaterThan(0n)
 	}
 
@@ -89,7 +89,7 @@ describe('nested child fork during the parent fork phases', () => {
 		await e2e.startAndActivateBranch(A, YES)
 		const target = await e2e.coordinator()
 		expect(await e2e.owner().readContract({ ...target, functionName: 'isReady', args: [C] })).toBe(true)
-		const [, , chosenPledgedAttoRep] = await e2e.owner().readContract({ ...target, functionName: 'branches', args: [C] })
+		const { chosenPledgedAttoRep } = await e2e.owner().readContract({ ...target, functionName: 'getBranchStatus', args: [C] })
 		expect(chosenPledgedAttoRep).toBeGreaterThan(0n)
 	})
 
@@ -165,25 +165,21 @@ describe('nested child fork during the parent fork phases', () => {
 		const childForkTime = await forkChild(U0, A, forkThreshold, 'nested child fork: day one')
 		// Until A's own branch activates, its fork has no schedule and owners cannot choose yet.
 		const coordinator = await e2e.coordinator()
-		const deadlines = async () => Promise.all([e2e.owner().readContract({ ...coordinator, functionName: 'getForkChoiceDeadline', args: [A] }), e2e.owner().readContract({ ...coordinator, functionName: 'getForkRecapitalizationDeadline', args: [A] })])
 		const childLedger = await e2e.capital(A)
 		const schedule = () => e2e.owner().readContract({ ...coordinator, functionName: 'getForkSchedule', args: [A] })
 		const status = () => e2e.owner().readContract({ ...coordinator, functionName: 'getBranchStatus', args: [A] })
 		expect(await readCapitalPoolState(e2e.owner(), childLedger)).toMatchObject({ forkTime: childForkTime, forkChoiceDeadline: 0n, forkRecapitalizationDeadline: 0n })
 		expect(await schedule()).toMatchObject({ phase: 0n, forkTime: childForkTime, choiceDeadline: 0n, activationDeadline: 0n })
 		expect(await status()).toMatchObject({ stage: 1n, reportingOpen: false })
-		expect(await deadlines()).toEqual([0n, 0n])
 		await expect(e2e.owner().simulateContract({ ...coordinator, functionName: 'choose', args: [A, BigInt(NO), 0n, 0n, MAX_UINT256] })).rejects.toThrow('Prepare source branch first')
 		await e2e.startBranch(U0, YES)
-		expect(await status()).toMatchObject({ stage: 2n, reportingOpen: true })
-		expect((await schedule()).phase).toBe(0n)
-		expect(await deadlines()).toEqual([0n, 0n])
+		expect(await status()).toMatchObject({ stage: 2n, reportingOpen: false })
+		expect(await schedule()).toMatchObject({ phase: 0n, choiceDeadline: 0n, activationDeadline: 0n })
 		await e2e.activateBranch(U0, YES)
 		const activation = await e2e.activationTime(A)
 		expect(await status()).toMatchObject({ stage: 3n, reportingOpen: false, activatedAt: activation })
 		expect(await schedule()).toMatchObject({ phase: 2n, forkTime: childForkTime, choiceDeadline: activation + 8n * WEEK, activationDeadline: activation + 9n * WEEK })
 		expect(await readCapitalPoolState(e2e.owner(), childLedger)).toMatchObject({ forkTime: childForkTime, forkChoiceDeadline: activation + 8n * WEEK, forkRecapitalizationDeadline: activation + 9n * WEEK })
-		expect(await deadlines()).toEqual([activation + 8n * WEEK, activation + 9n * WEEK])
 		await runChildFork(U0, A)
 	})
 
@@ -215,8 +211,11 @@ describe('nested child fork during the parent fork phases', () => {
 		const owner = e2e.owner()
 		const forker = e2e.account(5)
 		const target = await e2e.coordinator()
-		const deadlines = (universe: bigint) => Promise.all([owner.readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [universe] }), owner.readContract({ ...target, functionName: 'getForkRecapitalizationDeadline', args: [universe] })])
-		const chosenPledgedAttoRep = async (universe: bigint) => (await owner.readContract({ ...target, functionName: 'branches', args: [universe] }))[2]
+		const deadlines = async (universe: bigint) => {
+			const schedule = await owner.readContract({ ...target, functionName: 'getForkSchedule', args: [universe] })
+			return [schedule.choiceDeadline, schedule.activationDeadline]
+		}
+		const chosenPledgedAttoRep = async (universe: bigint) => (await owner.readContract({ ...target, functionName: 'getBranchStatus', args: [universe] })).chosenPledgedAttoRep
 		// A and its child C both fork natively on the first day of the origin's choice window.
 		await e2e.mock().setTime(fork0 + DAY)
 		await e2e.migrateWalletRep(forker, U0, 2n * forkThreshold, [YES])
@@ -249,7 +248,7 @@ describe('nested child fork during the parent fork phases', () => {
 		expect(await chosenPledgedAttoRep(D)).toBe(backing)
 		expect(await e2e.rep(D, await e2e.capital(D))).toBe(backing)
 		// Each generation that forked before activating counts its activation as one second of security pool time.
-		const anchor = async (universe: bigint) => (await owner.readContract({ ...target, functionName: 'clocks', args: [universe] }))[0]
+		const anchor = async (universe: bigint) => (await owner.readContract({ ...target, functionName: 'getBranchStatus', args: [universe] })).inheritedTime
 		expect([await anchor(A), await anchor(C), await anchor(D)]).toEqual([fork0, fork0 + 1n, fork0 + 2n])
 		expect(await owner.readContract({ ...target, functionName: 'securityPoolTime', args: [D] })).toBe(fork0 + 3n)
 	})
@@ -263,7 +262,7 @@ describe('nested child fork during the parent fork phases', () => {
 		await e2e.migrateWalletRep(forker, U0, forkThreshold, [YES])
 		const question = await e2e.unrelatedQuestion('nested child fork: fork in the activation block')
 		await e2e.startBranch(U0, YES)
-		const recapitalization = await owner.readContract({ ...target, functionName: 'getForkRecapitalizationDeadline', args: [U0] })
+		const recapitalization = (await owner.readContract({ ...target, functionName: 'getForkSchedule', args: [U0] })).activationDeadline
 		await e2e.mock().setTime(recapitalization)
 		const fork = { to: zoltar.address, data: encodeFunctionData({ abi: zoltar.abi, functionName: 'forkUniverse', args: [A, question, maxUint256] }) }
 		const activate = { to: target.address, data: encodeFunctionData({ abi: target.abi, functionName: 'activateBranch', args: [A] }) }
@@ -284,12 +283,12 @@ describe('nested child fork during the parent fork phases', () => {
 		expect(await owner.readContract({ ...settlement, functionName: 'feeTimestamp', args: [A] })).toBe(activation)
 		// Either order leaves A frozen in its first second of security pool time, with a full choice window from activation.
 		expect(await owner.readContract({ ...target, functionName: 'securityPoolTime', args: [A] })).toBe(fork0 + 1n)
-		expect(await owner.readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [A] })).toBe(activation + 8n * WEEK)
+		expect((await owner.readContract({ ...target, functionName: 'getForkSchedule', args: [A] })).choiceDeadline).toBe(activation + 8n * WEEK)
 		await e2e.mock().setTime(activation + DAY)
 		await e2e.choose(owner, A, NO)
 		const grandchild = await e2e.startAndActivateBranch(A, NO)
 		expect(await owner.readContract({ ...target, functionName: 'isReady', args: [grandchild] })).toBe(true)
-		const [, , chosenPledgedAttoRep] = await owner.readContract({ ...target, functionName: 'branches', args: [grandchild] })
+		const { chosenPledgedAttoRep } = await owner.readContract({ ...target, functionName: 'getBranchStatus', args: [grandchild] })
 		expect(chosenPledgedAttoRep).toBeGreaterThan(0n)
 		// The grandchild's fee clock starts at its own activation, whichever way A's block was ordered.
 		expect(await owner.readContract({ ...settlement, functionName: 'feeTimestamp', args: [grandchild] })).toBe(await e2e.activationTime(grandchild))
@@ -323,8 +322,8 @@ describe('nested child fork during the parent fork phases', () => {
 		await forkChild(U0, A, forkThreshold, 'nested child fork: split child fork')
 		const target = await e2e.coordinator()
 		const branch = async (universe: bigint) => {
-			const [, , chosenPledgedAttoRep, chosenCommitment, parentCash] = await owner.readContract({ ...target, functionName: 'branches', args: [universe] })
-			return { chosenPledgedAttoRep, chosenCommitment, parentCash }
+			const { chosenPledgedAttoRep, chosenCommitment, collateralFromParent } = await owner.readContract({ ...target, functionName: 'getBranchStatus', args: [universe] })
+			return { chosenPledgedAttoRep, chosenCommitment, collateralFromParent }
 		}
 		const frozen = async (universe: bigint) => {
 			const [backing, commitment, cash] = await owner.readContract({ ...target, functionName: 'forks', args: [universe] })
@@ -338,11 +337,11 @@ describe('nested child fork during the parent fork phases', () => {
 		expect([yes.chosenPledgedAttoRep, no.chosenPledgedAttoRep]).toEqual([2_000n * unit, 1_000n * unit])
 		expect([yes.chosenCommitment, no.chosenCommitment]).toEqual([400n * unit, 200n * unit])
 		// Every owner chose, so the sealed cash is assigned completely, up to one attoETH of rounding per branch.
-		expect(origin.cash - yes.parentCash - no.parentCash).toBeLessThanOrEqual(1n)
-		expect(yes.parentCash).toBeGreaterThan(no.parentCash)
+		expect(origin.cash - yes.collateralFromParent - no.collateralFromParent).toBeLessThanOrEqual(1n)
+		expect(yes.collateralFromParent).toBeGreaterThan(no.collateralFromParent)
 		// The unforked sibling runs normally and has no fork schedule of its own.
 		expect(await owner.readContract({ ...target, functionName: 'isReady', args: [B] })).toBe(true)
-		expect(await owner.readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [B] })).toBe(0n)
+		expect((await owner.readContract({ ...target, functionName: 'getForkSchedule', args: [B] })).choiceDeadline).toBe(0n)
 		// Second generation, inside the child that forked before it activated: its two owners part ways.
 		await e2e.choose(owner, A, YES)
 		await e2e.choose(second, A, NO)
@@ -351,14 +350,21 @@ describe('nested child fork during the parent fork phases', () => {
 		const AN = await e2e.startAndActivateBranch(A, NO)
 		const child = await frozen(A)
 		const [childYes, childNo] = [await branch(AY), await branch(AN)]
-		expect(child.backing).toBe(yes.chosenPledgedAttoRep)
-		expect(child.cash).toBe(yes.parentCash)
-		expect([childYes.chosenPledgedAttoRep, childNo.chosenPledgedAttoRep]).toEqual([1_000n * unit, 1_000n * unit])
-		expect(child.cash - childYes.parentCash - childNo.parentCash).toBeLessThanOrEqual(1n)
-		expect(childYes.parentCash).toBe(childNo.parentCash)
-		for (const universe of [AY, AN]) {
+		// Both owners of A share the REP of the owner who chose B, and carry it into the next fork.
+		expect(child.backing).toBe(origin.backing)
+		expect(child.cash).toBe(yes.collateralFromParent)
+		expect([childYes.chosenPledgedAttoRep, childNo.chosenPledgedAttoRep]).toEqual([1_500n * unit, 1_500n * unit])
+		expect(child.cash - childYes.collateralFromParent - childNo.collateralFromParent).toBeLessThanOrEqual(1n)
+		expect(childYes.collateralFromParent).toBe(childNo.collateralFromParent)
+		for (const [universe, chooser] of [
+			[AY, owner],
+			[AN, second],
+		] as const) {
 			expect(await owner.readContract({ ...target, functionName: 'isReady', args: [universe] })).toBe(true)
-			expect(await e2e.rep(universe, await e2e.capital(universe))).toBe(1_000n * unit)
+			// The one owner who chose the branch keeps its backing and receives what the other left.
+			const capital = await e2e.capital(universe)
+			expect(await e2e.rep(universe, capital)).toBe(origin.backing)
+			expect((await readOwnerCollateral(owner, capital, chooser.account.address)).principal).toBe(origin.backing)
 		}
 	})
 

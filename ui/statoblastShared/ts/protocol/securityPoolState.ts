@@ -3,22 +3,23 @@ import type { ReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { requireBooleanValue, requireAddressValue, requireBigintValue, requireTupleValue, requireObjectValue, requireIntegerLikeValue } from './decoders.js'
 import { getMulticall3Address } from '@zoltar/ui-zoltar-shared/protocol/zoltarDeploymentHelpers.js'
 import { readRequiredMulticall } from '@zoltar/ui-zoltar-shared/protocol/core.js'
+import { reserveFinalClaims } from './finalClaims.js'
 
 const abi = parseAbi([
 	'function refreshSecurityPoolFees()',
 	'function getCurrentBlockTimestamp() view returns(uint256)',
 	'function questionId() view returns(uint256)',
 	'function claimLedger() view returns(address)',
-	'function collateralStateIds(uint248 universeId) view returns(uint64)',
-	'function feeTimestamp(uint248 universeId) view returns(uint48)',
+	'function collateralStateIds(uint256 universeId) view returns(uint64)',
+	'function feeTimestamp(uint256 universeId) view returns(uint48)',
 	'function priceValidUntil() view returns(uint48)',
 	'function question(uint64 collateralStateId,uint256 questionId) view returns((uint256 wholeUnits,uint256 outcomeSupplyAttoShares,uint48 finalAfter,bool resolutionFeeCharged,uint256 scaledFeeCashPerSecond,uint48 feeStart,uint48 feeEnd,uint256 feePrincipalCash) state,uint64 frozenStateId)',
 	'function isCashFunded(uint64 collateralStateId) view returns(bool)',
 	'function collateralStates(uint64 collateralStateId) view returns(uint256 cash,uint256 units,uint256 fees,uint64 questionRoot,uint64 finalityRoot,uint64 frozenRoot,uint48 timestamp,bool isSealed,uint64 feeRateRoot,uint64 feeModeRoot,bool feesEnabled,uint48 minimumFinalAfter,uint48 feeTimeOffset,uint256 finalizedUnitsPrefix)',
 	'function securityPool() view returns (address)',
-	'function universeId() view returns (uint248)',
+	'function universeId() view returns (uint256)',
 	'function collateralCustody() view returns (address)',
-	'function underwriterLedger(uint248 universeId) view returns (address)',
+	'function underwriterLedger(uint256 universeId) view returns (address)',
 	'function additionalMintCapacityRawCollateral() view returns (uint256)',
 	'function totals() view returns (uint256 rep,uint256 commitment,uint256 healthy)',
 	'function snapshotQuestion(address pool) view returns ((uint256 outcomeSupplyAttoShares,uint256 questionCash,uint48 poolTime) snapshot)',
@@ -58,11 +59,12 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	const claimLedger = requireAddressValue(claimLedgerValue, 'payout records')
 	const collateralStateId = requireBigintValue(collateralStateIdValue, 'payout record ID')
 	const questionId = requireBigintValue(questionIdValue, 'question ID')
-	const [, snapshotValue, feeTimestampValue, totalsValue, remainingValue, checkpointValue, questionValue, collateralStateValue, fundedValue, validUntilValue] = await readRequiredMulticall(
+	const [, , snapshotValue, feeTimestampValue, totalsValue, remainingValue, checkpointValue, questionValue, collateralStateValue, fundedValue, validUntilValue] = await readRequiredMulticall(
 		client,
 		[
-			// eth_call executes this checkpoint and all dependent reads atomically, without
+			// eth_call executes these checkpoints and all dependent reads atomically, without
 			// broadcasting a transaction or retaining any simulated state changes.
+			reserveFinalClaims(capital),
 			{ address: pool, abi, functionName: 'refreshSecurityPoolFees', args: [] },
 			{ address: collateralCustody, abi, functionName: 'snapshotQuestion', args: [pool] },
 			{ address: collateralCustody, abi, functionName: 'feeTimestamp', args: [universeId] },
@@ -90,6 +92,7 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	return {
 		securityPoolAddress: securityPool,
 		collateralCustodyAddress: collateralCustody,
+		underwriterLedgerAddress: capital,
 		feePrincipalRawCollateral: requireBigintValue(Reflect.get(stream, 'feePrincipalCash'), 'holding fee base amount'),
 		centralSettlement: true as const,
 		priceValidUntil: requireBigintValue(validUntilValue, 'accepted price expiry'),

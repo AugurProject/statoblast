@@ -16,8 +16,8 @@ function isRecentEntry(value: unknown): value is RecentEntry {
 		typeof value['hash'] === 'string' &&
 		typeof value['title'] === 'string' &&
 		typeof value['universe'] === 'string' &&
-		/^\d{1,75}$/u.test(value['universe']) &&
-		BigInt(value['universe']) < 1n << 248n &&
+		/^\d{1,78}$/u.test(value['universe']) &&
+		BigInt(value['universe']) < 1n << 256n &&
 		typeof value['opened'] === 'number' &&
 		Number.isSafeInteger(value['opened']) &&
 		value['opened'] >= 0

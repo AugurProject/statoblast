@@ -7,25 +7,19 @@ import { within } from '../testUtils/queries'
 import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
 
 describe('NotFoundSection', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('shows one concise error heading and direct recovery links', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<NotFoundSection
-				links={[
-					{ href: '#/deploy', label: 'Deploy' },
-					{ href: '#/local', label: 'Local Surface' },
-				]}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<NotFoundSection
+					links={[
+						{ href: '#/deploy', label: 'Deploy' },
+						{ href: '#/local', label: 'Local Surface' },
+					]}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getAllByRole('heading')).toHaveLength(1)

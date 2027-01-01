@@ -5,7 +5,7 @@ import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
 import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 
 const outcomes = ['INVALID', 'YES', 'NO', 'None']
-const capitalPriceKeys: ReadonlySet<string> = new Set(['canonicalPrice', 'candidatePrice', 'acceptedPrice', 'conservativePrice', 'liquidationPrice', 'ownerConservativePrice', 'maxHealthyPrice'])
+const capitalPriceKeys: ReadonlySet<string> = new Set(['canonicalPrice', 'acceptedPrice', 'conservativePrice', 'liquidationPrice', 'maxHealthyPrice'])
 const MAX_UINT256 = 2n ** 256n - 1n
 const label = (key: string): string => {
 	if (key === 'repPerCollateralScaled') return 'Price'
@@ -41,7 +41,7 @@ const valueText = (key: string, value: unknown, nativeSymbol: string, collateral
 		// Underwriter-ledger prices are attoREP per atomic unit of collateral scaled by 1e18; a position without commitment has no price limit.
 		if (capitalPriceKeys.has(key)) {
 			if (BigInt(text) === MAX_UINT256) return 'No limit'
-			return priceText(text, collateral, key === 'candidatePrice' || key === 'canonicalPrice')
+			return priceText(text, collateral, key === 'canonicalPrice')
 		}
 		if (key === 'repPerCollateralScaled' || key === 'lastPrice') return priceText(text, collateral)
 		const unitKey = key.replaceAll('_', '')
@@ -105,7 +105,7 @@ export const semanticSummary = (record: Readonly<Record<string, unknown>>, nativ
 
 export const priceDecisionSummary = (record: Readonly<Record<string, unknown>>, nativeSymbol: string, collateral?: CollateralUnit): string | undefined => {
 	const name = record['event_name']
-	if ((name !== 'PriceCandidateAccepted' && name !== 'PriceReported') || !isPlainRecord(record['arguments'])) return undefined
+	if (name !== 'PriceReported' || !isPlainRecord(record['arguments'])) return undefined
 	return semanticSummary(record, nativeSymbol, collateral)
 }
 

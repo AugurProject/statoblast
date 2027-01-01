@@ -4,6 +4,8 @@ import type { Configuration } from '#config/configuration'
 import { opportunityDecision } from '#execution/execution-orchestration'
 import { gamePolicyMismatch, type CoordinatorGamePolicy } from '#core/game-policy'
 import { decimalSignedEth } from '#state/operator-state'
+import { MAXIMUM_INFORMATION_LENGTH } from '#state/public-operation-value'
+import { boundedErrorText } from '@zoltar/bot-shared/infrastructure/bounded-error-text'
 import type { EvaluatedOpportunitySnapshot } from '#state/opportunity-snapshot'
 import { formatTokenAmount } from '#monitoring/market-monitor'
 import type { MarketConsensusObservation } from '@zoltar/bot-shared/monitoring/market-consensus'
@@ -77,7 +79,10 @@ export async function inspectReport(
 	const collateral = wethCollateral ? { decimals: 18, symbol: 'WETH' } : collateralMetadata
 	const timeRemaining = settlementDeadline - currentTime
 	// Every later skip is a live report on supported collateral; it stays visible in the scan with its reason instead of surviving only in the operation log.
-	const skipped = (reason: string, reasonDetails?: string | undefined): SkippedReport => {
+	const skipped = (unboundedReason: string, unboundedDetails?: string | undefined): SkippedReport => {
+		// Failed quotes and valuations put the error text of an RPC endpoint here.
+		const reason = boundedErrorText(unboundedReason, MAXIMUM_INFORMATION_LENGTH)
+		const reasonDetails = unboundedDetails === undefined ? undefined : boundedErrorText(unboundedDetails, MAXIMUM_INFORMATION_LENGTH)
 		recordDecision('Skipped report', reason, reasonDetails)
 		return {
 			candidate: undefined,

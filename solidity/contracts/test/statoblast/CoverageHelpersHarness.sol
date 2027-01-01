@@ -7,7 +7,6 @@ import { DeploymentStatusReader } from '../../DeploymentStatusReader.sol';
 import { IERC20 } from '../../IERC20.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { SafeERC20Ops } from '../../SafeERC20Ops.sol';
-import { ScalarOutcomes } from '../../ScalarOutcomes.sol';
 import { BinaryOutcomes } from '../../statoblast/libraries/BinaryOutcomes.sol';
 import { EscalationGame } from '../../statoblast/escalation/EscalationGame.sol';
 import { EscalationGameFactory } from '../../statoblast/factories/EscalationGameFactory.sol';
@@ -100,32 +99,12 @@ contract CoverageHelpersHarness {
 		token.safeTransferFrom(sender, receiver, amount);
 	}
 
-	function getTokenId(uint248 universeId, BinaryOutcomes.BinaryOutcome outcome) external pure returns (uint256) {
+	function getTokenId(uint256 universeId, BinaryOutcomes.BinaryOutcome outcome) external pure returns (uint256) {
 		return TokenId.getTokenId(universeId, outcome);
 	}
 
-	function getTokenUniverseId(uint256 tokenId) external pure returns (uint248) {
-		return TokenId.getUniverseId(tokenId);
-	}
-
-	function getChildTokenId(uint256 tokenId, uint248 childUniverseId) external pure returns (uint256) {
-		return TokenId.getChildId(tokenId, childUniverseId);
-	}
-
-	function getScalarOutcomeName(uint256 payout, string memory unit, uint256 numTicks, int256 minValue, int256 maxValue) external pure returns (string memory) {
-		return ScalarOutcomes.getScalarOutcomeName(payout, unit, numTicks, minValue, maxValue);
-	}
-
-	function absoluteInt256(int256 value) external pure returns (uint256) {
-		return ScalarOutcomes.absoluteInt256(value);
-	}
-
 	function intToDecimalString(int256 value, uint256 decimals) external pure returns (string memory) {
-		return ScalarOutcomes.intToDecimalString(value, decimals);
-	}
-
-	function zeroPadLeft(string memory value, uint256 totalLength) external pure returns (string memory) {
-		return ScalarOutcomes.zeroPadLeft(value, totalLength);
+		return DecimalStrings.intToDecimalString(value, decimals);
 	}
 
 	function uintToString(uint256 value) external pure returns (string memory) {

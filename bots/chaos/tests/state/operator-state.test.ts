@@ -27,7 +27,7 @@ const topic0 = `0x${'44'.repeat(32)}` as const
 const createdAt = '2026-08-24T00:00:00.000Z'
 
 function protocolIndex(): NonNullable<DurableState['protocolIndex']> {
-	const childUniverseId = (BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [0n, 1n]))) & ((1n << 248n) - 1n)).toString()
+	const childUniverseId = BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [0n, 1n]))).toString()
 	return {
 		auctionBids: {
 			[emitter.toLowerCase()]: [{ bidId: '2', lots: '25', minimumAttoRepPerLot: 7n.toString(), settled: false }],
@@ -117,13 +117,13 @@ function workflow(): DurableWorkflow {
 				data: '0x1234',
 				evidence: [
 					{
-						abi: 'event UniversePrepared(uint248 indexed universeId, address underwriterLedger)',
+						abi: 'event UniversePrepared(uint256 indexed universeId, address underwriterLedger)',
 						emitter,
 						equals: emitter,
 						field: 'underwriterLedger',
 						indexed: { universeId: '1' },
 						kind: 'decoded-event-field',
-						signature: 'UniversePrepared(uint248,address)',
+						signature: 'UniversePrepared(uint256,address)',
 						topic0,
 					},
 				],
@@ -483,13 +483,13 @@ describe('chaos-bot durable state', () => {
 		expect(restored.pendingTransactions[0]?.semanticExpectation.storageBaselines).toEqual([{ args: [privateKeyToAccount(`0x${'11'.repeat(32)}`).address, emitter], contract: emitter, functionName: 'tokenHolder', value: '9' }])
 		expect(restored.workflows[0]?.semanticDeadlineBlockNumber).toBe('144')
 		expect(restored.workflows[0]?.steps[0]?.evidence[0]).toEqual({
-			abi: 'event UniversePrepared(uint248 indexed universeId, address underwriterLedger)',
+			abi: 'event UniversePrepared(uint256 indexed universeId, address underwriterLedger)',
 			emitter,
 			equals: emitter,
 			field: 'underwriterLedger',
 			indexed: { universeId: '1' },
 			kind: 'decoded-event-field',
-			signature: 'UniversePrepared(uint248,address)',
+			signature: 'UniversePrepared(uint256,address)',
 			topic0,
 		})
 		expect(restored.workflows[0]?.steps[0]?.preflightCalls).toEqual([
@@ -799,7 +799,7 @@ describe('chaos-bot durable state', () => {
 		const unordered = protocolIndex()
 		unordered.migrationRepSplits.push({
 			childMigrationRepAmountAttoRep: 1n.toString(),
-			childUniverseId: (BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [0n, 0n]))) & ((1n << 248n) - 1n)).toString(),
+			childUniverseId: BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [0n, 0n]))).toString(),
 			outcomeIndex: '0',
 			universeId: '0',
 		})

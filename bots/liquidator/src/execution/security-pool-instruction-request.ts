@@ -68,7 +68,7 @@ async function forkChoiceRequest(context: Context, owner: Address, outcome: bigi
 	return { completes: true, request: buildSecurityPoolForkChoiceRequest({ owner, controller, universeId: selection.universeId, outcomeIndex: outcome, position, deadline: snapshot.timestamp + 1200n }) }
 }
 
-/** Claim the listed bids of the operator; anyone may claim, but this signer claims only its own bids. */
+/** Claim the listed bids of the operator; only the bidder can claim fully backed lots, so this signer claims only its own bids. */
 async function auctionClaimRequest(context: Context, instruction: Extract<SecurityPoolInstruction, { action: 'auction-claim' }>): Promise<PreparedInstruction | InstructionDisposition> {
 	const snapshot = context.observation.snapshot
 	const bids = await unclaimedOperatorBids(pinned(context), instruction.securityPool, instruction.universeId, snapshot.owner)
@@ -124,8 +124,10 @@ async function auctionInstructionRequest(context: Context, instruction: AuctionI
 	if (instruction.action === 'auction-bid') {
 		const auction = auctionSnapshot.auction
 		if (auction !== undefined && (auction.finalized || auctionSnapshot.timestamp >= auction.closesAt)) return { disposition: 'skip', reason: 'The auction can no longer accept bids' }
-		if (auction === undefined || !auction.opened) return { disposition: 'retry', reason: 'The auction is not open yet' }
-		if (auction.maximumAdmissibleBidAttoRepPerLot < auction.repGrid || instruction.minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot) return { disposition: 'retry', reason: 'Better funded bids currently exclude these terms' }
+		if (auction === undefined) return { disposition: 'retry', reason: 'The auction is not open yet' }
+		// This limit is fixed for the whole auction, so the bid can never be accepted.
+		if (instruction.minimumAttoRepPerLot > auction.maximumBidAttoRepPerLot) return { disposition: 'skip', reason: 'The REP per lot is above the auction’s maximum' }
+		if (instruction.minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot) return { disposition: 'retry', reason: 'Better funded bids currently exclude these terms' }
 		const quote = quoteSecurityPoolAuctionBid(auctionSnapshot, instruction)
 		// Reserve the full possible award once per auction, including additional bids.
 		const reserved = observation.pendingAuction?.address === auction.address ? observation.pendingAuction.principal : 0n

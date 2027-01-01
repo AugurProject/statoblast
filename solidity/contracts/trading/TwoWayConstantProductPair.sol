@@ -1,16 +1,14 @@
-// SPDX-License-Identifier: Unlicense AND MIT
+// SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
 import { BinaryOutcomes } from '../statoblast/libraries/BinaryOutcomes.sol';
-import { IQuestionLedger, SystemState } from '../statoblast/interfaces/IQuestionLedger.sol';
-import { IQuestionForker } from '../statoblast/interfaces/IQuestionForker.sol';
+import { IQuestionLedger } from '../statoblast/interfaces/IQuestionLedger.sol';
 import { IERC165 } from '../statoblast/interfaces/IERC165.sol';
 import { IERC1155Receiver } from '../statoblast/interfaces/IERC1155Receiver.sol';
 import { Math } from '../statoblast/openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { ITradingShareToken } from './interfaces/ITradingShareToken.sol';
 import { ITwoWayConstantProductPair } from './interfaces/ITwoWayConstantProductPair.sol';
 import { ERC20 } from '../ERC20.sol';
-import { AuthorizationSignatures } from '../vendor/authorization/AuthorizationSignatures.sol';
 import { TwoWayConstantProductMath } from './TwoWayConstantProductMath.sol';
 import { TokenId } from '../statoblast/tokens/TokenId.sol';
 
@@ -19,10 +17,6 @@ import { TokenId } from '../statoblast/tokens/TokenId.sol';
 /// Receiver hooks reject INVALID. Lifecycle checks gate new liquidity and swaps.
 contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 	string private constant NAME = 'Zoltar Two-Way LP';
-	bytes32 private constant NAME_HASH = keccak256(bytes(NAME));
-	bytes32 private constant VERSION_HASH = keccak256('1');
-	bytes32 private constant PERMIT_TYPEHASH = keccak256('Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)');
-	mapping(address => uint256) public nonces;
 
 	uint256 public constant MINIMUM_LIQUIDITY = 1_000;
 	address public constant MINIMUM_LIQUIDITY_LOCK = address(1);
@@ -30,7 +24,7 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 	address public immutable factory;
 	IQuestionLedger public immutable questionLedger;
 	ITradingShareToken public immutable shareToken;
-	uint248 public immutable universeId;
+	uint256 public immutable universeId;
 	uint256 public immutable questionId;
 	uint256 public immutable invalidTokenId;
 	uint256 public immutable yesTokenId;
@@ -71,20 +65,6 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		_quarantinePredeploymentShares(predeploymentShareSink);
 	}
 
-	/// @dev ERC-2612 support adapted from MIT-licensed OpenZeppelin Contracts v5.2.0 ERC20Permit.
-	/// AuthorizationSignatures supplies the OpenZeppelin-derived EIP-712 and ECDSA operations.
-	function DOMAIN_SEPARATOR() public view returns (bytes32) {
-		return AuthorizationSignatures.domainSeparator(NAME_HASH, VERSION_HASH, address(this));
-	}
-
-	function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s) external {
-		require(block.timestamp <= deadline, 'ERC2612 permit expired');
-		uint256 nonce = nonces[owner]++;
-		bytes32 structHash = keccak256(abi.encode(PERMIT_TYPEHASH, owner, spender, value, nonce, deadline));
-		require(AuthorizationSignatures.recover(AuthorizationSignatures.hashTypedData(DOMAIN_SEPARATOR(), structHash), v, r, s) == owner, 'ERC2612 invalid signer');
-		_approve(owner, spender, value);
-	}
-
 	function _quarantinePredeploymentShares(address sink) private {
 		uint256 invalidAmount = shareToken.balanceOf(address(this), invalidTokenId);
 		(uint256 yesAmount, uint256 noAmount) = getReserves();
@@ -114,10 +94,8 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 	function _lifecycleStatus() private view returns (ITwoWayConstantProductPair.TradingStatus) {
 		if (block.timestamp >= questionLedger.questionData().getQuestionEndDate(questionId)) return ITwoWayConstantProductPair.TradingStatus.QuestionEnded;
 		if (questionLedger.zoltar().getForkTime(universeId) != 0) return ITwoWayConstantProductPair.TradingStatus.UniverseForked;
-		// The forker installs a fork child's continuation game in the transaction that activates it,
-		// so an inactive ledger in an unforked universe is never mid-continuation.
-		if (questionLedger.systemState() != SystemState.Operational) return ITwoWayConstantProductPair.TradingStatus.PoolInactive;
-		if (IQuestionForker(questionLedger.questionForker()).getQuestionOutcome(questionLedger) != BinaryOutcomes.BinaryOutcome.None) return ITwoWayConstantProductPair.TradingStatus.QuestionResolved;
+		// An outcome needs an ended question, and a ledger is inactive only in a forked universe
+		// or inside the transaction that activates it. So neither needs a check here.
 		return ITwoWayConstantProductPair.TradingStatus.Open;
 	}
 
@@ -261,8 +239,6 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		ITwoWayConstantProductPair.TradingStatus status = _lifecycleStatus();
 		require(status != ITwoWayConstantProductPair.TradingStatus.QuestionEnded, 'Question ended');
 		require(status != ITwoWayConstantProductPair.TradingStatus.UniverseForked, 'Universe forked');
-		require(status != ITwoWayConstantProductPair.TradingStatus.PoolInactive, 'Pool inactive');
-		require(status != ITwoWayConstantProductPair.TradingStatus.QuestionResolved, 'Question resolved');
 	}
 
 	function _checkReserves(uint256 minimumYes, uint256 minimumNo) private returns (uint256 yesBalance, uint256 noBalance) {

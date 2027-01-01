@@ -1,3 +1,6 @@
+import { emitFlowAlert } from '@zoltar/ui-core-shared/lib/flowAlerts.js'
+import { subscribeLocalEntityStore } from '@zoltar/ui-core-shared/lib/localEntityStore.js'
+import { createActiveEnvironmentGuard } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { useCreateFunding, type loadCreateFunding } from '../hooks/useCreateFunding.js'
 import { CreateFundingControls } from './CreateFundingControls.js'
 import { parseOpenOracleCreateFormSubmission } from '@zoltar/ui-statoblast-shared/features/open-oracle/lib/openOracle.js'
@@ -185,23 +188,62 @@ export function OpenOracleSection({
 		if (successfulCreateKey === undefined) return
 		setTouchedCreateFields(new Set())
 	}, [successfulCreateKey])
-	// A new report is newest on the first registry page; one bounded read adds it to the downloaded reports. Opening a report saves it to favorites even if this best-effort read fails.
+	const [missingDownload, setMissingDownload] = useState<string>()
+	// The first page may lag the receipt. Verify the actual local entry, including when a write silently fails.
 	useEffect(() => {
-		if (successfulCreateKey === undefined || !environmentReady) return undefined
+		setMissingDownload(undefined)
+		if (successfulCreateKey === undefined || !environmentReady) return
+		const scope = getLocalEntityScope('openoracle', 'oracleReport')
+		const environment = createActiveEnvironmentGuard()
+		const id = createdReportId === undefined ? undefined : getOpenOracleReportEntityId(createdReportId)
 		let cancelled = false
-		void loadBrowseReports(0, BROWSE_PAGE_SIZE)
-			.then(page => {
-				if (cancelled) return
+		let alerted = false
+		let retry: ReturnType<typeof setTimeout> | undefined
+		let deadline: ReturnType<typeof setTimeout> | undefined
+		const current = () => !cancelled && environment.isCurrent()
+		const downloaded = () => openOracleReportDownloadStore.read(scope).some(entry => entry.id === id)
+		function check(final: boolean) {
+			if (!current() || id === undefined) return
+			if (downloaded()) {
+				clearTimeout(retry)
+				clearTimeout(deadline)
+				setMissingDownload(undefined)
+				return
+			}
+			setMissingDownload(successfulCreateKey)
+			if (final && !alerted) {
+				alerted = true
+				emitFlowAlert('created_oracle_report_missing')
+			}
+		}
+		async function refresh(second: boolean) {
+			if (!current()) return
+			try {
+				const page = await loadBrowseReports(0, BROWSE_PAGE_SIZE)
+				if (!current()) return
 				openOracleReportDownloadStore.record(
-					getLocalEntityScope('openoracle', 'oracleReport'),
+					scope,
 					page.reports.map(report => ({ data: toCachedOpenOracleReportSummary(report), id: getOpenOracleReportEntityId(report.reportId) })),
 				)
-			})
-			.catch(() => undefined)
+			} catch (error) {
+				// Keep provider details out of diagnostics. Both a rejected request and a stale page need the same ID check.
+				if (current() && error instanceof DOMException && error.name === 'QuotaExceededError') console.warn('[openoracle] Report storage is full')
+			}
+			check(second)
+			if (current() && id !== undefined && !downloaded() && !second && !alerted) retry = setTimeout(() => void refresh(true), 5000)
+		}
+		const unsubscribe = subscribeLocalEntityStore(() => {
+			if (current() && downloaded()) check(false)
+		})
+		if (id !== undefined) deadline = setTimeout(() => check(true), 60000)
+		void refresh(false)
 		return () => {
 			cancelled = true
+			unsubscribe()
+			clearTimeout(retry)
+			clearTimeout(deadline)
 		}
-	}, [environmentReady, loadBrowseReports, successfulCreateKey])
+	}, [environmentReady, loadBrowseReports, successfulCreateKey, createdReportId])
 	// Opening a report favorites it once per visit and keeps its cached summary current for browsing. A refresh keeps the
 	// loaded details while it is loading, so the opened report stays the same entity and an un-star is not undone.
 	const openedReportIsLoaded = openOracleReportDetails !== undefined && openOracleReportLookupState !== 'missing' && openOracleReportLookupState !== 'load-failed'
@@ -226,6 +268,7 @@ export function OpenOracleSection({
 					{!showCreateSuccess ? undefined : (
 						<SectionBlock title={openOracleCopy.reportCreated}>
 							<UserMessage tone='success' detail={createdReportId === undefined ? openOracleCopy.reportCreatedWithoutIdDetail : openOracleCopy.formatReportCreatedDetail(createdReportId.toString())} />
+							{missingDownload === successfulCreateKey && successfulCreateKey !== undefined && <UserMessage tone='warning' announcement='polite' detail={openOracleCopy.createdReportMissing} />}
 							<div className='actions'>
 								{createdReportId === undefined ? undefined : (
 									<button

@@ -6,7 +6,7 @@
 	"license": "Unlicense",
 	"type": "module",
 	"devDependencies": {
-		"bun-types": "1.4.4",
+		"bun-types": "1.5.0",
 		"typescript": "5.8.2"
 	},
 	"dependencies": {
@@ -65,6 +65,10 @@
 		"./tests/testUtils/queries.js": {
 			"bun": "./ts/tests/testUtils/queries.ts",
 			"default": "./js/tests/testUtils/queries.js"
+		},
+		"./tests/testUtils/renderHook.js": {
+			"bun": "./ts/tests/testUtils/renderHook.tsx",
+			"default": "./js/tests/testUtils/renderHook.js"
 		},
 		"./tests/testUtils/renderIntoDocument.js": {
 			"bun": "./ts/tests/testUtils/renderIntoDocument.tsx",
@@ -153,202 +157,6 @@
 		"./components/UpdatedAgo.js": {
 			"bun": "./ts/components/UpdatedAgo.tsx",
 			"default": "./js/components/UpdatedAgo.js"
-		},
-		"./tests/actionLauncherButton.test.js": {
-			"bun": "./ts/tests/actionLauncherButton.test.tsx",
-			"default": "./js/tests/actionLauncherButton.test.js"
-		},
-		"./tests/actionLauncherCard.test.js": {
-			"bun": "./ts/tests/actionLauncherCard.test.tsx",
-			"default": "./js/tests/actionLauncherCard.test.js"
-		},
-		"./tests/addressValue.test.js": {
-			"bun": "./ts/tests/addressValue.test.tsx",
-			"default": "./js/tests/addressValue.test.js"
-		},
-		"./tests/app/appHeaderShell.test.js": {
-			"bun": "./ts/tests/app/appHeaderShell.test.tsx",
-			"default": "./js/tests/app/appHeaderShell.test.js"
-		},
-		"./tests/app/transactionActivityMenu.test.js": {
-			"bun": "./ts/tests/app/transactionActivityMenu.test.tsx",
-			"default": "./js/tests/app/transactionActivityMenu.test.js"
-		},
-		"./tests/app/globalTransactionDialog.test.js": {
-			"bun": "./ts/tests/app/globalTransactionDialog.test.tsx",
-			"default": "./js/tests/app/globalTransactionDialog.test.js"
-		},
-		"./tests/app/mainnetDisabledNotice.test.js": {
-			"bun": "./ts/tests/app/mainnetDisabledNotice.test.tsx",
-			"default": "./js/tests/app/mainnetDisabledNotice.test.js"
-		},
-		"./tests/app/appStatusNotices.test.js": {
-			"bun": "./ts/tests/app/appStatusNotices.test.tsx",
-			"default": "./js/tests/app/appStatusNotices.test.js"
-		},
-		"./tests/app/notFoundSection.test.js": {
-			"bun": "./ts/tests/app/notFoundSection.test.tsx",
-			"default": "./js/tests/app/notFoundSection.test.js"
-		},
-		"./tests/app/themeSetting.test.js": {
-			"bun": "./ts/tests/app/themeSetting.test.tsx",
-			"default": "./js/tests/app/themeSetting.test.js"
-		},
-		"./tests/app/routeSubNavigation.test.js": {
-			"bun": "./ts/tests/app/routeSubNavigation.test.tsx",
-			"default": "./js/tests/app/routeSubNavigation.test.js"
-		},
-		"./tests/app/useHashRoute.test.js": {
-			"bun": "./ts/tests/app/useHashRoute.test.tsx",
-			"default": "./js/tests/app/useHashRoute.test.js"
-		},
-		"./tests/app/useOnchainState.integration.test.js": {
-			"bun": "./ts/tests/app/useOnchainState.integration.test.tsx",
-			"default": "./js/tests/app/useOnchainState.integration.test.js"
-		},
-		"./tests/app/useProtocolAppRuntime.test.js": {
-			"bun": "./ts/tests/app/useProtocolAppRuntime.test.tsx",
-			"default": "./js/tests/app/useProtocolAppRuntime.test.js"
-		},
-		"./tests/app/useTransactionTrayController.test.js": {
-			"bun": "./ts/tests/app/useTransactionTrayController.test.tsx",
-			"default": "./js/tests/app/useTransactionTrayController.test.js"
-		},
-		"./tests/approvedAmountValueComponent.test.js": {
-			"bun": "./ts/tests/approvedAmountValueComponent.test.tsx",
-			"default": "./js/tests/approvedAmountValueComponent.test.js"
-		},
-		"./tests/components/simulationBanner.test.js": {
-			"bun": "./ts/tests/components/simulationBanner.test.tsx",
-			"default": "./js/tests/components/simulationBanner.test.js"
-		},
-		"./tests/copyErrorMessage.test.js": {
-			"bun": "./ts/tests/copyErrorMessage.test.tsx",
-			"default": "./js/tests/copyErrorMessage.test.js"
-		},
-		"./tests/currencyValue.test.js": {
-			"bun": "./ts/tests/currencyValue.test.tsx",
-			"default": "./js/tests/currencyValue.test.js"
-		},
-		"./tests/deploymentStepList.test.js": {
-			"bun": "./ts/tests/deploymentStepList.test.tsx",
-			"default": "./js/tests/deploymentStepList.test.js"
-		},
-		"./tests/enumDropdown.test.js": {
-			"bun": "./ts/tests/enumDropdown.test.tsx",
-			"default": "./js/tests/enumDropdown.test.js"
-		},
-		"./tests/errorNotice.test.js": {
-			"bun": "./ts/tests/errorNotice.test.tsx",
-			"default": "./js/tests/errorNotice.test.js"
-		},
-		"./tests/freshness.test.js": {
-			"bun": "./ts/tests/freshness.test.tsx",
-			"default": "./js/tests/freshness.test.js"
-		},
-		"./tests/headerToolbar.test.js": {
-			"bun": "./ts/tests/headerToolbar.test.tsx",
-			"default": "./js/tests/headerToolbar.test.js"
-		},
-		"./tests/identifierValue.test.js": {
-			"bun": "./ts/tests/identifierValue.test.tsx",
-			"default": "./js/tests/identifierValue.test.js"
-		},
-		"./tests/loadingText.test.js": {
-			"bun": "./ts/tests/loadingText.test.tsx",
-			"default": "./js/tests/loadingText.test.js"
-		},
-		"./tests/localBrowseControls.test.js": {
-			"bun": "./ts/tests/localBrowseControls.test.tsx",
-			"default": "./js/tests/localBrowseControls.test.js"
-		},
-		"./tests/lookupFieldRow.test.js": {
-			"bun": "./ts/tests/lookupFieldRow.test.tsx",
-			"default": "./js/tests/lookupFieldRow.test.js"
-		},
-		"./tests/noticeStack.test.js": {
-			"bun": "./ts/tests/noticeStack.test.tsx",
-			"default": "./js/tests/noticeStack.test.js"
-		},
-		"./tests/operationModalTransactionSteps.test.js": {
-			"bun": "./ts/tests/operationModalTransactionSteps.test.tsx",
-			"default": "./js/tests/operationModalTransactionSteps.test.js"
-		},
-		"./tests/operationModal.test.js": {
-			"bun": "./ts/tests/operationModal.test.tsx",
-			"default": "./js/tests/operationModal.test.js"
-		},
-		"./tests/paginationControls.test.js": {
-			"bun": "./ts/tests/paginationControls.test.tsx",
-			"default": "./js/tests/paginationControls.test.js"
-		},
-		"./tests/walletConnectionControl.test.js": {
-			"bun": "./ts/tests/walletConnectionControl.test.tsx",
-			"default": "./js/tests/walletConnectionControl.test.js"
-		},
-		"./tests/requestGuard.test.js": {
-			"bun": "./ts/tests/requestGuard.test.tsx",
-			"default": "./js/tests/requestGuard.test.js"
-		},
-		"./tests/routeHeader.test.js": {
-			"bun": "./ts/tests/routeHeader.test.tsx",
-			"default": "./js/tests/routeHeader.test.js"
-		},
-		"./tests/sectionBlock.test.js": {
-			"bun": "./ts/tests/sectionBlock.test.tsx",
-			"default": "./js/tests/sectionBlock.test.js"
-		},
-		"./tests/stateHint.test.js": {
-			"bun": "./ts/tests/stateHint.test.tsx",
-			"default": "./js/tests/stateHint.test.js"
-		},
-		"./tests/surfaceNesting.test.js": {
-			"bun": "./ts/tests/surfaceNesting.test.tsx",
-			"default": "./js/tests/surfaceNesting.test.js"
-		},
-		"./tests/tabNavigation.test.js": {
-			"bun": "./ts/tests/tabNavigation.test.tsx",
-			"default": "./js/tests/tabNavigation.test.js"
-		},
-		"./tests/timestampValue.test.js": {
-			"bun": "./ts/tests/timestampValue.test.tsx",
-			"default": "./js/tests/timestampValue.test.js"
-		},
-		"./tests/tokenApprovalControl.test.js": {
-			"bun": "./ts/tests/tokenApprovalControl.test.tsx",
-			"default": "./js/tests/tokenApprovalControl.test.js"
-		},
-		"./tests/transactionActionButton.test.js": {
-			"bun": "./ts/tests/transactionActionButton.test.tsx",
-			"default": "./js/tests/transactionActionButton.test.js"
-		},
-		"./tests/walletActionFix.test.js": {
-			"bun": "./ts/tests/walletActionFix.test.tsx",
-			"default": "./js/tests/walletActionFix.test.js"
-		},
-		"./tests/transactionHashLink.test.js": {
-			"bun": "./ts/tests/transactionHashLink.test.tsx",
-			"default": "./js/tests/transactionHashLink.test.js"
-		},
-		"./tests/transactionPresentationHelpers.test.js": {
-			"bun": "./ts/tests/transactionPresentationHelpers.test.tsx",
-			"default": "./js/tests/transactionPresentationHelpers.test.js"
-		},
-		"./tests/transactionReview.test.js": {
-			"bun": "./ts/tests/transactionReview.test.tsx",
-			"default": "./js/tests/transactionReview.test.js"
-		},
-		"./tests/useCopyToClipboard.test.js": {
-			"bun": "./ts/tests/useCopyToClipboard.test.tsx",
-			"default": "./js/tests/useCopyToClipboard.test.js"
-		},
-		"./tests/viewTabs.test.js": {
-			"bun": "./ts/tests/viewTabs.test.tsx",
-			"default": "./js/tests/viewTabs.test.js"
-		},
-		"./tests/walletAssetControl.test.js": {
-			"bun": "./ts/tests/walletAssetControl.test.tsx",
-			"default": "./js/tests/walletAssetControl.test.js"
 		},
 		"./*": {
 			"bun": "./ts/*.ts",
@@ -477,10 +285,6 @@
 		"./components/WalletConnectionControl.js": {
 			"bun": "./ts/components/WalletConnectionControl.tsx",
 			"default": "./js/components/WalletConnectionControl.js"
-		},
-		"./tests/sharedControls.test.js": {
-			"bun": "./ts/tests/sharedControls.test.tsx",
-			"default": "./js/tests/sharedControls.test.js"
 		},
 		"./components/AmountField.js": {
 			"bun": "./ts/components/AmountField.tsx",
@@ -734,6 +538,10 @@
 			"bun": "./ts/lib/assert.ts",
 			"default": "./js/lib/assert.js"
 		},
+		"./lib/flowAlerts.js": {
+			"bun": "./ts/lib/flowAlerts.ts",
+			"default": "./js/lib/flowAlerts.js"
+		},
 		"./lib/browserStorage.js": {
 			"bun": "./ts/lib/browserStorage.ts",
 			"default": "./js/lib/browserStorage.js"
@@ -962,37 +770,9 @@
 			"bun": "./ts/components/EmptyState.tsx",
 			"default": "./js/components/EmptyState.js"
 		},
-		"./tests/amountField.test.js": {
-			"bun": "./ts/tests/amountField.test.tsx",
-			"default": "./js/tests/amountField.test.js"
-		},
-		"./tests/formInput.test.js": {
-			"bun": "./ts/tests/formInput.test.tsx",
-			"default": "./js/tests/formInput.test.js"
-		},
-		"./tests/emptyState.test.js": {
-			"bun": "./ts/tests/emptyState.test.tsx",
-			"default": "./js/tests/emptyState.test.js"
-		},
-		"./tests/favoriteToggle.test.js": {
-			"bun": "./ts/tests/favoriteToggle.test.tsx",
-			"default": "./js/tests/favoriteToggle.test.js"
-		},
-		"./tests/useRememberOpenedEntity.test.js": {
-			"bun": "./ts/tests/useRememberOpenedEntity.test.tsx",
-			"default": "./js/tests/useRememberOpenedEntity.test.js"
-		},
 		"./components/SimulationWalletControls.js": {
 			"bun": "./ts/components/SimulationWalletControls.tsx",
 			"default": "./js/components/SimulationWalletControls.js"
-		},
-		"./tests/components/stickyObjectContext.test.js": {
-			"bun": "./ts/tests/components/stickyObjectContext.test.tsx",
-			"default": "./js/tests/components/stickyObjectContext.test.js"
-		},
-		"./tests/components/entityCard.test.js": {
-			"bun": "./ts/tests/components/entityCard.test.tsx",
-			"default": "./js/tests/components/entityCard.test.js"
 		},
 		"./app/hooks/useUrlSearchState.js": {
 			"bun": "./ts/app/hooks/useUrlSearchState.ts",
@@ -1017,18 +797,6 @@
 		"./navigation/viewQueryParam.js": {
 			"bun": "./ts/navigation/viewQueryParam.ts",
 			"default": "./js/navigation/viewQueryParam.js"
-		},
-		"./tests/contractEnums.test.js": {
-			"bun": "./ts/tests/contractEnums.test.ts",
-			"default": "./js/tests/contractEnums.test.js"
-		},
-		"./tests/rpcStateRetries.test.js": {
-			"bun": "./ts/tests/rpcStateRetries.test.ts",
-			"default": "./js/tests/rpcStateRetries.test.js"
-		},
-		"./tests/viewQueryParam.test.js": {
-			"bun": "./ts/tests/viewQueryParam.test.ts",
-			"default": "./js/tests/viewQueryParam.test.js"
 		},
 		"./app/components/OverviewHeaderPanel.js": {
 			"bun": "./ts/app/components/OverviewHeaderPanel.tsx",
@@ -1058,14 +826,6 @@
 			"bun": "./ts/components/TransactionFundingSummary.tsx",
 			"default": "./js/components/TransactionFundingSummary.js"
 		},
-		"./tests/transactionStepsModal.test.js": {
-			"bun": "./ts/tests/transactionStepsModal.test.tsx",
-			"default": "./js/tests/transactionStepsModal.test.js"
-		},
-		"./tests/app/overviewPanels.test.js": {
-			"bun": "./ts/tests/app/overviewPanels.test.tsx",
-			"default": "./js/tests/app/overviewPanels.test.js"
-		},
 		"./components/UniverseLink.js": {
 			"bun": "./ts/components/UniverseLink.tsx",
 			"default": "./js/components/UniverseLink.js"
@@ -1082,37 +842,17 @@
 			"bun": "./ts/components/UniverseSwitcher.tsx",
 			"default": "./js/components/UniverseSwitcher.js"
 		},
-		"./tests/components/universeBrowser.test.js": {
-			"bun": "./ts/tests/components/universeBrowser.test.tsx",
-			"default": "./js/tests/components/universeBrowser.test.js"
-		},
-		"./tests/components/universeLink.test.js": {
-			"bun": "./ts/tests/components/universeLink.test.tsx",
-			"default": "./js/tests/components/universeLink.test.js"
-		},
 		"./components/UserMessage.js": {
 			"bun": "./ts/components/UserMessage.tsx",
 			"default": "./js/components/UserMessage.js"
-		},
-		"./tests/userMessage.test.js": {
-			"bun": "./ts/tests/userMessage.test.tsx",
-			"default": "./js/tests/userMessage.test.js"
 		},
 		"./tests/fixtures/userMessageShowcase.js": {
 			"bun": "./ts/tests/fixtures/userMessageShowcase.tsx",
 			"default": "./js/tests/fixtures/userMessageShowcase.js"
 		},
-		"./tests/app/appSettingsMenu.test.js": {
-			"bun": "./ts/tests/app/appSettingsMenu.test.tsx",
-			"default": "./js/tests/app/appSettingsMenu.test.js"
-		},
 		"./components/UniverseIdentity.js": {
 			"bun": "./ts/components/UniverseIdentity.tsx",
 			"default": "./js/components/UniverseIdentity.js"
-		},
-		"./tests/universeIdentity.test.js": {
-			"bun": "./ts/tests/universeIdentity.test.tsx",
-			"default": "./js/tests/universeIdentity.test.js"
 		},
 		"./copy/universes.js": {
 			"bun": "./ts/copy/universes.ts",

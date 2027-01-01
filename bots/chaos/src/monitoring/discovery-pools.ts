@@ -14,7 +14,7 @@ import { discoverPoolPriceFeed } from './discovery-price-feed.ts'
 import type { PoolSnapshot, QuestionSnapshot, UniverseSnapshot } from '../operations/types.ts'
 import { contractSimulationReverted, drainConcurrent } from './discovery-client.ts'
 
-import { discoverEscalationDepositQuotes, emptyEscalationDepositQuote } from './discovery-escalation.ts'
+import { discoverEscalationDepositQuotes, emptyEscalationDepositQuote, escalationSettlementBurnAttoRep } from './discovery-escalation.ts'
 import { assertCanonicalPoolGraph, authenticatePoolProtocolBindings, cachePoolDeployment } from './discovery-graph.ts'
 import { assertRegistryCountNotRegressed, collectCountedPages, cursorWithCanonicalCount, sameRegistryCursor, updateRegistryCommitment } from './discovery-registry.ts'
 
@@ -108,10 +108,8 @@ export async function discoverPools({
 			questionId,
 			escalationGame,
 			systemState,
-			settlementCollateral,
-			lastSettlementSecurityPoolTime,
+			settlement,
 			securityPoolTime,
-			shareTokenSupply,
 			initialEscalationDeposit,
 			lastPrice,
 			settlementCallbackGasLimit,
@@ -132,12 +130,14 @@ export async function discoverPools({
 			cachedDeployment ? Promise.resolve(BigInt(deployment.questionId)) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'questionId' }),
 			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'escalationGame' }),
 			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'systemState' }),
-			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'settlementRawCollateral' }),
-			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'lastSettlementSecurityPoolTime' }),
+			client.readContract({ abi: abis.securityPoolAbi, address: securityPool, blockNumber, functionName: 'collateralCustody' }).then(async collateralCustody => {
+				const custody = { abi: abis.securityPoolCollateralCustodyAbi, address: collateralCustody, blockNumber } as const
+				const [question, feeTimestamp] = await Promise.all([client.readContract({ ...custody, functionName: 'snapshotQuestion', args: [address] }), client.readContract({ ...custody, functionName: 'feeTimestamp', args: [BigInt(deployment.universeId)] })])
+				return { collateralCustody, feeTimestamp, question }
+			}),
 			client
 				.readContract({ abi: abis.securityPoolAbi, address: securityPool, blockNumber, functionName: 'forkController' })
 				.then(async forkController => await client.readContract({ abi: abis.securityPoolForkCoordinatorAbi, address: forkController, blockNumber, functionName: 'securityPoolTime', args: [BigInt(deployment.universeId)] })),
-			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'shareTokenSupplyAttoShares' }),
 			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'initialEscalationGameDepositAttoRep' }),
 			client.readContract({ abi: abis.sharedPoolPriceFeedAbi, address: coordinator, blockNumber, functionName: 'lastPrice' }),
 			client.readContract({ abi: abis.sharedPoolPriceFeedAbi, address: coordinator, blockNumber, functionName: 'getSettlementCallbackGasLimit' }),
@@ -150,7 +150,7 @@ export async function discoverPools({
 			cachedDeployment ? Promise.resolve(deployments.questionForker) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'questionForker' }),
 			cachedDeployment ? Promise.resolve(deployments.zoltar) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'zoltar' }),
 			cachedDeployment ? Promise.resolve(deployments.questionData) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'questionData' }),
-			cachedDeployment ? Promise.resolve(coordinator) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'priceFeed' }),
+			cachedDeployment ? Promise.resolve(coordinator) : client.readContract({ abi: abis.securityPoolAbi, address: securityPool, blockNumber, functionName: 'priceFeed', args: [BigInt(deployment.universeId)] }),
 			authenticatePoolProtocolBindings({
 				blockNumber,
 				canonicalRepToken: authenticatedUniverse.repToken,
@@ -166,8 +166,7 @@ export async function discoverPools({
 			initialReportPriorityFeeAttoEthPerGas: initialReportPriorityFeeAttoEthPerGas.toString(),
 			settlementCallbackGasLimit: settlementCallbackGasLimit.toString(),
 		}
-		const retainedReportIds = (context.indexedReports ?? []).filter(report => report.token2.toLowerCase() === repToken.toLowerCase() && report.settlementTimestamp === '0').map(report => BigInt(report.reportId))
-		const priceFeedSnapshot = await discoverPoolPriceFeed(client, coordinator, blockNumber, oracleRequestFunding, anchorBaseFeePerGas, pendingReportId, retainedReportIds)
+		const priceFeedSnapshot = await discoverPoolPriceFeed(client, coordinator, blockNumber, oracleRequestFunding, anchorBaseFeePerGas, pendingReportId)
 		const universe = authenticatedUniverse
 		assertCanonicalPoolGraph({
 			configuredFactory: deployments.securityPoolFactory,
@@ -191,28 +190,14 @@ export async function discoverPools({
 			universeRepToken: universe.repToken,
 		})
 		const escalationAddress = getAddress(escalationGame)
-		const [
-			escalationCanTriggerOwnFork,
-			escalationForkContinuation,
-			escalationForkResumed,
-			escalationGameEndTime,
-			escalationHasReachedNonDecision,
-			escalationNonDecisionState,
-			escalationStartBondAttoRep,
-			escalationNonDecisionThresholdAttoRep,
-			escalationOutcomeBalancesAttoRep,
-			escalationResolved,
-			escalationFinalQuestionResolution,
-		] =
+		const [escalationCanTriggerOwnFork, escalationForkContinuation, escalationGameEndTime, escalationHasReachedNonDecision, escalationStartBondAttoRep, escalationNonDecisionThresholdAttoRep, escalationOutcomeBalancesAttoRep, escalationResolved, escalationFinalQuestionResolution] =
 			escalationAddress === zeroAddress
-				? [false, false, false, 0n, false, 0n, 0n, 0n, [0n, 0n, 0n] as const, false, 3n]
+				? [false, false, 0n, false, 0n, 0n, [0n, 0n, 0n] as const, false, 3n]
 				: await drainConcurrent([
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'canTriggerOwnFork' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'forkContinuation' }),
-						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'forkResumed' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'getEscalationGameEndDate' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'hasReachedNonDecision' }),
-						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'nonDecisionState' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'startBondAttoRep' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'nonDecisionThresholdAttoRep' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'getOutcomeBalancesAttoRep' }),
@@ -220,16 +205,7 @@ export async function discoverPools({
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'getFinalQuestionResolution' }),
 					])
 		const escalationRepBalanceAttoRep = escalationAddress === zeroAddress ? 0n : await client.readContract({ abi: abis.genesisReputationTokenAbi, address: getAddress(repToken), args: [escalationAddress], blockNumber, functionName: 'balanceOf' })
-		let escalationResidualSweepExpectedSuccess = false
-		if (wallet !== undefined && escalationAddress !== zeroAddress) {
-			try {
-				await client.simulateContract({ abi: abis.escalationGameAbi, account: wallet, address: escalationAddress, blockNumber, functionName: 'sweepResidualRepToQuestionLedger' })
-				escalationResidualSweepExpectedSuccess = true
-			} catch (error) {
-				if (!contractSimulationReverted(error)) throw error
-				// Principal, escrow, finality, and zero-balance guards fail closed.
-			}
-		}
+		const escalationResidualBurnAttoRep = wallet === undefined || escalationAddress === zeroAddress ? 0n : await escalationSettlementBurnAttoRep(client, wallet, escalationAddress, blockNumber)
 		const safeEscalationDepositMaximumsAttoRep: [CanonicalUintString, CanonicalUintString, CanonicalUintString] = [canonicalUintString(0n), canonicalUintString(0n), canonicalUintString(0n)]
 		const firstReportMinimum = minimumFirstReportAttoRep(initialEscalationDeposit, BigInt(universe.nonDecisionThresholdAttoRep)) ?? 0n
 		const escalationMaximum = escalationAddress === zeroAddress ? firstReportMinimum : escalationStartBondAttoRep
@@ -252,7 +228,7 @@ export async function discoverPools({
 				: ([emptyEscalationDepositQuote(), emptyEscalationDepositQuote(), emptyEscalationDepositQuote()] satisfies PoolSnapshot['escalationDepositQuotes'])
 		const pendingReportSettled = pendingReportId === 0n ? false : (await client.readContract({ abi: abis.openOracleAbi, address: deployments.openOracle, args: [pendingReportId], blockNumber, functionName: 'storedGame' })).settlementTimestamp !== 0n
 		const forkQuestion = questionById.get(universe.forkQuestionId)
-		const projectedSettlementCollateral = await client.readContract({ abi: abis.questionLedgerAbi, address, args: [shareTokenSupply], blockNumber, functionName: 'attoSharesToRawCollateral' })
+		const projectedSettlementCollateral = await client.readContract({ abi: abis.questionLedgerAbi, address, args: [settlement.question.outcomeSupplyAttoShares], blockNumber, functionName: 'attoSharesToRawCollateral' })
 		let ownQuestionForkReady = false
 		let ownQuestionForkSpender = zeroAddress
 		let ownQuestionForkShortfallAttoRep = 0n
@@ -279,10 +255,8 @@ export async function discoverPools({
 			ownQuestionForkShortfallAttoRep: ownQuestionForkShortfallAttoRep.toString(),
 			escalationCanTriggerOwnFork,
 			escalationForkContinuation,
-			escalationForkResumed,
 			escalationGameEndTime: escalationGameEndTime.toString(),
 			escalationHasReachedNonDecision,
-			escalationNonDecisionState: bigintToSafeNumber(escalationNonDecisionState),
 			initialEscalationGameDepositAttoRep: firstReportMinimum.toString(),
 			escalationStartBondAttoRep: escalationStartBondAttoRep.toString(),
 			escalationNonDecisionThresholdAttoRep: escalationNonDecisionThresholdAttoRep.toString(),
@@ -293,7 +267,8 @@ export async function discoverPools({
 			escalationResolved,
 			escalationFinalQuestionResolution: bigintToSafeNumber(escalationFinalQuestionResolution),
 			lastRepPerEthPrice: lastPrice.toString(),
-			lastSettlementSecurityPoolTime: lastSettlementSecurityPoolTime.toString(),
+			lastSettlementSecurityPoolTime: settlement.question.poolTime.toString(),
+			lastSettlementFeeTimestamp: settlement.feeTimestamp.toString(),
 			securityPoolTime: securityPoolTime.toString(),
 			parent: getAddress(deployment.parent),
 			pendingReportId: pendingReportId.toString(),
@@ -302,10 +277,11 @@ export async function discoverPools({
 			questionOutcome: bigintToSafeNumber(questionOutcome),
 			repToken: getAddress(repToken),
 			projectedSettlementRawCollateral: projectedSettlementCollateral.toString(),
-			settlementRawCollateral: settlementCollateral.toString(),
-			shareTokenSupplyAttoShares: shareTokenSupply.toString(),
+			collateralCustody: settlement.collateralCustody,
+			settlementRawCollateral: settlement.question.questionCash.toString(),
+			shareTokenSupplyAttoShares: settlement.question.outcomeSupplyAttoShares.toString(),
 			escalationRepBalanceAttoRep: escalationRepBalanceAttoRep.toString(),
-			escalationResidualSweepExpectedSuccess,
+			escalationResidualBurnAttoRep: escalationResidualBurnAttoRep.toString(),
 			shareToken: getAddress(shareToken),
 			systemState: bigintToSafeNumber(systemState),
 			universeId: universeId.toString(),

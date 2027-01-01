@@ -4,7 +4,7 @@ import { approveToken, overrideGenesisTheoreticalSupply } from '../../testSuppor
 import { addRepToMigrationBalance, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
-import { createE2E, median, NO, YES } from '../auditE2EHarness'
+import { createE2E, secondLargest, NO, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 
@@ -12,7 +12,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const e2e = createE2E(fixture)
 
-	test('#1661 early pool preparation reserves genesis admission before remaining capacity is consumed', async () => {
+	test('#1661 an early freeze reserves genesis admission before remaining capacity is consumed', async () => {
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
 		const owner = fixture.owner()
@@ -22,7 +22,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		await overrideGenesisTheoreticalSupply(fixture.base.mockWindow, owner, getRepTokenAddress(universe), 10_000n * unit)
 		const fork = await e2e.forkOn(reporter, universe, fixture.base.questionId)
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'forkController' }) }
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'prepareSourceMigration', args: [universe] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'freeze', args: [universe] }))
 		const remaining = await owner.readContract({ abi: zoltarArtifact.abi, address: getZoltarAddress(), functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universe] })
 		await approveToken(reporter, getRepTokenAddress(universe), getZoltarAddress())
 		await addRepToMigrationBalance(reporter, universe, remaining)
@@ -125,7 +125,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		if (late) await e2e.migrateShares(trader, base.genesisUniverse, YES, [YES])
 		// The question stays final in the fixed child: its shares never move to the grandchild, which owes nothing on it.
 		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [fixed.pool] })).toBe(BigInt(YES))
-		await expect(e2e.migrateShares(trader, child, YES, [YES])).rejects.toThrow()
+		await expect(e2e.migrateShares(trader, child, YES, [YES])).rejects.toThrow('ShareToken question finalized before fork')
 		const paid = await e2e.redeemShares(trader, fixed.pool)
 		expect(paid.cash).toBe(10n * unit)
 		expect(await e2e.shareBalance(trader.account.address, child, YES)).toBe(0n)
@@ -135,7 +135,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		if (originGame === undefined || balances === undefined) return
 		// Every winning reporter is paid exactly once in the fixed child.
 		const leaves = await e2e.lineageLeaves([originGame], YES)
-		const winners = await e2e.claimEveryWinner(reporter, fixed.pool, YES, leaves, median(balances), balances[YES])
+		const winners = await e2e.claimEveryWinner(reporter, fixed.pool, YES, leaves, secondLargest(balances), balances[YES])
 		expect(winners.paid).toBeGreaterThan(150n * unit)
 	})
 })
