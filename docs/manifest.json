@@ -78,10 +78,10 @@
 		{
 			"path": "reference/contracts/reputationtoken.html",
 			"title": "ReputationToken",
-			"summary": "Read surface and the ERC-20, ERC-2612 permit, and ERC-3009 authorization entrypoints.",
+			"summary": "Read surface and the ERC-20, minting and burning entrypoints.",
 			"section": "reference",
 			"topic": "Contracts",
-			"keywords": ["REP", "ERC-20", "permit", "supply"]
+			"keywords": ["REP", "ERC-20", "supply"]
 		},
 		{
 			"path": "reference/contracts/securitypoolfactory.html",
