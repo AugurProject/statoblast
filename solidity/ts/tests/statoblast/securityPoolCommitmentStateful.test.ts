@@ -151,10 +151,10 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 							if (operation === 5 && eligible >= ahead + reduction) demand = eligible - ahead - reduction + random(2n)
 							const spare = eligible > demand ? eligible - demand : 0n
 							trace.push(`${step}:tryExecuteReduction(${price},${demand},${target.id})`)
-							let status = 5n
-							if (eligible < demand) status = 2n
-							else if (spare < ahead) status = 3n
-							else if ((target.price >= bufferedPrice() && spare - ahead < reduction) || sum(live(), entry => entry.commitment) < demand + ahead + reduction) status = 4n
+							let status = 4n
+							if (eligible < demand) status = 1n
+							else if (spare < ahead) status = 2n
+							else if ((target.price >= bufferedPrice() && spare - ahead < reduction) || sum(live(), entry => entry.commitment) < demand + ahead + reduction) status = 3n
 							expect((await client.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'previewReductionAt', args: [target.id, price, demand] })).result).toMatchObject({
 								status,
 								healthyCommitment: eligible,

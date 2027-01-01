@@ -494,11 +494,10 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		target = _target(account);
 	}
 
-	/// @dev The index accepts imports only on a fresh index, before any position
-	/// or earlier import, and opens and seals them together with `importing`.
+	/// @dev The pool calls this once, in the transaction that creates a branch's ledger. Until `finishForkImport`,
+	/// owners cannot deposit, commit or claim bids, and no fees accrue. The coordinator accepts no price before activation.
 	function beginForkImport() external onlyForkAuthority {
 		importing = true;
-		commitmentIndex.beginImports();
 	}
 
 	function importChoice(address owner, ChoicePosition calldata position, uint256 target) external onlyForkAuthority {
