@@ -33,7 +33,6 @@ import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { ensureDefined, strictEqualTypeSafe } from '../testSupport/simulator/utils/testUtils'
 import { ReputationToken_ReputationToken, test_RepV2GenesisMock_RepV2GenesisMock, test_statoblast_FalseReturningERC20_FalseReturningERC20, Zoltar_Zoltar } from '../types/contractArtifact'
 import { formatScalarOutcomeLabel, getScalarDisplayValue, getScalarOutcomeIndex } from '@zoltar/zoltar-shared/questions/scalarOutcome'
-import { PERMIT_TYPES, signTypedDataV4, tokenDomain } from '../testSupport/simulator/utils/typedDataSignatures'
 
 // Forker deposit fraction: the deposit is 5% of total supply (1/20).
 const FORKER_DEPOSIT_FRACTION = 20n
@@ -41,15 +40,6 @@ const SCALAR_RESERVED_BITS_MASK = ((1n << 15n) - 1n) << 240n
 
 function withScalarReservedBits(answer: bigint, reservedBits = 1n) {
 	return answer | ((reservedBits << 240n) & SCALAR_RESERVED_BITS_MASK)
-}
-
-async function signPermit(ethereum: AnvilWindowEthereum, owner: Address, token: Address, tokenName: string, spender: Address, value: bigint, nonce: bigint, deadline: bigint, chainId = 1) {
-	return await signTypedDataV4(ethereum, owner, {
-		domain: tokenDomain(token, tokenName, chainId),
-		primaryType: 'Permit',
-		types: PERMIT_TYPES,
-		message: { owner, spender, value: value.toString(), nonce: nonce.toString(), deadline: deadline.toString() },
-	})
 }
 
 describe('Contract Test Suite', () => {
@@ -818,10 +808,10 @@ describe('Contract Test Suite', () => {
 		assert.strictEqual(await client.readContract({ abi: ReputationToken_ReputationToken.abi, address: addressString(GENESIS_REPUTATION_TOKEN), functionName: 'symbol' }), 'REP')
 	})
 
-	test('child REP uses its initialized name in the EIP-712 domain and keeps theoretical supply in slot 5', async () => {
+	test('child REP keeps theoretical supply in slot 5', async () => {
 		const zoltar = getAddress(getZoltarAddress())
 		await approveToken(client, addressString(GENESIS_REPUTATION_TOKEN), zoltar)
-		const questionData = { title: 'child REP domain', description: '', startTime: 0n, endTime: 0n, numTicks: 1n, displayValueMin: 0n, displayValueMax: 0n, answerUnit: '' }
+		const questionData = { title: 'child REP supply slot', description: '', startTime: 0n, endTime: 0n, numTicks: 1n, displayValueMin: 0n, displayValueMax: 0n, answerUnit: '' }
 		const outcomes = sortStringArrayByKeccak(['Yes', 'No'])
 		await createQuestion(client, questionData, outcomes)
 		await forkUniverse(client, GENESIS_UNIVERSE, getQuestionId(questionData, outcomes))
@@ -833,15 +823,6 @@ describe('Contract Test Suite', () => {
 		const rawSlot = await mockWindow.request({ method: 'eth_getStorageAt', params: [childToken, formatStorageSlot(REPUTATION_TOKEN_THEORETICAL_SUPPLY_SLOT), 'latest'] })
 		if (typeof rawSlot !== 'string' || !isHex(rawSlot)) throw new Error('Child REP theoretical supply slot missing')
 		assert.strictEqual(BigInt(rawSlot), childSupply, 'child theoretical supply must remain in storage slot 5')
-
-		const spender = addressString(TEST_ADDRESSES[2])
-		const accounts = await mockWindow.request({ method: 'eth_accounts' })
-		if (!Array.isArray(accounts) || typeof accounts[0] !== 'string') throw new Error('Anvil signer missing')
-		const owner = getAddress(accounts[0])
-		await writeContractAndWait(client, () => client.writeContract({ abi: ReputationToken_ReputationToken.abi, address: childToken, functionName: 'transfer', args: [owner, 1n] }))
-		const signature = await signPermit(mockWindow, owner, childToken, 'Augur Reputation 1', spender, 1n, 0n, 9_000_000_000n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: ReputationToken_ReputationToken.abi, address: childToken, functionName: 'permit', args: [owner, spender, 1n, 9_000_000_000n, signature.v, signature.r, signature.s] }))
-		assert.strictEqual(await client.readContract({ abi: ReputationToken_ReputationToken.abi, address: childToken, functionName: 'allowance', args: [owner, spender] }), 1n)
 	})
 
 	test('failed and duplicate child deployments do not consume REP numbers', async () => {

@@ -78,10 +78,10 @@
 		{
 			"path": "reference/contracts/reputationtoken.html",
 			"title": "ReputationToken",
-			"summary": "Read surface and the ERC-20, ERC-2612 permit, and ERC-3009 authorization entrypoints.",
+			"summary": "Read surface and the ERC-20, minting and burning entrypoints.",
 			"section": "reference",
 			"topic": "Contracts",
-			"keywords": ["REP", "ERC-20", "permit", "supply"]
+			"keywords": ["REP", "ERC-20", "supply"]
 		},
 		{
 			"path": "reference/contracts/securitypoolfactory.html",
@@ -321,7 +321,7 @@
 			"summary": "Withdraw an LP position as raw Yes and No in any lifecycle phase.",
 			"section": "how-to",
 			"topic": "Trading",
-			"keywords": ["Trading", "liquidity", "removeLiquidity", "permit"]
+			"keywords": ["Trading", "liquidity", "removeLiquidity"]
 		},
 		{
 			"path": "how-to/trading-handle-resolution.html",
@@ -369,7 +369,7 @@
 			"summary": "Authorization, custody, assumptions, known risks, and vulnerability reporting.",
 			"section": "reference",
 			"topic": "Trading",
-			"keywords": ["Trading", "security", "permit", "reentrancy", "reporting"]
+			"keywords": ["Trading", "security", "reentrancy", "reporting"]
 		},
 		{
 			"path": "reference/trading/contracts.html",
@@ -385,7 +385,7 @@
 			"summary": "Router entrypoints, custody guarantees, and approval-free share operations.",
 			"section": "reference",
 			"topic": "Trading",
-			"keywords": ["Trading", "router", "enterPosition", "receive request", "permit"]
+			"keywords": ["Trading", "router", "enterPosition", "receive request"]
 		},
 		{
 			"path": "reference/trading/events.html",

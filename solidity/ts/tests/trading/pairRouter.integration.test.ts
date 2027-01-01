@@ -5,15 +5,13 @@ import { encodeReceiveRequest } from '@zoltar/trading-shared/trading/receiveRequ
 import { readFileSync } from 'node:fs'
 import { deployContract } from '../../testSupport/deployContract'
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { encodeAbiParameters, encodeDeployData, encodeFunctionData, keccak256, parseAbi, stringToHex, zeroAddress, privateKeyToAccount, type Abi, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { signTyped } from 'micro-eth-signer'
+import { encodeAbiParameters, encodeDeployData, encodeFunctionData, keccak256, parseAbi, stringToHex, zeroAddress, type Abi, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { JsonRpcError } from '../../testSupport/simulator/AnvilWindowEthereum'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, type WriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { compileArtifactsForTests } from './compileArtifactsForTests'
 import { pairAddress } from './pairAddress'
-import { PERMIT_TYPES, splitSignature } from '../../testSupport/simulator/utils/typedDataSignatures'
 import { flushSolidityBytecodeCoverageForTest, getSolidityBytecodeCoverageProfileHitCountForTest } from '../../testSupport/coverage/traceToSource'
 import { ensureDefined } from '../../testSupport/simulator/utils/testUtils'
 import { trading_test_TradingProtocolMocks_TradingMockWeth } from '../../types/contractArtifact'
@@ -804,77 +802,15 @@ describe('factory, pair, and router integration', () => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: factoryArtifact.abi, address: currentFactory, functionName: 'createPair', args: [pool] }))
 		const currentPair = await client.readContract({ abi: factoryArtifact.abi, address: currentFactory, functionName: 'getPair', args: [pool] })
 		expect(await predictPair(currentFactory, { factory: factoryArtifact, pair: pairArtifact })).toBe(currentPair)
-		expect(await client.readContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'DOMAIN_SEPARATOR' })).not.toBe(`0x${'00'.repeat(32)}`)
-		await expect(client.writeContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'permit', args: [account, currentRouter, 7n, 0n, 27, `0x${'00'.repeat(32)}`, `0x${'00'.repeat(32)}`] })).rejects.toThrow('ERC2612 permit expired')
 
 		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockQuestionLedger.abi, address: pool, functionName: 'createCompleteSet', value: 20_000n }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'setApprovalForAll', args: [currentPair, true] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'initialize', args: [10_000n * rate, 10_000n * rate, 1n, account, NO_DEADLINE] }))
 		const liquidity = await client.readContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'balanceOf', args: [account] })
 		await expect(client.writeContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'removeLiquidity', args: [liquidity, 1n, 1n, account, 0n] })).rejects.toThrow('Deadline expired')
-		const permitDeadline = 10n ** 12n
-		const ethereum = getAnvilWindowEthereum()
-		const chainId = await client.getChainId()
+		await expect(client.simulateContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'removeLiquidity', args: [liquidity, 1n, 1n, currentPair, NO_DEADLINE] })).rejects.toThrow('Recipient is pair')
+
 		const recipient = `0x${TEST_ADDRESSES[1].toString(16).padStart(40, '0')}` as Address
-		const permitOwnerKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
-		const wrongSignerKey = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412d99615a5f2f5f0'
-		const permitOwner = privateKeyToAccount(permitOwnerKey)
-		await ethereum.impersonateAccount(permitOwner.address)
-		await ethereum.setBalance(permitOwner.address, 10n ** 20n)
-		const permitOwnerClient = createWriteClient(ethereum, BigInt(permitOwner.address))
-		await writeContractAndWait(client, () => client.writeContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'transfer', args: [permitOwner.address, liquidity / 2n] }))
-		const signPermit = async ({ signedChainId = chainId, name = 'Zoltar Two-Way LP', nonce, owner = permitOwner.address, signerKey = permitOwnerKey, spender = currentRouter, value }: { signedChainId?: number; name?: string; nonce?: bigint; owner?: Address; signerKey?: Hex; spender?: Address; value: bigint }) => {
-			const signedNonce = nonce ?? (await client.readContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'nonces', args: [permitOwner.address] }))
-			const signature = signTyped(
-				{
-					domain: { chainId: signedChainId, name, version: '1', verifyingContract: currentPair },
-					primaryType: 'Permit',
-					types: {
-						EIP712Domain: [
-							{ name: 'name', type: 'string' },
-							{ name: 'version', type: 'string' },
-							{ name: 'chainId', type: 'uint256' },
-							{ name: 'verifyingContract', type: 'address' },
-						],
-						...PERMIT_TYPES,
-					},
-					message: { owner, spender, value, nonce: signedNonce, deadline: permitDeadline },
-				},
-				signerKey,
-			)
-			return splitSignature(signature)
-		}
-
-		const permittedLiquidity = liquidity / 4n
-		const permit = await signPermit({ value: permittedLiquidity })
-		await expect(permitOwnerClient.simulateContract({ abi: routerArtifact.abi, address: currentRouter, functionName: 'removeLiquidityWithPermit', args: [currentPair, permittedLiquidity, 1n, 1n, currentPair, permitDeadline, permit.v, permit.r, permit.s] })).rejects.toThrow('Recipient is pair')
-		await writeContractAndWait(permitOwnerClient, () => permitOwnerClient.writeContract({ abi: routerArtifact.abi, address: currentRouter, functionName: 'removeLiquidityWithPermit', args: [currentPair, permittedLiquidity, 1n, 1n, permitOwner.address, permitDeadline, permit.v, permit.r, permit.s] }))
-		expect(await client.readContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'allowance', args: [permitOwner.address, currentRouter] })).toBe(0n)
-		await expect(permitOwnerClient.writeContract({ abi: routerArtifact.abi, address: currentRouter, functionName: 'removeLiquidityWithPermit', args: [currentPair, permittedLiquidity, 1n, 1n, permitOwner.address, permitDeadline, permit.v, permit.r, permit.s] })).rejects.toThrow('LP permit or allowance')
-		// An expired deadline fails the same way without a standing allowance: the permit is refused before the pair checks its own deadline.
-		const expiredDeadline = (await client.getBlock()).timestamp - 1n
-		await expect(permitOwnerClient.writeContract({ abi: routerArtifact.abi, address: currentRouter, functionName: 'removeLiquidityWithPermit', args: [currentPair, permittedLiquidity, 1n, 1n, permitOwner.address, expiredDeadline, permit.v, permit.r, permit.s] })).rejects.toThrow('LP permit or allowance')
-
-		const preSubmittedLiquidity = liquidity / 8n
-		const preSubmittedPermit = await signPermit({ value: preSubmittedLiquidity })
-		await writeContractAndWait(client, () => client.writeContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'permit', args: [permitOwner.address, currentRouter, preSubmittedLiquidity, permitDeadline, preSubmittedPermit.v, preSubmittedPermit.r, preSubmittedPermit.s] }))
-		await writeContractAndWait(permitOwnerClient, () =>
-			permitOwnerClient.writeContract({ abi: routerArtifact.abi, address: currentRouter, functionName: 'removeLiquidityWithPermit', args: [currentPair, preSubmittedLiquidity, 1n, 1n, permitOwner.address, permitDeadline, preSubmittedPermit.v, preSubmittedPermit.r, preSubmittedPermit.s] }),
-		)
-
-		const wrongPermitCases = [
-			await signPermit({ value: 7n, spender: account }),
-			await signPermit({ value: 8n }),
-			await signPermit({ value: 7n, nonce: 99n }),
-			await signPermit({ value: 7n, signedChainId: chainId + 1 }),
-			await signPermit({ value: 7n, name: 'Wrong LP' }),
-			await signPermit({ value: 7n, owner: recipient }),
-			await signPermit({ value: 7n, signerKey: wrongSignerKey }),
-		]
-		for (const invalidPermit of wrongPermitCases) {
-			await expect(client.writeContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'permit', args: [permitOwner.address, currentRouter, 7n, permitDeadline, invalidPermit.v, invalidPermit.r, invalidPermit.s] })).rejects.toThrow('ERC2612 invalid signer')
-		}
-
 		const redeemAmount = rate
 		const recipientEthBefore = await client.getBalance({ address: recipient })
 		const ids = [getShareId(universe, 0), getShareId(universe, 1), getShareId(universe, 2)] as const
@@ -986,10 +922,8 @@ describe('factory, pair, and router integration', () => {
 
 		const safeLiquidity = liquidity / 16n
 		await writeContractAndWait(client, () => client.writeContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'transfer', args: [safe, safeLiquidity] }))
-		const safeApprove = encodeFunctionData({ abi: pairArtifact.abi, functionName: 'approve', args: [currentRouter, safeLiquidity] })
-		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockSafe.abi, address: safe, functionName: 'execute', args: [currentPair, safeApprove] }))
-		const safeRemoval = encodeFunctionData({ abi: routerArtifact.abi, functionName: 'removeLiquidityWithPermit', args: [currentPair, safeLiquidity, 1n, 1n, safe, deadline, 27, `0x${'00'.repeat(32)}`, `0x${'00'.repeat(32)}`] })
-		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockSafe.abi, address: safe, functionName: 'execute', args: [currentRouter, safeRemoval] }))
+		const safeRemoval = encodeFunctionData({ abi: pairArtifact.abi, functionName: 'removeLiquidity', args: [safeLiquidity, 1n, 1n, safe, deadline] })
+		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockSafe.abi, address: safe, functionName: 'execute', args: [currentPair, safeRemoval] }))
 		expect(await client.readContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'balanceOf', args: [safe] })).toBe(0n)
 
 		const reentrantRecipient = await deploy(mocks.TradingReentrantRecipient)
@@ -1004,7 +938,6 @@ describe('factory, pair, and router integration', () => {
 		expect(await client.readContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'allowance', args: [account, currentRouter] })).toBe(0n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'removeLiquidity', args: [directLiquidity, 1n, 1n, account, deadline] }))
 		expect(await client.readContract({ abi: pairArtifact.abi, address: currentPair, functionName: 'allowance', args: [account, currentRouter] })).toBe(0n)
-		await expect(client.writeContract({ abi: routerArtifact.abi, address: currentRouter, functionName: 'removeLiquidityWithPermit', args: [pair, 1n, 1n, 1n, account, deadline, 27, `0x${'00'.repeat(32)}`, `0x${'00'.repeat(32)}`] })).rejects.toThrow('Unrecognized pair')
 		expect(await client.getBalance({ address: currentRouter })).toBe(7n)
 	})
 

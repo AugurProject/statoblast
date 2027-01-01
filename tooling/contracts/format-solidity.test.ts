@@ -12,7 +12,7 @@ describe('Solidity formatter', () => {
 		expect(files).toContain('Zoltar.sol')
 		expect(files).toContain('trading/test/TradingProtocolMocks.sol')
 		for (const file of ['ERC20.sol', 'statoblast/tokens/ERC1155.sol', 'statoblast/Multicall3.sol', 'statoblast/WETH9.sol']) expect(files).not.toContain(file)
-		expect(files.some(file => file.startsWith('vendor/') || file.startsWith('statoblast/openOracle/'))).toBe(false)
+		expect(files.some(file => file.startsWith('statoblast/openOracle/'))).toBe(false)
 	})
 	test('keeps long protocol declarations and calls compact', () => {
 		const file = join(import.meta.dir, '../../solidity/contracts/trading/Example.sol')

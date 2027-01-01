@@ -60,16 +60,6 @@ export const documentedEventSchemas: Array<{ name: string; parameters: string; s
 		sourcePath: 'solidity/contracts/ReputationToken.sol',
 	},
 	{
-		name: 'AuthorizationUsed',
-		parameters: 'address indexed authorizer,bytes32 indexed nonce',
-		sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-	},
-	{
-		name: 'AuthorizationCanceled',
-		parameters: 'address indexed authorizer,bytes32 indexed nonce',
-		sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-	},
-	{
 		name: 'SystemStateSet',
 		parameters: 'SystemState systemState',
 		sourcePath: 'solidity/contracts/statoblast/questions/QuestionLedger.sol',
@@ -82,4 +72,4 @@ export const documentedEventSchemas: Array<{ name: string; parameters: string; s
 ]
 export const delegateEventDeclarationMirrors: Array<{ name: string; sourcePath: string }> = []
 export const assemblyEventEmissions: Array<{ dataArguments: string; indexedArguments: string; name: string; signature: string; signatureConstant: string; sourcePath: string }> = []
-export const referencedEventAbiFingerprint = 'fe285c07fe410aac88fad252f8572aac18385ac8b3a230615f4536d2a8dcadb8'
+export const referencedEventAbiFingerprint = 'fdbe20e10a2d663de2cbe9e792a9ab617be1266872b3305d0a504b9cb2b8ac9d'

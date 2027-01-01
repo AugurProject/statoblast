@@ -152,7 +152,7 @@ export const forkEscalationContractReferences: ContractReference[] = [
 			{
 				call: '`recordDepositFromQuestionLedger(depositor, outcome, amountAttoRep, expectedCumulativeAttoRep)`',
 				caller: 'Owning `QuestionLedger` only (`Only question ledger`)',
-				effect: 'Appends the nominal deposit and returns its deposit id. In ordinary games, it burns any increase in the minimum outcome balance through the reporter ledger as it accrues; only the new report\u2019s retained contribution receives collateral credit. Continuations burn no ordinary surplus.',
+				effect: 'Appends the nominal deposit and returns its deposit id. In ordinary games, it burns any increase in the minimum outcome balance through the reporter ledger as it accrues. Continuations burn no ordinary surplus.',
 				declarations: [
 					{
 						name: 'recordDepositFromQuestionLedger',

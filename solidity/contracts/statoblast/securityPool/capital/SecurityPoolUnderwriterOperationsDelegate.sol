@@ -169,7 +169,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	function _prepareTakeover(uint96 id, address receiverOwner, TakeoverRequest calldata request, uint256 minimumCommitment, uint256 multiplier) private view returns (TakeoverPlan memory plan) {
-		SecurityPoolCommitmentIndex.RepairSource memory source = commitmentIndex.repairSource(id, request.bounds.liquidationEpoch);
+		SecurityPoolCommitmentIndex.RepairSource memory source = commitmentIndex.repairSource(id);
 		require(source.epoch != 0, 'Adverse observation missing');
 		require(request.commitment != 0 && request.commitment <= source.commitment, 'Invalid takeover commitment');
 		require(id != unclaimedAuctionPosition.positionId, 'Claim an individual repair auction bid');

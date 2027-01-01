@@ -58,8 +58,6 @@ export type SecurityPoolPosition = {
 	liquidationElapsed?: bigint
 	/** Fee still owed to the sponsor of the report that started this position's reward clock. */
 	reporterBudget?: SecurityPoolReporterBudget
-	/** The report that started the liquidation, which a takeover must name. Zero names the latest report. */
-	liquidationEpoch: bigint
 	reductionStatus: string
 	stalledReduction: boolean
 	/** Pool backing at the conservative price after the claim that a takeover of this auction bid runs first. */
@@ -147,7 +145,6 @@ async function loadSecurityPoolPosition(client: ReadClient, multicallAddress: Ad
 		takeoverRewardPaidAttoRep: uint(terms[4]),
 		liquidationElapsed: uint(terms[3]),
 		reporterBudget: { reporter: address(terms[5]), attoRep: uint(terms[6]) },
-		liquidationEpoch: uint(terms[7]),
 	}
 }
 
