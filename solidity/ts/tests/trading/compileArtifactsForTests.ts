@@ -1,5 +1,4 @@
 import {
-	trading_PredeploymentShareSink_PredeploymentShareSink,
 	trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory,
 	trading_TwoWayConstantProductMath_TwoWayConstantProductMath,
 	trading_TwoWayConstantProductPair_TwoWayConstantProductPair,
@@ -18,7 +17,6 @@ import {
 } from '../../types/contractArtifact'
 
 const tradingContracts = {
-	'contracts/trading/PredeploymentShareSink.sol': { PredeploymentShareSink: trading_PredeploymentShareSink_PredeploymentShareSink },
 	'contracts/trading/TwoWayConstantProductFactory.sol': { TwoWayConstantProductFactory: trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory },
 	'contracts/trading/TwoWayConstantProductMath.sol': { TwoWayConstantProductMath: trading_TwoWayConstantProductMath_TwoWayConstantProductMath },
 	'contracts/trading/TwoWayConstantProductPair.sol': { TwoWayConstantProductPair: trading_TwoWayConstantProductPair_TwoWayConstantProductPair },
