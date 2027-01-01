@@ -23,7 +23,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				...parkedBid(until),
 				{ c: 'price', price: 3n * WAD, until },
 				{ c: 'price', price: (5n * WAD) / 2n, until },
-				{ c: 'takeoverBid', o: 1, bid: 1n, k: 3n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 3n, liquidationEpoch: 2n } },
+				{ c: 'takeoverBid', o: 1, bid: 1n, k: 3n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 3n } },
 			]
 		},
 	},
@@ -427,11 +427,11 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		},
 	},
 	{
-		name: 'a recovery through price alone ends the first start, and no other report may be named',
+		name: 'a recovery through price alone ends the first start, and later reports of the same shortage do not move the new one',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
-			const bounds = (liquidationEpoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 6n, liquidationEpoch })
-			const takeover = (liquidationEpoch: bigint): Operation => ({ c: 'takeover', o: 1, id: 1n, k: 2n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: bounds(liquidationEpoch) })
+			const bounds = { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 6n }
+			const takeover: Operation = { c: 'takeover', o: 1, id: 1n, k: 2n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds }
 			return [
 				{ c: 'price', price: WAD, until },
 				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, 2n * WAD, BPS) },
@@ -447,13 +447,10 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				{ c: 'price', price: 3n * WAD, until },
 				{ c: 'price', price: 3n * WAD, until },
 				{ c: 'time', dt: HOUR },
-				// Later reports of the same shortage and reports that do not exist are refused.
-				takeover(6n),
-				takeover(3n),
-				takeover(7n),
-				takeover(5n),
-				// The paid fill pinned its start, so a later one may name any report.
-				takeover(1n),
+				// Report five is the start for the first paid fill and stays it for the next one.
+				takeover,
+				{ c: 'time', dt: HOUR / 2n },
+				takeover,
 			]
 		},
 	},
@@ -461,14 +458,14 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		name: 'a start older than every kept report stays open for a first and for a later paid fill',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
-			const takeover = (expectedAcceptedPriceEpoch: bigint, liquidationEpoch: bigint): Operation => ({
+			const takeover = (expectedAcceptedPriceEpoch: bigint): Operation => ({
 				c: 'takeover',
 				o: 1,
 				id: 1n,
 				k: MINC,
 				minimumTakeoverReward: 0n,
 				maxOwn: MAX_UINT,
-				bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch, liquidationEpoch },
+				bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch },
 			})
 			const reports = Array.from({ length: PRICE_HISTORY }, (): Operation[] => [
 				{ c: 'time', dt: 480n },
@@ -482,17 +479,16 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				{ c: 'seedDemand', value: 10n * MINC },
 				{ c: 'price', price: 3n * WAD, until },
 				...reports,
-				// Report two started the liquidation and has just left the history. Later reports of the shortage are still refused.
-				takeover(BigInt(PRICE_HISTORY) + 2n, 5n),
-				takeover(BigInt(PRICE_HISTORY) + 2n, 2n),
+				// Report two started the liquidation and has just left the history, so the oldest kept breach takes its place.
+				takeover(BigInt(PRICE_HISTORY) + 2n),
 				...reports,
 				// Every report since the paid fill is kept, so its start still applies.
-				takeover(2n * BigInt(PRICE_HISTORY) + 2n, 2n),
+				takeover(2n * BigInt(PRICE_HISTORY) + 2n),
 				// A price recovery ends that start for good, also after its own report is gone.
 				{ c: 'price', price: WAD, until },
 				...reports,
 				{ c: 'price', price: 3n * WAD, until },
-				takeover(3n * BigInt(PRICE_HISTORY) + 4n, 2n),
+				takeover(3n * BigInt(PRICE_HISTORY) + 4n),
 			]
 		},
 	},

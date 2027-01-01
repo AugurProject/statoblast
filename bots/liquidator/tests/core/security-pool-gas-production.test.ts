@@ -109,7 +109,6 @@ describe('security pool operator production gas execution', () => {
 					...source,
 					id: sourceId,
 					liquidationStarted: await sender.readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [sourceId] }),
-					liquidationEpoch: (await sender.readContract({ ...fixture.commitments, functionName: 'liquidationTerms', args: [sourceId] }))[7],
 					reductionStatus: !source.queued ? 'No pending reduction' : 'Reducing',
 					stalledReduction: false,
 				},
@@ -230,7 +229,6 @@ describe('atomic unbacked commitment removal and security pool takeover', () => 
 						...source,
 						id: 1n,
 						liquidationStarted: await buyer.readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [1n] }),
-						liquidationEpoch: (await buyer.readContract({ ...fixture.commitments, functionName: 'liquidationTerms', args: [1n] }))[7],
 						reductionStatus: 'No pending reduction',
 						stalledReduction: false,
 					},
@@ -449,7 +447,7 @@ describe('takeover planning when a question becomes final after the last accepte
 					plan.requestedCommitment ?? plan.commitment,
 					plan.minimumTakeoverReward,
 					plan.maximumOwnAttoRep,
-					{ maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch, liquidationEpoch: plan.liquidationEpoch },
+					{ maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch },
 				],
 			}),
 		)
@@ -498,13 +496,7 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 				abi: securityPoolUnderwriterLedgerAbi,
 				address: fixture.underwriterLedger,
 				functionName: 'takeOverWithBounds',
-				args: [
-					1n,
-					plan.commitment,
-					plan.minimumTakeoverReward,
-					plan.maximumOwnAttoRep,
-					{ maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch, liquidationEpoch: plan.liquidationEpoch },
-				],
+				args: [1n, plan.commitment, plan.minimumTakeoverReward, plan.maximumOwnAttoRep, { maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch }],
 			}),
 		)
 		const after = await observe()

@@ -47,7 +47,6 @@ export async function executeSecurityPoolBatch(
 				maximumOwnerCommitment: plan.maximumOwnerCommitment,
 				expectedTargetHealthFactorBps: settings.securityPoolPolicy.targetHealthFactorBps,
 				expectedAcceptedPriceEpoch: expectedEpoch,
-				liquidationEpoch: plan.liquidationEpoch,
 			},
 		})),
 	})

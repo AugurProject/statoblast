@@ -239,37 +239,10 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 		SELECT pair_event.pair_address, pair_event.pool_address, pair_event.block_hash, pair_event.tx_hash, pair_event.block_number, pair_event.log_index, pair_event.timestamp_seconds,
 			CASE pair_event.event_name WHEN 'Swap' THEN 'swap' WHEN 'LiquidityRemoved' THEN 'remove-liquidity' ELSE 'add-liquidity' END AS kind,
 			CASE WHEN pair_event.event_name <> 'Swap' THEN NULL WHEN pair_event.event_data->>'yesForNo' = 'true' THEN 'NO' ELSE 'YES' END AS side,
-			pair_event.recipient AS account, NULL::text AS payout_recipient, COALESCE(lp_funder.owner, pair_event.caller) AS input_owner, NULL::integer AS mint_log_index, NULL::text AS pool_actor,
+			pair_event.recipient AS account, NULL::text AS payout_recipient, pair_event.caller AS input_owner, NULL::integer AS mint_log_index, NULL::text AS pool_actor,
 			(CASE WHEN pair_event.event_name = 'Swap' THEN pair_event.event_data->>'amountOut' ELSE pair_event.event_data->>'liquidity' END)::numeric AS shares,
 			NULL::numeric AS paid_raw_collateral, NULL::numeric AS received_raw_collateral, NULL::integer AS companion_log_index, false AS native_collateral
 		FROM pair_events pair_event
-		LEFT JOIN LATERAL (
-			-- The permit router pulls LP and then burns it without another pair Transfer between those two logs.
-			SELECT lower(pull.event_data->>'from') AS owner
-			FROM contracts router
-			CROSS JOIN LATERAL (
-				SELECT event.log_index, event.event_data FROM amm_trade_events event
-				WHERE event.chain_id = ${chainId} AND event.market_address = pair_event.pair_address
-					AND event.block_hash = pair_event.block_hash AND event.tx_hash = pair_event.tx_hash
-					AND event.canonical AND event.event_name = 'Transfer' AND event.log_index < pair_event.log_index
-				ORDER BY event.log_index DESC LIMIT 1
-			) burn
-			CROSS JOIN LATERAL (
-				SELECT event.event_data FROM amm_trade_events event
-				WHERE event.chain_id = ${chainId} AND event.market_address = pair_event.pair_address
-					AND event.block_hash = pair_event.block_hash AND event.tx_hash = pair_event.tx_hash
-					AND event.canonical AND event.event_name = 'Transfer' AND event.log_index < burn.log_index
-				ORDER BY event.log_index DESC LIMIT 1
-			) pull
-			WHERE pair_event.event_name = 'LiquidityRemoved' AND router.chain_id = ${chainId} AND router.canonical
-				AND router.address = pair_event.caller AND router.kind = 'ammRouter'
-				AND lower(burn.event_data->>'from') = router.address
-				AND lower(burn.event_data->>'to') = '0x0000000000000000000000000000000000000000'
-				AND lower(pull.event_data->>'to') = router.address
-				AND lower(pull.event_data->>'from') NOT IN (router.address, '0x0000000000000000000000000000000000000000')
-				AND burn.event_data->>'value' = pair_event.event_data->>'liquidity'
-				AND pull.event_data->>'value' = pair_event.event_data->>'liquidity'
-		) lp_funder ON true
 		WHERE (${markets}::text IS NULL OR pair_event.pair_address IN (SELECT pair_address FROM requested_pairs))
 			AND NOT EXISTS (
 			SELECT 1 FROM pool_legs WHERE pool_legs.pair_address = pair_event.pair_address AND pool_legs.block_hash = pair_event.block_hash

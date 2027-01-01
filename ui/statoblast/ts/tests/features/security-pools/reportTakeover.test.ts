@@ -15,7 +15,6 @@ const state = (overrides: Partial<SecurityPoolReportTakeover> = {}): SecurityPoo
 	alreadyOpen: false,
 	aggregateAuction: false,
 	sourceOwner: other,
-	liquidationEpoch: 1n,
 	position: {
 		owner: other,
 		feesRawCollateral: 0n,

@@ -42,9 +42,9 @@ const abi = [
 		'function tryExecuteReduction(uint96 id)',
 		'function settleFreeCut(uint96 id)',
 		'function claimEarnings(address recipient)',
-		'function takeOverBatch((uint96 positionId,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint64 liquidationEpoch) bounds) request)[] legs)',
-		'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint64 liquidationEpoch) bounds) returns (uint96)',
-		'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint64 liquidationEpoch) bounds) returns (uint96)',
+		'function takeOverBatch((uint96 positionId,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request)[] legs)',
+		'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) returns (uint96)',
+		'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) returns (uint96)',
 	]),
 ]
 
@@ -67,8 +67,6 @@ type SecurityPoolTakeoverBounds = {
 	maximumOwnerCommitment: bigint
 	expectedTargetHealthFactorBps: bigint
 	expectedAcceptedPriceEpoch: bigint
-	/** The report that started the source's liquidation, from `liquidationTerms`. Zero names the latest report. */
-	liquidationEpoch: bigint
 }
 type SecurityPoolCapitalPosition = {
 	id: bigint
@@ -250,7 +248,7 @@ function takeoverTerms(parameters: TakeoverTerms) {
 		positive(parameters.commitment, 'Takeover commitment'),
 		decodeUint(parameters.minimumTakeoverReward, 'Minimum takeover reward'),
 		decodeUint(parameters.maximumOwnAttoRep, 'Maximum own REP'),
-		[decodeUint(bounds.maximumOwnerPrincipal, 'Maximum pledged REP'), decodeUint(bounds.maximumOwnerCommitment, 'Maximum owner commitment'), expectedTargetHealthFactorBps, decodeUint(bounds.expectedAcceptedPriceEpoch, 'Expected price update ID'), decodeUint(bounds.liquidationEpoch, 'Liquidation report ID', 64)],
+		[decodeUint(bounds.maximumOwnerPrincipal, 'Maximum pledged REP'), decodeUint(bounds.maximumOwnerCommitment, 'Maximum owner commitment'), expectedTargetHealthFactorBps, decodeUint(bounds.expectedAcceptedPriceEpoch, 'Expected price update ID')],
 	] as const
 }
 

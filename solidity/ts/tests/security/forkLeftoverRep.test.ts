@@ -226,7 +226,7 @@ describe('leftover REP of a fork goes to the owners who chose the branch', () =>
 		const [, commitment, healthy] = await owner.readContract({ ...ledger, functionName: 'totals' })
 		expect(healthy).toBe(commitment)
 		const epoch = await readLedgerPrice(owner, ledger.address, 'epoch')
-		const bounds = { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch: 0n }
+		const bounds = { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch }
 		await expect(owner.simulateContract({ ...ledger, functionName: 'takeOverWithBounds', args: [positionId, 100n * unit, 0n, 0n, bounds], account: owner.account })).rejects.toThrow('Adverse observation missing')
 	})
 
@@ -296,7 +296,7 @@ describe('leftover REP of a fork goes to the owners who chose the branch', () =>
 		// The first report starts the liquidation. The second leaves only the missing unit.
 		await report((46n * unit) / 10n, 90n * unit)
 		await fixture.base.mockWindow.advanceTime(7_300n)
-		const liquidationEpoch = await readLedgerPrice(owner, ledger.address, 'epoch')
+		const latestReport = await readLedgerPrice(owner, ledger.address, 'epoch')
 		await report((price * 95n) / 100n, 90n * unit)
 		const short = await positionOf(holder)
 		expect(await owner.readContract({ ...index, functionName: 'isShort', args: [(await positionOf(owner)).id] })).toBe(false)
@@ -308,10 +308,10 @@ describe('leftover REP of a fork goes to the owners who chose the branch', () =>
 		await deposit(keeper, 1_500n * unit)
 		await writeContractAndWait(keeper, () => keeper.writeContract({ ...ledger, functionName: 'setCommitment', args: [10n * unit], gas: BRANCH_GAS }))
 		const epoch = await readLedgerPrice(owner, ledger.address, 'epoch')
-		const bounds = { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch }
+		const bounds = { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch }
 		// Commitment does not exceed demand, so nothing is spare and no commitment can be cut.
 		const [, , spare, , , , , openSince] = await owner.readContract({ ...index, functionName: 'liquidationTerms', args: [short.id] })
-		expect([spare, openSince]).toEqual([0n, liquidationEpoch])
+		expect([spare, openSince]).toEqual([0n, latestReport])
 		const receiver = await positionOf(keeper)
 		await writeContractAndWait(keeper, () => keeper.writeContract({ ...ledger, functionName: 'takeOverWithBounds', args: [short.id, 100n * unit, 0n, 1_500n * unit, bounds], gas: BRANCH_GAS }))
 		// The takeover moves only the few raw units that restore full backing, and the liquidation ends.

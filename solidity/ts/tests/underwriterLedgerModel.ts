@@ -230,19 +230,13 @@ export const droppedReports = (m: Model) => Math.max(0, m.observations.length - 
 const recoveryOf = (m: Model, p: ModelPosition) => m.observations.findLastIndex(({ repair }, index) => index >= Math.max(p.resolved, p.changed, droppedReports(m)) && repair <= p.price) + 1 || unseenThrough(m, p)
 /** A dropped report may have backed the position since its last change, so nothing up to it can start a liquidation. */
 const unseenThrough = (m: Model, p: ModelPosition) => (Math.max(p.resolved, p.changed) < droppedReports(m) ? droppedReports(m) : 0)
-/** Every report that a takeover may name: the position was short at it, but not at the report just before it. */
-export const validStarts = (m: Model, p: ModelPosition) => {
-	if (!isShort(m, p)) return []
+/** The report that started the liquidation, or zero: the first kept breach since the last resolution, unless a paid fill pinned it. */
+export const startOf = (m: Model, p: ModelPosition) => {
+	if (!isShort(m, p)) return 0
 	const recovered = recoveryOf(m, p)
-	if (recovered === 0 && p.pinned !== 0) return [p.pinned]
 	const threshold = recovered !== 0 || p.startThreshold === 0n ? p.price : p.startThreshold
 	const resolved = Math.max(recovered || p.resolved, droppedReports(m))
-	const shortAt = m.observations.map(({ liq }) => liq > threshold)
-	return m.observations.map((_, index) => index + 1).filter(epoch => epoch > resolved && shortAt[epoch - 1] === true && (epoch - 1 === resolved || shortAt[epoch - 2] !== true))
-}
-/** The start that vests the most, as the read-only views report it. */
-export const startOf = (m: Model, p: ModelPosition) => {
-	const start = validStarts(m, p)[0] ?? 0
+	const start = recovered === 0 && p.pinned !== 0 ? p.pinned : m.observations.findIndex(({ liq }, index) => index >= resolved && liq > threshold) + 1
 	// Safety holds against the full history: a report that fully backed the position ended every earlier start.
 	const backed = m.observations.findLastIndex(({ repair }, index) => index >= Math.max(p.resolved, p.changed) && repair <= p.price) + 1
 	if (start !== 0 && start <= backed) throw new Error('A liquidation started before the position was last fully backed')
@@ -487,7 +481,7 @@ export const collateral = (m: Model, o: number) => {
 
 // ---------------------------------------------------------------- operations
 
-export type Bounds = { maximumOwnerPrincipal: bigint; maximumOwnerCommitment: bigint; expectedTargetHealthFactorBps: bigint; expectedAcceptedPriceEpoch: bigint; liquidationEpoch: bigint }
+export type Bounds = { maximumOwnerPrincipal: bigint; maximumOwnerCommitment: bigint; expectedTargetHealthFactorBps: bigint; expectedAcceptedPriceEpoch: bigint }
 export type Operation =
 	| { c: 'time'; dt: bigint }
 	| { c: 'priceError'; value: bigint }
@@ -524,13 +518,8 @@ export type Operation =
 export type TakeoverResult = { cut: bigint; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; receiverPrincipal: bigint; receiverCommitment: bigint }
 const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverReward: bigint, maxOwn: bigint, bounds: Bounds | undefined, sponsored = false): TakeoverResult => {
 	const target = findPosition(m, id)
-	const starts = target === undefined ? [] : validStarts(m, target)
-	// Without explicit bounds the driver names the start that the read-only view reports. Zero names the latest report.
-	const named = bounds === undefined ? starts[0] : Number(bounds.liquidationEpoch) || m.observations.length
-	// A pinned start applies whatever the caller names. The first valid start replaces a named report that is no longer kept.
-	const replaced = target !== undefined && ((target.pinned !== 0 && recoveryOf(m, target) === 0) || (named !== undefined && named <= droppedReports(m)))
-	const start = replaced ? starts[0] : starts.find(epoch => epoch === named)
-	if (target === undefined || start === undefined) return fail('Adverse observation missing')
+	const start = target === undefined ? 0 : startOf(m, target)
+	if (target === undefined || start === 0) return fail('Adverse observation missing')
 	const source = target
 	requireModel(k > 0n && k <= source.k, 'Invalid takeover commitment')
 	requireModel(id !== m.auctionPositionId, 'Claim an individual repair auction bid')
