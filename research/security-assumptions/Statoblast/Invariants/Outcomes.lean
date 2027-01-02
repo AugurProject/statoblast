@@ -35,9 +35,9 @@ def «I-HOLDER-VALUE» (before after fees : Nat) : Prop := before ≤ after + fe
 def «I-HOLDER-FEES» (before after annual resolution floor paid accepted : Nat) : Prop :=
   before ≤ after + annual + resolution + 1 ∧ floor ≤ after + 1 ∧ paid ≤ accepted
 
-/-- `shares` of any winner pay what as many complete sets pay. -/
-def «I-EQUAL-PAYOUT» (cash units : Nat) (payout : Nat → Nat → Nat) : Prop :=
-  ∀ winner shares, winner < 3 → payout winner shares = shares * cash / units
+/-- `shares` of any winner pay what as many complete sets pay, rounding included. -/
+def «I-EQUAL-PAYOUT» (completeSet : Nat → Nat) (payout : Nat → Nat → Nat) : Prop :=
+  ∀ winner shares, winner < 3 → payout winner shares = completeSet shares
 
 /-- A final claim can be redeemed at every later time, in every state of
 prices, providers and other questions. -/

@@ -2,7 +2,8 @@ import Std
 
 /-! Entry on a ready, unforked, cash-funded book with a valid price.
     Positive ordinary commitments only. Use representable amounts, positive
-    prices and multipliers, and a health target at least 10,000 bps. -/
+    prices and multipliers, and a required health of at least 10,000 bps.
+    Only a takeover can ask for more than 10,000. -/
 namespace Statoblast.Capital
 
 def scale : Nat := 10 ^ 18

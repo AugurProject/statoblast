@@ -140,13 +140,13 @@ def requiredRep (commitment price multiplier health : Nat) :=
 /-- The price after REP loses the 20% safety buffer. -/
 def buffered (price : Nat) := ceilDiv (price * bps) 8000
 
-/-- A pledged withdrawal meets the owner's target at the repair price and full
-backing at the buffered price. -/
-def «I-CAPITAL-EXIT» (amount free pledged commitment price multiplier health eligible demand : Nat)
+/-- A pledged withdrawal leaves the position fully backed at the repair price
+and at the buffered price. -/
+def «I-CAPITAL-EXIT» (amount free pledged commitment price multiplier eligible demand : Nat)
     (fresh openUniverse : Bool) : Prop :=
   0 < amount ∧ amount ≤ free + pledged ∧
   (amount > free → fresh = true ∧ openUniverse = true ∧ demand ≤ eligible ∧
-    requiredRep commitment price multiplier health ≤ pledged - (amount - free) ∧
+    requiredRep commitment price multiplier bps ≤ pledged - (amount - free) ∧
     requiredRep commitment (buffered price) multiplier bps ≤ pledged - (amount - free))
 
 /-- Pre-mint exchange rate on an existing question in a funded basket.
