@@ -323,11 +323,11 @@ test('a link to an implementation note lands clear of the sticky explorer contro
 	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html#i-child-id')
 	try {
 		const explorer = document.querySelector<HTMLElement>('#invariant-explorer')
-		const row = document.querySelector('#i-child-id')?.closest('tr')
-		if (explorer === null || row === null || row === undefined) throw new Error('Invariant note link fixture is incomplete')
-		const scrollBy = installStickyExplorerLayout(explorer, row)
+		const note = document.querySelector<HTMLElement>('#i-child-id')
+		if (explorer === null || note === null) throw new Error('Invariant note link fixture is incomplete')
+		const scrollBy = installStickyExplorerLayout(explorer, note)
 		await runGeneratedRuntime('invariantExplorer')
-		expect(row.style.scrollMarginTop).toBe('309px')
+		expect(note.style.scrollMarginTop).toBe('309px')
 		expect(scrollBy.lastOptions).toEqual({ behavior: 'instant', top: -309 })
 	} finally {
 		cleanup()

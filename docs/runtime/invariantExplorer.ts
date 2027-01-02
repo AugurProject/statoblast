@@ -233,9 +233,9 @@ const revealFragmentEntry = (): void => {
 		if (!(error instanceof URIError)) throw error
 	}
 	const entry = entries.find(candidate => candidate.id === targetId)
-	const target = entry ?? noteRows.find(row => row.querySelector('[id]')?.id === targetId)
-	if (target === undefined) return
-	if (target.hidden) clearFilters()
+	const target = entry ?? noteRows.map(row => row.querySelector<HTMLElement>('[id]')).find(note => note?.id === targetId)
+	if (target === undefined || target === null) return
+	if (target.closest('[hidden]') !== null) clearFilters()
 	scrollMarginTarget?.style.removeProperty('scroll-margin-top')
 	scrollMarginTarget = target
 	syncTargetScrollMargin()
