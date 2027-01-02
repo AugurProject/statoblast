@@ -103,6 +103,84 @@ test('Capital starts with the saved commitment and lists only the planned action
 	expect(notices[0]?.textContent).toContain('enough free capacity')
 	expect(notices[0]?.textContent).toContain('future fees')
 })
+test('the commitment form warns only when an increase would leave no spare REP', async () => {
+	const base = capitalSnapshot()
+	const open = async (snapshot: ReturnType<typeof capitalSnapshot>, positionMode: 'own' | 'other' = 'own') => {
+		const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} positionMode={positionMode} />))
+		const plan = view.container.querySelector('section:has([id$="-commitment"])')
+		const field = [...(plan?.querySelectorAll('input') ?? [])].find(input => input.labels?.[0]?.textContent === copy.newCommitment)
+		const max = [...(plan?.querySelectorAll('button') ?? [])].find(button => button.textContent === 'Max')
+		if (field === undefined || max === undefined) throw new Error('Commitment form missing')
+		return {
+			field,
+			warns: () => plan?.textContent?.includes(copy.noSpareRep),
+			selectMax: async () => await act(() => max.click()),
+			enter: async (value: string) =>
+				await act(() => {
+					field.value = value
+					field.dispatchEvent(new Event('input', { bubbles: true }))
+				}),
+			submit: () => [...(plan?.querySelectorAll<HTMLButtonElement>('ol > li .tx-action-button') ?? [])].at(-1),
+		}
+	}
+	const form = await open(base)
+	expect(form.warns()).toBe(false)
+	await form.selectMax()
+	expect(form.field.value).toBe('14.285714285714285714')
+	expect(form.warns()).toBe(true)
+	expect(form.submit()?.disabled).toBe(false)
+	// 14.284 leaves 100.01% health, which the gauge shows as 100%. 14.27 leaves 100.11%, shown as 100.1%.
+	// 14.29 needs more REP than deposited, which the form already reports.
+	for (const [amount, expected] of [
+		['14.284', true],
+		['14.27', false],
+		['12', false],
+		['14.29', false],
+		['', false],
+		['abc', false],
+		['0', false],
+		['6', false],
+		['10', false],
+	] as const) {
+		await form.enter(amount)
+		expect([amount, form.warns()]).toEqual([amount, expected])
+	}
+
+	const first = await open({ ...base, positions: [], ownerAccount: { ...base.ownerAccount, freeAttoRep: 30n * unit, positionId: 0n }, ownerCommitmentRawCollateral: 0n })
+	await first.selectMax()
+	expect(first.warns()).toBe(true)
+
+	// An owner already at the maximum sees nothing until they enter a larger commitment.
+	const full = await open({ ...base, ownerPrincipalAttoRep: 21n * unit, positions: base.positions.map(position => ({ ...position, rep: 21n * unit })) })
+	expect(full.warns()).toBe(false)
+	await full.selectMax()
+	expect(full.warns()).toBe(false)
+
+	// Restoring the full commitment cancels a waiting reduction.
+	const waiting = await open({ ...base, ownerPrincipalAttoRep: 21n * unit, positions: base.positions.map(position => ({ ...position, rep: 21n * unit, queued: true, targetCommitment: 5n * unit })) })
+	await waiting.enter('10')
+	expect(waiting.warns()).toBe(false)
+
+	// A larger price report must come first, and the owner should know the risk before paying for it.
+	const needsReport = await open({ ...base, oracleExposureLimitRawCollateral: 20n * unit })
+	await needsReport.selectMax()
+	expect(needsReport.warns()).toBe(true)
+	expect(needsReport.submit()?.disabled).toBe(true)
+	await needsReport.enter('14.29')
+	expect(needsReport.warns()).toBe(false)
+
+	for (const [snapshot, mode] of [
+		[{ ...base, priceValid: false }, 'own'],
+		[{ ...base, economics: { ...base.economics, minimumCommitmentRawCollateral: 15n * unit } }, 'own'],
+		[{ ...base, forkTime: 1n }, 'own'],
+		[base, 'other'],
+	] as const) {
+		const blocked = await open(snapshot, mode)
+		await blocked.enter('14.285714285714285714')
+		expect(blocked.warns()).toBe(false)
+	}
+})
+
 test('personal capital shows exact principal and keeps distinct approval, deposit and reduction controls', async () => {
 	const view = await renderIntoDocument(<Harness />)
 	lifecycle.trackRendered(view)

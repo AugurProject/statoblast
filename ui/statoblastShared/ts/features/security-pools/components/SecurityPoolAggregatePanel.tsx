@@ -1,5 +1,6 @@
 import { useOldActionDataNotice } from '../../useStatoblastPageRefresh.js'
 import * as pageCopy from '../../../copy/securityPoolPage.js'
+import { capital as transactionCopy } from '../../../copy/securityPoolTransactions.js'
 import * as collateralCopy from '../../../copy/collateral.js'
 import { useId } from 'preact/hooks'
 import { formatCurrencyBalanceWithUnit, formatDuration, formatRoundedCurrencyBalance, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
@@ -16,12 +17,15 @@ import { SecurityPoolButton, SecurityPoolInput, type SecurityPoolActions } from 
 import { SecurityPoolStressPanel } from './SecurityPoolStress.js'
 import { SecurityPoolReductionPreview } from './SecurityPoolReductionPreview.js'
 import type { useSecurityPoolAggregate } from '../hooks/useSecurityPoolAggregate.js'
-import { requiredSecurityPoolCollateral, withdrawableAfterIncrease } from '../lib/capital.js'
+import { capitalAuthorizationReason, requiredSecurityPoolCollateral, withdrawableAfterIncrease } from '../lib/capital.js'
 import * as copy from '../../../copy/securityPoolCapital.js'
 import * as common from '@zoltar/ui-core-shared/copy/common.js'
 
 /** Health in percent at the end of the gauge. */
 const gaugeMax = 200
+
+const healthPercent = (rep: bigint, backing: bigint) => Number((rep * 10_000n) / backing) / 100
+const formatHealthPercent = (health: number) => health.toLocaleString('en-US', { maximumFractionDigits: 1 })
 
 type Model = ReturnType<typeof useSecurityPoolAggregate>
 export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecking = false, positionMode = 'own' }: { positionMode?: 'own' | 'other' | 'none'; priceDeadlineChecking?: boolean; model: Model; actions: Pick<SecurityPoolActions, 'scope' | 'busy'> & Partial<Pick<SecurityPoolActions, 'lastFailedAction'>> }) {
@@ -63,7 +67,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 	const rep = (value: bigint | undefined) => <CurrencyValue value={value} suffix={common.rep} />
 	const backing = snapshot === undefined ? 0n : requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral)
 	const fullBacking = Number(minimumSecurityPoolHealthFactorBps) / 100
-	const health = priceDeadlineChecking || currentPosition === undefined || backing === 0n || snapshot?.priceValid !== true ? undefined : Number((currentPosition.rep * 10_000n) / backing) / 100
+	const health = priceDeadlineChecking || currentPosition === undefined || backing === 0n || snapshot?.priceValid !== true ? undefined : healthPercent(currentPosition.rep, backing)
 	const liquidation = snapshot === undefined || snapshot.conservativePrice === 0n ? undefined : Number((snapshot.liquidationPrice * 10_000n) / snapshot.conservativePrice) / 100
 	const liquidationDuration = snapshot?.liquidationDuration === undefined ? undefined : formatDuration(snapshot.liquidationDuration)
 	const accruedOnly = snapshot?.owner !== undefined && snapshot.claimableEarnings === undefined
@@ -97,6 +101,11 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 	const previewReady = priceCurrent && snapshot !== undefined && previewCommitment !== undefined
 	const previewRep = previewReady ? requiredSecurityPoolCollateral(snapshot, previewCommitment) : undefined
 	const commitmentShortfall = increasing && previewRep !== undefined && previewRep > snapshot.ownerPrincipalAttoRep ? previewRep - snapshot.ownerPrincipalAttoRep : undefined
+	// An increase that only waits for a larger price report still gets the warning, so the owner sees it before paying for that report.
+	const increaseReason = increasing ? capitalAuthorizationReason(snapshot, model.commitmentRawCollateral) : undefined
+	const increasePossible = increasing && commitmentShortfall === undefined && (increaseReason === undefined || increaseReason === transactionCopy.priceForLargerCommitment)
+	// No spare REP means the health gauge would then show exactly full backing.
+	const noSpareRep = positionMode === 'own' && increasePossible && previewRep !== undefined && formatHealthPercent(healthPercent(snapshot.ownerPrincipalAttoRep, previewRep)) === formatHealthPercent(fullBacking)
 	let defaultCommitmentHint: string | undefined
 	if (snapshot !== undefined)
 		defaultCommitmentHint = queuedReduction === undefined ? copy.newCommitmentHint(snapshot.collateral.symbol, currentPosition !== undefined && !increasing) : copy.waitingCommitmentHint(formatCurrencyBalanceWithUnit(queuedReduction.commitment, snapshot.collateral.symbol, snapshot.collateral.decimals))
@@ -164,7 +173,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 				{snapshot !== undefined && snapshot.unclaimedRepairAuctionBids > 0n && <UserMessage tone='warning' detail={copy.unclaimedAuctionBidsDetail(snapshot.unclaimedRepairAuctionBids)} />}
 				{currentPosition !== undefined && currentPosition.liquidationStarted !== 0n && <UserMessage tone='warning' detail={copy.auctionInProgress} />}
 				<div className='statoblast-health-gauge'>
-					<strong>{health === undefined ? pageCopy.healthUnavailable : pageCopy.formatHealth(health.toLocaleString('en-US', { maximumFractionDigits: 1 }))}</strong>
+					<strong>{health === undefined ? pageCopy.healthUnavailable : pageCopy.formatHealth(formatHealthPercent(health))}</strong>
 					{health !== undefined && (
 						<div className='statoblast-marked-meter'>
 							<meter min={0} max={gaugeMax} low={liquidation} high={fullBacking} optimum={gaugeMax} value={Math.min(health, gaugeMax)} aria-label={pageCopy.positionHealth} />
@@ -255,6 +264,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 					)}
 				</div>
 				{snapshot !== undefined && previewCommitment !== undefined && previewCommitment >= snapshot.economics.minimumCommitmentRawCollateral && previewCommitment < 2n * snapshot.economics.minimumCommitmentRawCollateral && <UserMessage tone='warning' detail={copy.smallCommitmentRisk} />}
+				{noSpareRep && <UserMessage tone='warning' announcement='polite' detail={copy.noSpareRep} />}
 				{model.reducing && <UserMessage detail={queued ? copy.changeReductionHint : copy.reductionHint} />}
 				{queued && increasing && <UserMessage detail={copy.raiseEndsReduction} />}
 				{(increasing || reducing) && (
