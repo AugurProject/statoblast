@@ -1,3 +1,6 @@
+import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
+import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
+
 export const title = 'Liquidation takeover'
 export const description = 'Take over an under-backed commitment to earn its fees and a takeover reward.'
 export const position = 'Position ID'
@@ -9,6 +12,11 @@ export const minimumReward = 'Minimum reward (optional)'
 export const rewardFloorError = 'The minimum must be positive and cannot be above the quoted reward.'
 export const maximumPrincipal = 'Most pledged REP you’ll end with'
 export const maximumCommitment = 'Most commitment you’ll end with'
+/** The least health the security pool itself accepts. */
+export const defaultMinimumHealthPercent = formatUnits(minimumSecurityPoolHealthFactorBps, 2)
+export const minimumHealth = 'Minimum health after (%)'
+export const minimumHealthHint = `Your position’s health after the takeover. At least ${defaultMinimumHealthPercent}%.`
+export const minimumHealthError = `Enter a minimum health of at least ${defaultMinimumHealthPercent}%.`
 export const targetCommitment = 'Target commitment'
 export const started = 'Reward clock start'
 export const takeOver = 'Take over position'
@@ -81,7 +89,7 @@ export const limitsHint = (tolerancePercent: string) => `The takeover is cancell
 export const fillHint = 'Taking on half the quoted amount halves both the reward and the reduction in unbacked commitment.'
 export const afterTakeover = 'Your position after takeover'
 export const formatTargetPosition = (id: string) => `Take over position #${id}`
-export const formatRepNeeded = (target: string) => `REP needed for ${target} health`
+export const formatRepNeeded = (health: string) => `REP needed for ${health} health`
 export const noDepositNeeded = 'No deposit needed.'
 
 export const batchTitle = 'Takeover batch'
@@ -97,14 +105,14 @@ export const batchPending = 'Submitting batch'
 export const batchClear = 'Clear batch'
 export const batchAlreadyAdded = 'Position already added. Open another position to include it.'
 export const batchFull = 'The batch already contains eight positions.'
-export const batchChanged = 'The price update or health target changed. Clear the batch and check the new amounts.'
+export const batchChanged = 'The price update changed. Clear the batch and check the new amounts.'
 export const batchReward = 'Minimum total reward'
 export const batchPositive = 'A batch requires a positive minimum reward for each position.'
 export const batchAnother = 'Open another position and add its takeover to the batch.'
 export const batchRemove = (id: bigint) => `Remove #${id}`
 export const batchStep = (id: bigint) => `Position #${id}`
 export const batchTerms = (amount: string, reward: string) => `Up to ${amount} for at least ${reward} pledged REP`
-export const batchCaps = (own: string, principal: string, total: string) => `Limits after this step · ${own} own REP added · ${principal} REP pledged · ${total} committed`
+export const batchCaps = (own: string, principal: string, total: string, health: string) => `Limits after this step · ${own} own REP added · ${principal} REP pledged · ${total} committed · at least ${health} health`
 export const batchFeeChanged = 'The network fee increased. Review the batch again for a current estimate.'
 export const batchGasLimit = (gas: bigint, price: string, cost: string) => `${cost} ETH · ${gas} gas at ${price} ETH per unit`
 export const batchSelect = 'Open an eligible position and enter its takeover limits above.'

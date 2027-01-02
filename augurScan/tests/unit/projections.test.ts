@@ -384,15 +384,6 @@ describe('state projections', () => {
 		for (const [name, data, domain, entityType, entityIdentity] of cases) expect(projectionsFrom(log(name, data)).at(-1)).toMatchObject({ type: 'domainEvent', domain, entityType, entityIdentity, semanticEventKind: name })
 	})
 
-	test('records standalone health changes in owner activity (#1418)', () => {
-		expect(projectionsFrom(log('HealthTargetSet', { owner: vault, targetHealthFactorBps: '12000' })).at(-1)).toMatchObject({
-			domain: 'risk',
-			entityType: 'vault',
-			entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}`,
-			data: { owner: vault, targetHealthFactorBps: '12000' },
-		})
-	})
-
 	test('covers coordinator, escalation, risk, trading, and fork lifecycle taxonomy with stable keys', () => {
 		expect(projectionsFrom(log('PendingReportRecovered', { reportId: '1' })).at(-1)).toMatchObject({
 			type: 'domainEvent',

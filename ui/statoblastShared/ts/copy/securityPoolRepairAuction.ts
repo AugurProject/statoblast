@@ -2,7 +2,7 @@ import { formatEther, formatUnits } from '@zoltar/core-shared/evm/ethereum'
 export const title = 'Repair auction'
 export const description = 'Lowest REP asks win. Every winning lot gets the highest winning ask. Unsold lots leave the branch short of collateral.'
 export const unsoldRep = 'REP not sold here goes to the owners who chose this branch, in proportion to their commitment. A bidder gets no share for its lots. If nobody chose this branch, that REP is burned.'
-export const ownership = 'Winning lots normally join this wallet’s position and share its health target, losses and pending reductions. Lots in liquidation can stay separate. Bid from a fresh address to keep them separate.'
+export const ownership = 'Winning lots normally join this wallet’s position and share its losses and pending reductions. Lots in liquidation can stay separate. Bid from a fresh address to keep them separate.'
 export const priceNotChecked = 'No REP price is checked. Compare your ask with the market. The less REP your lots win, the more REP you may have to add after the auction. The first price report after activation can start liquidation if the REP is worth too little. You can claim your lots and add REP before then.'
 export const fairness = 'Equal asks fill in submission order. Unfilled lots are refunded. Bids cannot be cancelled or changed.'
 export const connect = 'Connect a wallet to view and fund your auction bids.'
@@ -56,10 +56,10 @@ export const claimAfterClose = 'Bids can be claimed after the auction closes.'
 export const claimIndividually = 'Use Claim bid to review each remaining bid separately.'
 export const claimedStatus = 'Claimed'
 const claimPledge = 'Before a fork, lots that join your position also pledge all your free REP in this pool if the position is fully backed.'
-const claimTiming = 'If someone separates winning lots before this transaction runs, it can use surplus pledged REP to meet your health target at a fresh price.'
+const claimTiming = 'If someone separates winning lots before this transaction runs, it can use surplus pledged REP to fully back them at a fresh price.'
 export const claimBidReview = (id: bigint, winning: boolean, repeatClaim?: 'primary' | 'merge') => {
 	if (repeatClaim === 'primary') return `Claim bid ${id} again as this wallet’s main position. Its liquidation continues.`
-	if (repeatClaim === 'merge') return `Claim bid ${id} again. This uses surplus pledged REP from your healthy position to cover the remaining lots. The combined position must meet your health target at a fresh price.`
+	if (repeatClaim === 'merge') return `Claim bid ${id} again. This uses surplus pledged REP from your healthy position to cover the remaining lots. The combined position must be fully backed at a fresh price.`
 	return winning ? `Claim bid ${id}. Its winning lots join this wallet’s position unless they need to stay separate during liquidation. ${claimPledge} ${claimTiming}` : `Claim bid ${id}. It won nothing, so this only marks it claimed.`
 }
 export const claimAllReview = (batch: number, total: number, partial = false) => {

@@ -1029,7 +1029,7 @@
 					<details class="invariant-entry" id="i-capital-health">
 						<summary><code>I-CAPITAL-HEALTH</code><span class="invariant-title">Owner commitments and loss isolation</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each owner authorizes its commitment and health target. Health counts that owner’s pledged principal against its full commitment. Before a fork, a winning repair-auction claim pledges the owner’s free principal only when the lots join the owner’s position. Lots held in a <a href="#i-claim-before-fork">separate bid position</a> leave it free. Only the bidder can claim fully backed lots, so nobody else can pledge its free principal. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal.</div>
+							<div class="invariant-property">Each owner authorizes its commitment, and each takeover names the lowest health its receiver accepts. Health counts that owner’s pledged principal against its full commitment. Before a fork, a winning repair-auction claim pledges the owner’s free principal only when the lots join the owner’s position. Lots held in a <a href="#i-claim-before-fork">separate bid position</a> leave it free. Only the bidder can claim fully backed lots, so nobody else can pledge its free principal. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1292,7 +1292,7 @@
 							<div class="invariant-property">
 								<p>Backing <code>R</code> is sufficient exactly when price <code>p</code> is at or below the healthy-price boundary:</p>
 								<p><code>p ≤ maximumHealthyPrice(⌊R × 10,000 / H⌋, K, M)</code></p>
-								<p>Here <code>K</code> is commitment, <code>M</code> is the security multiplier, and <code>H ≥ 10,000</code> is target health. Commitment, multiplier and price must be positive; all helper results, including intermediate values, must fit in <code>uint256</code>.</p>
+								<p>Here <code>K</code> is commitment, <code>M</code> is the security multiplier, and <code>H ≥ 10,000</code> is the required health in basis points. Commitment, multiplier and price must be positive; all helper results, including intermediate values, must fit in <code>uint256</code>.</p>
 								<p>The next price above the boundary requires more backing or overflows the forward quote. A boundary of <code>2²⁵⁶ − 1</code> has no next price. If the inverse boundary exceeds that limit, the helper reverts rather than saturating.</p>
 							</div>
 							<dl class="invariant-metadata">
@@ -1316,7 +1316,7 @@
 					<details class="invariant-entry" id="i-rep-per-lot">
 						<summary><code>I-REP-PER-LOT</code><span class="invariant-title">REP grid per lot</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Let the auction REP grid be <code>M / gcd(M, 10,000)</code>. For positive commitment per lot and grid-aligned REP per lot, the protocol-floor maximum healthy price is identical for one lot and any representable multiple. An owner’s voluntary health target can introduce a separate rounding step.</div>
+							<div class="invariant-property">Let the auction REP grid be <code>M / gcd(M, 10,000)</code>. For positive commitment per lot and grid-aligned REP per lot, the protocol-floor maximum healthy price is identical for one lot and any representable multiple. A takeover’s minimum health above 100% can introduce a separate rounding step.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

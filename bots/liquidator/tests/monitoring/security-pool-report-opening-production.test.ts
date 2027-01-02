@@ -41,7 +41,6 @@ describe('liquidator price report integration', () => {
 		] as const) {
 			await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: erc20Abi, address, functionName: 'transfer', args: [account.address, amount] }))
 		}
-		await reader.waitForTransactionReceipt({ hash: await wallet.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }) })
 		settings.deployment.securityPoolFactory = getInfraContractAddresses().securityPoolFactory
 		settings.deployment.zoltar = getZoltarAddress()
 		const scope = { address: fixture.securityPool, universeId: fixture.base.genesisUniverse, nextPositionId: 1n, sweepEnd: 0n }
@@ -196,8 +195,9 @@ describe('liquidator price report integration', () => {
 			for (let step = 0; step < 5; step++) expect(await bot.cycle()).toBe(true)
 			const report = (await bot.observe()).pendingOperationReport
 			if (report === undefined) throw new Error('Report missing')
-			// The signed bounds name a health target, so changing it makes the attached takeover fail.
-			await bot.reader.waitForTransactionReceipt({ hash: await bot.wallet.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [16_000n] }) })
+			// Withdrawing part of the funding leaves the receiver below the signed minimum health, so the attached takeover fails.
+			const { freeAttoRep } = (await bot.observe()).snapshot.ownerAccount
+			await bot.reader.waitForTransactionReceipt({ hash: await bot.wallet.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'withdrawPrincipal', args: [freeAttoRep / 2n, bot.account.address] }) })
 			await fixture.base.mockWindow.advanceTime(481n)
 			await openOracleSettle(fixture.owner(), report.id)
 			expect((await bot.observe()).snapshot.ownerCommitmentRawCollateral).toBe(0n)
@@ -211,7 +211,6 @@ describe('liquidator price report integration', () => {
 			const observation = await bot.observe()
 			expect(observation.snapshot.ownerPrincipalAttoRep).toBe(0n)
 
-			bot.settings.securityPoolPolicy.targetHealthFactorBps = 16_000n
 			// Present the target as recovered, so the report path considers it again.
 			for (const position of observation.positions) position.liquidationStarted = 0n
 			expect(await executeSecurityPoolReport(bot.wallet, bot.settings, state, bot.pool, observation, async () => bot.price)).toBe('none')

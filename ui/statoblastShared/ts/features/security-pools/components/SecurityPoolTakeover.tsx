@@ -28,6 +28,7 @@ import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
 import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capital, statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as index } from '../../../contractArtifact.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
+import { securityPoolBasisPointsOrUndefined } from '../lib/creation.js'
 import { SecurityPoolButton, SecurityPoolInput, type SecurityPoolActions } from './SecurityPoolControls.js'
 import { InlineHint } from '@zoltar/ui-core-shared/components/InlineHint.js'
 import * as copy from '../../../copy/securityPoolTakeover.js'
@@ -166,6 +167,7 @@ export function SecurityPoolTakeover({
 	const principalInput = useSignal('')
 	const totalCommitmentInput = useSignal('')
 	const rewardInput = useSignal('')
+	const healthInput = useSignal(copy.defaultMinimumHealthPercent)
 	const sharedReasonId = useId()
 	const openReasonId = useId()
 	const removalReasonId = useId()
@@ -214,8 +216,10 @@ export function SecurityPoolTakeover({
 		if (boundsTarget === undefined || boundsTarget === lastBoundsTarget.current) return
 		const replacedTarget = lastBoundsTarget.current !== undefined
 		lastBoundsTarget.current = boundsTarget
-		if (replacedTarget) usingSmaller.value = false
-		if (replacedTarget) for (const bound of [commitmentInput, ownInput, principalInput, totalCommitmentInput, rewardInput]) bound.value = ''
+		if (!replacedTarget) return
+		usingSmaller.value = false
+		healthInput.value = copy.defaultMinimumHealthPercent
+		for (const bound of [commitmentInput, ownInput, principalInput, totalCommitmentInput, rewardInput]) bound.value = ''
 	}, [boundsTarget])
 	useEffect(() => {
 		if (ledgerKey === undefined || id === undefined || fresh === undefined || fresh.position.commitment === 0n) return
@@ -248,6 +252,8 @@ export function SecurityPoolTakeover({
 	const maximumOwnerPrincipal = securityPoolAmountOrUndefined(principalInput.value)
 	const rewardFloor = securityPoolAmountOrUndefined(rewardInput.value)
 	const maximumOwnerCommitment = securityPoolAmountOrUndefined(totalCommitmentInput.value, snapshot?.collateral.decimals ?? 18)
+	const healthBps = securityPoolBasisPointsOrUndefined(healthInput.value)
+	const minimumHealthBps = healthBps === undefined || healthBps < minimumSecurityPoolHealthFactorBps ? undefined : healthBps
 	let reason = actions.ownerReason
 	if (reason === undefined && draftPosition !== id) reason = canOpenPosition ? copy.openPositionFirst : copy.enterTarget
 	if (reason === undefined && (id === undefined || id === 0n)) reason = copy.enterTarget
@@ -273,6 +279,7 @@ export function SecurityPoolTakeover({
 	const canSuggestAmount = reason === undefined
 	if (reason === undefined && fresh !== undefined && commitment !== undefined && commitment > fresh.position.commitment) reason = copy.commitmentTooHigh
 	if (reason === undefined && (commitment === undefined || commitment === 0n || maximumOwnAttoRep === undefined || maximumOwnerPrincipal === undefined || maximumOwnerCommitment === undefined)) reason = copy.enterBounds
+	if (reason === undefined && minimumHealthBps === undefined) reason = copy.minimumHealthError
 	if (reason === undefined && snapshot !== undefined && source !== undefined && commitment !== undefined && maximumOwnAttoRep !== undefined && maximumOwnerPrincipal !== undefined && maximumOwnerCommitment !== undefined) {
 		const selectedFill = securityPoolTakeoverFill(source, commitment, snapshot.economics.minimumCommitmentRawCollateral)
 		const { commitment: transferred, takeoverReward } = selectedFill
@@ -281,12 +288,13 @@ export function SecurityPoolTakeover({
 		const idle = snapshot.ownerAccount.freeAttoRep < maximumOwnAttoRep ? snapshot.ownerAccount.freeAttoRep : maximumOwnAttoRep
 		const principal = (receiver?.rep ?? 0n) + idle + takeoverReward
 		const totalCommitment = (receiver?.commitment ?? 0n) + transferred
+		const required = requiredSecurityPoolCollateral(snapshot, totalCommitment, minimumHealthBps)
 		if (transferred === 0n) reason = copy.wholeCommitmentRequired
 		else if (usingSmaller.value && !securityPoolFillRestoresSource(source, selectedFill, snapshot.economics.minimumCommitmentRawCollateral)) reason = copy.repairChanged
 		else if (rewardInput.value.trim() !== '' && (rewardFloor === undefined || rewardFloor === 0n || rewardFloor > takeoverReward)) reason = copy.rewardFloorError
 		else if (snapshot.ownerAccount.positionId !== 0n && receiver === undefined) reason = copy.receiverMissing
 		else if (receiver?.queued === true) reason = copy.receiverBatch
-		else if (principal < requiredSecurityPoolCollateral(snapshot, totalCommitment)) reason = principal - idle + snapshot.ownerAccount.freeAttoRep < requiredSecurityPoolCollateral(snapshot, totalCommitment) ? copy.receiverCollateral : copy.receiverOwnRepLimit
+		else if (principal < required) reason = principal - idle + snapshot.ownerAccount.freeAttoRep < required ? copy.receiverCollateral : copy.receiverOwnRepLimit
 		else if (totalCommitment < snapshot.economics.minimumCommitmentRawCollateral) reason = copy.receiverMinimum
 		else if (principal > maximumOwnerPrincipal) reason = copy.receiverPrincipalBound
 		else if (totalCommitment > maximumOwnerCommitment) reason = copy.receiverCommitmentBound
@@ -307,7 +315,7 @@ export function SecurityPoolTakeover({
 		}))
 	}
 	const selectedTakeover = (() => {
-		if (reason !== undefined || snapshot === undefined || fresh === undefined || source === undefined || id === undefined || commitment === undefined || maximumOwnAttoRep === undefined || maximumOwnerPrincipal === undefined || maximumOwnerCommitment === undefined) return undefined
+		if (reason !== undefined || snapshot === undefined || fresh === undefined || source === undefined || id === undefined || commitment === undefined || maximumOwnAttoRep === undefined || maximumOwnerPrincipal === undefined || maximumOwnerCommitment === undefined || minimumHealthBps === undefined) return undefined
 		const minimum = snapshot.economics.minimumCommitmentRawCollateral
 		const reviewedFill = securityPoolTakeoverFill(source, commitment, minimum)
 		const preserveRepair = usingSmaller.value || (reviewedFill.commitment < source.maximumTakeoverCommitment && securityPoolFillRestoresSource(source, reviewedFill, minimum))
@@ -326,7 +334,7 @@ export function SecurityPoolTakeover({
 				commitment,
 				minimumTakeoverReward,
 				maximumOwnAttoRep,
-				bounds: { maximumOwnerPrincipal, maximumOwnerCommitment, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, expectedAcceptedPriceEpoch: target.epoch },
+				bounds: { maximumOwnerPrincipal, maximumOwnerCommitment, minimumHealthBps, expectedAcceptedPriceEpoch: target.epoch },
 			}
 		}
 		const build = (target: ReviewTarget) => buildSecurityPoolCapitalTakeOverWithBoundsRequest(legFor(target))
@@ -380,11 +388,11 @@ export function SecurityPoolTakeover({
 	const commitmentBefore = receiver?.commitment ?? 0n
 	const pledgedAfter = fill === undefined ? undefined : pledgedBefore + pledging + fill.takeoverReward
 	const commitmentAfter = fill === undefined ? undefined : commitmentBefore + fill.commitment
-	const repNeededBefore = displayedSnapshot === undefined ? undefined : requiredSecurityPoolCollateral(displayedSnapshot, commitmentBefore)
-	const repNeededAfter = displayedSnapshot === undefined || commitmentAfter === undefined ? undefined : requiredSecurityPoolCollateral(displayedSnapshot, commitmentAfter)
+	const repNeededBefore = displayedSnapshot === undefined ? undefined : requiredSecurityPoolCollateral(displayedSnapshot, commitmentBefore, minimumHealthBps)
+	const repNeededAfter = displayedSnapshot === undefined || commitmentAfter === undefined ? undefined : requiredSecurityPoolCollateral(displayedSnapshot, commitmentAfter, minimumHealthBps)
 	const healthAt = (rep: bigint | undefined, commitment: bigint | undefined) => {
 		if (displayedSnapshot === undefined || rep === undefined || commitment === undefined || commitment === 0n) return undefined
-		const backing = requiredSecurityPoolCollateral(displayedSnapshot, commitment, minimumSecurityPoolHealthFactorBps)
+		const backing = requiredSecurityPoolCollateral(displayedSnapshot, commitment)
 		return backing === 0n ? undefined : copy.formatHealth(formatUnits((rep * 10_000n) / backing, 2))
 	}
 	const applySuggestedBound = () => {
@@ -435,6 +443,7 @@ export function SecurityPoolTakeover({
 				{ label: copy.maximumPrincipal, input: principalInput, units: common.rep },
 				{ label: copy.maximumCommitment, input: totalCommitmentInput, units: pool?.collateral.symbol },
 				{ label: copy.minimumReward, input: rewardInput, units: common.rep },
+				{ label: copy.minimumHealth, input: healthInput, units: copy.minimumHealthHint },
 			].map(field => (
 				<SecurityPoolInput
 					key={field.label}
@@ -530,7 +539,7 @@ export function SecurityPoolTakeover({
 					{[
 						{ label: copy.commitmentColumn, before: displayCollateral(commitmentBefore), after: displayCollateral(commitmentAfter) },
 						{ label: copy.pledgedColumn, before: displayRep(pledgedBefore), after: displayRep(pledgedAfter) },
-						{ label: copy.formatRepNeeded(copy.formatHealth(formatUnits(displayedSnapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, 2))), before: displayRep(repNeededBefore), after: displayRep(repNeededAfter) },
+						{ label: copy.formatRepNeeded(copy.formatHealth(formatUnits(minimumHealthBps ?? minimumSecurityPoolHealthFactorBps, 2))), before: displayRep(repNeededBefore), after: displayRep(repNeededAfter) },
 						{ label: copy.healthColumn, before: healthAt(pledgedBefore, commitmentBefore) ?? copy.healthUnavailable, after: healthAt(pledgedAfter, commitmentAfter) ?? copy.healthUnavailable },
 					].map(({ label, before, after }) => (
 						<div key={label}>

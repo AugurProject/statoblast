@@ -8,7 +8,7 @@ import type { PendingTransactionIntent } from '#state/operator-state'
 
 const REPORT_SELECTOR = toFunctionSelector(
 	parseAbiItem(
-		'function requestSecurityPoolPriceWithTakeovers(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint96 positionId,uint32 gasLimit,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request)[] takeovers) attached) payable returns (uint256)',
+		'function requestSecurityPoolPriceWithTakeovers(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint96 positionId,uint32 gasLimit,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 minimumHealthBps,uint256 expectedAcceptedPriceEpoch) bounds) request)[] takeovers) attached) payable returns (uint256)',
 	),
 )
 const reportingAbi = [parseAbiItem('function forkController() view returns (address)'), parseAbiItem('function isPriceReportingOpen(uint256 universeId) view returns (bool)')] as const

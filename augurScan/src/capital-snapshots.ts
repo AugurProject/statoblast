@@ -16,8 +16,6 @@ const quantity = (value: unknown, name: string): bigint => {
 	if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return BigInt(value)
 	throw new Error(`${name} returned an invalid value`)
 }
-/** The health target the ledger enforces: a stored zero is the default 100% target (`_target` in SecurityPoolCapitalState). */
-const effectiveTargetHealthFactorBps = (stored: bigint): bigint => (stored === 0n ? BPS : stored)
 const flag = (value: unknown, name: string): boolean => {
 	if (typeof value !== 'boolean') throw new Error(`${name} returned an invalid value`)
 	return value
@@ -345,7 +343,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 			repairAuctionPendingCommitmentRawCollateral: pending.commitment.toString(),
 			repairAuctionPendingEarnedRawCollateral: pending.earnedRawCollateral.toString(),
 		}
-	// Match SecurityPoolCapitalMath.requiredRepOf at the protocol health floor.
+	// Match SecurityPoolCapitalMath.requiredRepOf at 100% health.
 	// Price and multiplier conversions each round up before the health ratio rounds down.
 	const required = commitment === 0n || state.liquidationPrice === 0n ? undefined : ceilDiv(ceilDiv(commitment * state.liquidationPrice, PRICE_PRECISION) * state.multiplier, BPS)
 	return {
@@ -359,7 +357,6 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 		withdrawableAttoRep: quantity(collateral[2], 'ownerCollateral.withdrawable').toString(),
 		freeAttoRep: freeAttoRep.toString(),
 		pledgedAttoRep: pledged.toString(),
-		targetHealthFactorBps: effectiveTargetHealthFactorBps(quantity(account['targetHealthFactorBps'], 'ownerAccount.targetHealthFactorBps')).toString(),
 		unclaimedFeesRawCollateral: unclaimedFeesRawCollateral.toString(),
 		requiredAttoRep: required?.toString(),
 		healthFactorBps: capitalHealthFactorBps(pledged, required),

@@ -273,7 +273,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(_scheduledFork(source).phase == ForkPhase.Choosing, 'Fork choice window closed');
 		uint256 child = _prepareBranch(source, outcome);
 		SecurityPoolUnderwriterLedger parentCapital = securityPool().underwriterLedger(source);
-		(SecurityPoolUnderwriterLedger.ChoicePosition memory position, uint256 target) = parentCapital.exportChoice(msg.sender);
+		SecurityPoolUnderwriterLedger.ChoicePosition memory position = parentCapital.exportChoice(msg.sender);
 		rep = position.rep;
 		commitment = position.commitment;
 		require(rep != 0, 'No pledged fork principal');
@@ -283,7 +283,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		branch.chosenCommitment += commitment;
 		forks[source].chosenPledgedAttoRep += rep;
 		chosenOutcomes[source][msg.sender] = outcome;
-		securityPool().underwriterLedger(child).importChoice(msg.sender, position, target);
+		securityPool().underwriterLedger(child).importChoice(msg.sender, position);
 		emit BranchChosen(source, msg.sender, outcome, rep, commitment);
 	}
 

@@ -39,7 +39,7 @@ describe('Statoblast: demand excludes matured claims', () => {
 		return { positionId: account.positionId, rep: account.freeAttoRep + position.rep, commitment: position.commitment }
 	}
 	const cutOwn = (capital: ReturnType<typeof capitalAt>, who: WriteClient, id: bigint) => writeContractAndWait(who, () => who.writeContract({ ...capital, functionName: 'settleFreeCut', args: [id] }))
-	const bounds = (epoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch })
+	const bounds = (epoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, minimumHealthBps: 10_000n, expectedAcceptedPriceEpoch: epoch })
 
 	test('an exit attempt releases matured demand even before a fresh price report', async () => {
 		const admin = fixture.owner()

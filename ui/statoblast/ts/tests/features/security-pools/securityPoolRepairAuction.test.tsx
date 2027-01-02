@@ -164,8 +164,6 @@ test('auction funding controls and bid rows stay in place through reload and fai
 		}
 	})
 	await waitFor(() => expect(button(view.container, 'Submit funded bid').disabled).toBe(false))
-	// Bids choose no health target; winning lots take the owner account's target later.
-	expect(Array.from(view.container.querySelectorAll('.field label')).map(label => label.textContent)).not.toContain('Target health (%)')
 	expect(view.container.textContent).not.toContain('vault')
 	expect(metric(view.container, 'Bids to claim')).toBe('1')
 	expect(view.container.textContent).not.toContain('Your bids in this auction')
@@ -192,7 +190,7 @@ test('auction funding controls and bid rows stay in place through reload and fai
 
 test('#1999 blocked winning claims show the price requirement and keep the bid visible', async () => {
 	const fixture = await auctionFixture()
-	Object.assign(fixture.values, { finalized: true, isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 1n], liquidationStarted: 30n })
+	Object.assign(fixture.values, { finalized: true, isPriceValid: false, ownerAccount: [0n, 0n, 1n], liquidationStarted: 30n })
 	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
 	lifecycle.trackRendered(view)
 	await waitFor(() => expect(view.container.textContent).toContain('liquidation ends'))

@@ -226,7 +226,7 @@ describe('leftover REP of a fork goes to the owners who chose the branch', () =>
 		const [, commitment, healthy] = await owner.readContract({ ...ledger, functionName: 'totals' })
 		expect(healthy).toBe(commitment)
 		const epoch = await readLedgerPrice(owner, ledger.address, 'epoch')
-		const bounds = { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch }
+		const bounds = { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, minimumHealthBps: 10_000n, expectedAcceptedPriceEpoch: epoch }
 		await expect(owner.simulateContract({ ...ledger, functionName: 'takeOverWithBounds', args: [positionId, 100n * unit, 0n, 0n, bounds], account: owner.account })).rejects.toThrow('Adverse observation missing')
 	})
 
@@ -308,7 +308,7 @@ describe('leftover REP of a fork goes to the owners who chose the branch', () =>
 		await deposit(keeper, 1_500n * unit)
 		await writeContractAndWait(keeper, () => keeper.writeContract({ ...ledger, functionName: 'setCommitment', args: [10n * unit], gas: BRANCH_GAS }))
 		const epoch = await readLedgerPrice(owner, ledger.address, 'epoch')
-		const bounds = { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch }
+		const bounds = { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, minimumHealthBps: 10_000n, expectedAcceptedPriceEpoch: epoch }
 		// Commitment does not exceed demand, so nothing is spare and no commitment can be cut.
 		const [, , spare, , , , , openSince] = await owner.readContract({ ...index, functionName: 'liquidationTerms', args: [short.id] })
 		expect([spare, openSince]).toEqual([0n, latestReport])

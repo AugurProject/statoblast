@@ -87,9 +87,9 @@ test('the liquidation timeline and position comparison reflect the selected take
 	const commitment = [...view.container.querySelectorAll('label')].find(label => label.textContent?.startsWith('Commitment to take over'))?.control
 	await fill(commitment instanceof HTMLInputElement ? commitment : undefined, '1')
 	const comparison = view.container.querySelector('.statoblast-liquidation-comparison')
-	expect(comparison?.textContent).toContain('REP needed for 120% health')
-	expect(comparison?.textContent).toContain('25.20 REP')
-	expect(comparison?.textContent).toContain('27.72 REP')
+	expect(comparison?.textContent).toContain('REP needed for 100% health')
+	expect(comparison?.textContent).toContain('21.00 REP')
+	expect(comparison?.textContent).toContain('23.10 REP')
 	expect(comparison?.textContent).toContain('30.00 REP →')
 	expect(comparison?.textContent).toContain('Health')
 	expect(comparison?.textContent).toContain('142.85%')
@@ -161,6 +161,13 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	for (const [offset, value] of ['2', '10', '20', '200', '100'].entries()) await fill(fields[offset], value)
 	await openTypedPosition(view)
 	await waitFor(() => expect(button.disabled).toBe(false))
+	const minimumHealth = [...view.container.querySelectorAll('input')].find(field => field.labels?.[0]?.textContent?.startsWith('Minimum health after'))
+	expect(minimumHealth?.value).toBe('100')
+	await fill(minimumHealth, '99.99')
+	expect(button.disabled).toBe(true)
+	expect(view.container.textContent).toContain('Enter a minimum health of at least 100%.')
+	await fill(minimumHealth, '120')
+	expect(button.disabled).toBe(false)
 	await act(() => {
 		button.click()
 	})
@@ -169,7 +176,7 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	const decoded = decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })
 	expect(decoded.functionName).toBe('takeOverWithBounds')
 	if (decoded.functionName !== 'takeOverWithBounds') throw new Error('Wrong takeover entry point')
-	expect(decoded.args).toEqual([2n, 10n * unit, (1485n * unit) / 1000n, 20n * unit, { maximumOwnerPrincipal: 200n * unit, maximumOwnerCommitment: 100n * unit, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps, expectedAcceptedPriceEpoch: 4n }])
+	expect(decoded.args).toEqual([2n, 10n * unit, (1485n * unit) / 1000n, 20n * unit, { maximumOwnerPrincipal: 200n * unit, maximumOwnerCommitment: 100n * unit, minimumHealthBps: 12_000n, expectedAcceptedPriceEpoch: 4n }])
 	await request.validateBeforeSubmit?.()
 	const rows = request.readReviewRows?.()
 	expect(rows).toContainEqual({ label: 'Takeover reward', value: '0 REP → at least 1.485 REP if taken over' })
@@ -442,23 +449,23 @@ test('opening another target clears the bounds typed for the previous position b
 	const button = action(view, 'Take over position')
 	if (button === undefined) throw new Error('Missing takeover button')
 	const fields = Array.from(view.container.querySelectorAll('input'))
-	for (const [offset, value] of ['2', '10', '20', '200', '100', '0.1'].entries()) await fill(fields[offset], value)
+	for (const [offset, value] of ['2', '10', '20', '200', '100', '0.1', '110'].entries()) await fill(fields[offset], value)
 	await openTypedPosition(view)
 	await waitFor(() => expect(button.disabled).toBe(false))
 	await act(() => {
 		render(<SecurityPoolTakeover model={{ snapshot: { ...snapshot, blockHash: `0x${'ab'.repeat(32)}` } }} actions={idleActions} />, view.container)
 	})
-	expect(fields.slice(1).map(field => field.value)).toEqual(['10', '20', '200', '100', '0.1'])
+	expect(fields.slice(1).map(field => field.value)).toEqual(['10', '20', '200', '100', '0.1', '110'])
 	await fill(fields[0], '3')
-	expect(fields.slice(1).map(field => field.value)).toEqual(['10', '20', '200', '100', '0.1'])
+	expect(fields.slice(1).map(field => field.value)).toEqual(['10', '20', '200', '100', '0.1', '110'])
 	await openTypedPosition(view)
-	await waitFor(() => expect(fields.slice(1).map(field => field.value)).toEqual(['', '', '', '', '']))
+	await waitFor(() => expect(fields.slice(1).map(field => field.value)).toEqual(['', '', '', '', '', '100']))
 	await waitFor(() => expect(button.disabled).toBe(true))
 	for (const [offset, value] of ['10', '20', '200', '100', '0.1'].entries()) await fill(fields[offset + 1], value)
 	await act(() => {
 		render(<SecurityPoolTakeover model={{ snapshot: { ...snapshot, underwriterLedger: getAddress('0x0000000000000000000000000000000000000abc') } }} actions={idleActions} />, view.container)
 	})
-	await waitFor(() => expect(fields.slice(1).map(field => field.value)).toEqual(['', '', '', '', '']))
+	await waitFor(() => expect(fields.slice(1).map(field => field.value)).toEqual(['', '', '', '', '', '100']))
 	expect(fields[0]?.value).toBe('3')
 })
 
@@ -468,7 +475,7 @@ test('bounds outlive a snapshot reload and a first target, and clear when an ID 
 	const view = await renderTakeover(snapshot, idleActions)
 	const fields = Array.from(view.container.querySelectorAll('input'))
 	const bounds = () => fields.slice(1).map(field => field.value)
-	const typed = ['10', '20', '200', '100', '0.1']
+	const typed = ['10', '20', '200', '100', '0.1', '110']
 	for (const [offset, value] of typed.entries()) await fill(fields[offset + 1], value)
 	await fill(fields[0], '5')
 	await openTypedPosition(view)
@@ -484,7 +491,7 @@ test('bounds outlive a snapshot reload and a first target, and clear when an ID 
 	expect(bounds()).toEqual(typed)
 	await fill(fields[0], '6')
 	await openTypedPosition(view)
-	await waitFor(() => expect(bounds()).toEqual(['', '', '', '', '']))
+	await waitFor(() => expect(bounds()).toEqual(['', '', '', '', '', '100']))
 })
 
 test('a forked universe cannot take over at all', async () => {
@@ -535,8 +542,8 @@ test.each([
 
 test('unpledged REP above the signed limit stays free instead of blocking the takeover', async () => {
 	const base = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
-	// The transfer is about 2.9 WETH, so the receiver needs about 32.4 REP: 31 pledged and part of the five it holds free.
-	const snapshot = { ...base, ownerPrincipalAttoRep: 36n * unit, ownerAccount: { ...base.ownerAccount, freeAttoRep: 5n * unit }, positions: base.positions.map(position => ({ ...position, rep: 31n * unit })) }
+	// The transfer is about 2.9 WETH, so the receiver needs about 27 REP: 26 pledged and part of the five it holds free.
+	const snapshot = { ...base, ownerPrincipalAttoRep: 31n * unit, ownerAccount: { ...base.ownerAccount, freeAttoRep: 5n * unit }, positions: base.positions.map(position => ({ ...position, rep: 26n * unit })) }
 	installTakeoverReader(snapshot)
 	const view = await renderTakeover(snapshot, idleActions)
 	const fields = [...view.container.querySelectorAll('input')]

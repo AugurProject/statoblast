@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { MAINNET_NETWORK_PROFILE } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { initialDeploymentDraft, parseDeploymentDraft, parseSecurityPoolCreationEconomics, securityPoolDeploymentReviewDescription } from '@zoltar/ui-statoblast-shared/features/security-pools/lib/creation.js'
-test('creation configures pool fees and minimums while health remains a personal setting', () => {
+test('creation configures pool fees and minimums and never an owner health setting', () => {
 	expect(parseSecurityPoolCreationEconomics(initialDeploymentDraft('0').economicsDraft)).toEqual({
 		annualFeeBps: 1000n,
 		minimumPurchaseFeeRawCollateral: 10n ** 15n,

@@ -47,11 +47,11 @@ export function capitalSnapshot(overrides: Partial<SecurityPoolAccountSnapshot> 
 		importing: false,
 		forkChoiceExported: false,
 		unclaimedRepairAuctionBids: 0n,
-		ownerAccount: { freeAttoRep: 0n, feesRawCollateral: unit, targetHealthFactorBps: 12_000n, positionId: 1n },
+		ownerAccount: { freeAttoRep: 0n, feesRawCollateral: unit, positionId: 1n },
 		positions: [{ id: 1n, owner, queued: false, rep: 30n * unit, commitment: 10n * unit, maxHealthyPrice: (28n * unit) / 10n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }],
 		ownerPrincipalAttoRep: 30n * unit,
 		ownerCommitmentRawCollateral: 10n * unit,
-		withdrawableAttoRep: (48n * unit) / 10n,
+		withdrawableAttoRep: (375n * unit) / 100n,
 		accruedFeesRawCollateral: unit,
 		economics: {
 			annualFeeBps: 1000n,

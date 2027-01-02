@@ -55,8 +55,7 @@ function depositCandidates(snapshot: EcosystemSnapshot, options: PlanningOptions
 			// Automatic deposits should fund at least one commitment. Explicit top-ups may be smaller.
 			const ceil = (value: bigint, divisor: bigint) => (value + divisor - 1n) / divisor
 			const base = ceil(amount(capital.minimumCommitmentRawCollateral) * amount(capital.conservativePrice), ONE_TOKEN)
-			const secured = ceil(base * amount(capital.securityMultiplierBps), 10_000n)
-			const required = ceil(secured * (amount(capital.targetHealthFactorBps) || 10_000n), 10_000n)
+			const required = ceil(base * amount(capital.securityMultiplierBps), 10_000n)
 			const minimum = options.operationInputs?.['amount'] !== undefined || required === 0n ? 1n : required
 			return { capital, spend: repSpend(snapshot, capital, options, depositCapital.id, minimum) }
 		})
@@ -88,7 +87,7 @@ export const depositCapital: OperationDefinition = {
 	classification: 'selectable',
 	ecosystem: 'statoblast',
 	risk: 'medium',
-	description: 'Deposits REP into the wallet’s security pool position, backing all its questions without changing the chosen health target.',
+	description: 'Deposits REP into the wallet’s security pool position, backing all its questions.',
 	discoveryInputs: ['security pool capital', 'wallet REP balances and underwriter ledger allowances'],
 	evaluate: (snapshot, options) => eligible(depositCandidates(snapshot, options).length > 0 ? undefined : 'No active security pool with spendable wallet REP'),
 	buildPlan(snapshot, options) {
@@ -201,61 +200,52 @@ export function capitalAction(kind: CapitalAction): OperationDefinition {
 	}
 }
 
-/** Invert the contract's three ceil divisions with floors, preserving its rounding. */
-function affordableCommitment(capital: SecurityPoolCapitalSnapshot, health: bigint, principal = amount(capital.principalAttoRep)) {
+/** Invert the contract's two ceil divisions with floors, preserving its rounding. */
+function affordableCommitment(capital: SecurityPoolCapitalSnapshot) {
 	const price = amount(capital.conservativePrice)
 	const multiplier = amount(capital.securityMultiplierBps)
 	if (price === 0n || multiplier === 0n) return 0n
-	return (((((principal * 10_000n) / health) * 10_000n) / multiplier) * 10n ** 18n) / price
+	return (((amount(capital.principalAttoRep) * 10_000n) / multiplier) * 10n ** 18n) / price
 }
 
-export function capitalPolicy(kind: 'commitment' | 'health'): OperationDefinition {
-	const id = `statoblast.capital.set-${kind}`
-	const method = kind === 'commitment' ? 'setCommitment' : 'setHealthTarget'
-	const label = kind === 'commitment' ? 'Set security pool commitment' : 'Set owner health target'
-	function candidates(snapshot: EcosystemSnapshot, options: PlanningOptions) {
-		return openCapital(snapshot, options).flatMap(capital => {
-			const fresh = capital.priceValid && amount(capital.priceValidUntil) > amount(snapshot.anchor.timestamp)
-			const health = amount(capital.targetHealthFactorBps) || 10_000n
-			if (kind === 'health') {
-				const target = inputInteger(options, 'healthFactorBps', health, 10_000n)
-				if (target === health || (amount(capital.commitmentRawCollateral) > 0n && target > health && (!fresh || affordableCommitment(capital, target, amount(capital.pledgedAttoRep)) < amount(capital.commitmentRawCollateral)))) return []
-				return [{ capital, value: target }]
-			}
-			if (capital.reductionPending) return []
-			const maximum = affordableCommitment(capital, health)
-			const minimum = amount(capital.minimumCommitmentRawCollateral)
-			const target = inputInteger(options, 'commitmentRawCollateral', minimum)
-			const current = amount(capital.commitmentRawCollateral)
-			if (target < current && current - target < minimum) return []
-			if (target === amount(capital.commitmentRawCollateral) || target === 0n || target < minimum || (target > amount(capital.commitmentRawCollateral) && (!fresh || target > maximum))) return []
-			return [{ capital, value: target }]
+function commitmentCandidates(snapshot: EcosystemSnapshot, options: PlanningOptions) {
+	return openCapital(snapshot, options).flatMap(capital => {
+		if (capital.reductionPending) return []
+		const fresh = capital.priceValid && amount(capital.priceValidUntil) > amount(snapshot.anchor.timestamp)
+		const minimum = amount(capital.minimumCommitmentRawCollateral)
+		const target = inputInteger(options, 'commitmentRawCollateral', minimum)
+		const current = amount(capital.commitmentRawCollateral)
+		if (target < current && current - target < minimum) return []
+		if (target === current || target === 0n || target < minimum || (target > current && (!fresh || target > affordableCommitment(capital)))) return []
+		return [{ capital, value: target }]
+	})
+}
+
+export const setCapitalCommitment: OperationDefinition = {
+	id: 'statoblast.capital.set-commitment',
+	label: 'Set security pool commitment',
+	method: 'setCommitment',
+	contract: 'SecurityPoolUnderwriterLedger',
+	classification: 'selectable',
+	ecosystem: 'statoblast',
+	risk: 'medium',
+	description: 'Sets the wallet’s security pool commitment to an amount its deposited REP fully backs.',
+	discoveryInputs: ['owner principal', 'fresh conservative price', 'reduction state'],
+	evaluate: (snapshot, options) => eligible(commitmentCandidates(snapshot, options).length > 0 ? undefined : 'No affordable security pool commitment change'),
+	buildPlan(snapshot, options) {
+		const candidate = choose(commitmentCandidates(snapshot, options), mixSeed(options.seed, setCapitalCommitment.id))
+		if (candidate === undefined) return undefined
+		const { capital, value } = candidate
+		const { label, method } = setCapitalCommitment
+		return planBase({
+			definitionId: setCapitalCommitment.id,
+			ecosystem: 'statoblast',
+			label,
+			metadata: { securityPool: capital.securityPool, universeId: capital.universeId, underwriterLedger: capital.underwriterLedger, value: value.toString() },
+			postconditions: [label],
+			risk: 'medium',
+			snapshot,
+			steps: [encodeStep({ abi: securityPoolUnderwriterLedgerAbi, args: [value], functionName: method, id: 'commitment', label, to: capital.underwriterLedger })],
 		})
-	}
-	return {
-		id,
-		label,
-		method,
-		contract: 'SecurityPoolUnderwriterLedger',
-		classification: 'selectable',
-		ecosystem: 'statoblast',
-		risk: 'medium',
-		description: kind === 'health' ? 'Sets the wallet’s own health target above the protocol floor.' : 'Sets the wallet’s security pool commitment within its chosen collateral target.',
-		discoveryInputs: ['owner principal and health', 'fresh conservative price', 'reduction state'],
-		evaluate: (snapshot, options) => eligible(candidates(snapshot, options).length > 0 ? undefined : 'No affordable security pool policy change'),
-		buildPlan(snapshot, options) {
-			const candidate = choose(candidates(snapshot, options), mixSeed(options.seed, id))
-			if (candidate === undefined) return undefined
-			return planBase({
-				definitionId: id,
-				ecosystem: 'statoblast',
-				label,
-				metadata: { securityPool: candidate.capital.securityPool, universeId: candidate.capital.universeId, underwriterLedger: candidate.capital.underwriterLedger, value: candidate.value.toString() },
-				postconditions: [label],
-				risk: 'medium',
-				snapshot,
-				steps: [encodeStep({ abi: securityPoolUnderwriterLedgerAbi, args: [candidate.value], functionName: method, id: kind, label, to: candidate.capital.underwriterLedger })],
-			})
-		},
-	}
+	},
 }

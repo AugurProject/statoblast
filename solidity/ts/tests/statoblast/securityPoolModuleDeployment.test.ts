@@ -146,14 +146,12 @@ describe('Statoblast: production security pool module deployment', () => {
 		await fixture.deposit()
 		expect(await client.readContract({ abi: capitalArtifact.abi, address: secondCapital, functionName: 'totalFreeAttoRep' })).toBe(0n)
 		await fixture.deposit(200n, client, second)
-		await client.writeContract({ abi: capitalArtifact.abi, address: firstCapital, functionName: 'setHealthTarget', args: [15_000n] }).then(hash => client.waitForTransactionReceipt({ hash }))
 		const firstOwner = await client.readContract({ abi: capitalArtifact.abi, address: firstCapital, functionName: 'ownerAccount', args: [client.account.address] })
 		const secondOwner = await client.readContract({ abi: capitalArtifact.abi, address: secondCapital, functionName: 'ownerAccount', args: [client.account.address] })
-		expect(firstOwner.targetHealthFactorBps).toBe(15_000n)
-		expect(secondOwner.targetHealthFactorBps).not.toBe(15_000n)
+		expect(firstOwner.freeAttoRep).not.toBe(200n)
 		expect(secondOwner.freeAttoRep).toBe(200n)
 		const lifecycle = await client.readContract({ abi: capitalArtifact.abi, address: firstCapital, functionName: 'underwriterOperationsDelegate' })
-		await expect(client.writeContract({ abi: lifecycleArtifact.abi, address: lifecycle, functionName: 'setHealthTarget', args: [client.account.address, 15_000n] })).rejects.toThrow('Only capital delegatecall')
+		await expect(client.writeContract({ abi: lifecycleArtifact.abi, address: lifecycle, functionName: 'claimEarnings', args: [client.account.address, client.account.address] })).rejects.toThrow('Only capital delegatecall')
 	})
 
 	test('setup binds module clones correctly and all deployed modules fit the EIP-170 runtime limit', async () => {

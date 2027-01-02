@@ -39,7 +39,6 @@ const positionStates = [
 		withdrawableAttoRep: '0',
 		freeAttoRep: '0',
 		pledgedAttoRep: rep(12_350n),
-		targetHealthFactorBps: '12000',
 		unclaimedFeesRawCollateral: '1500000',
 		requiredAttoRep: rep(14_250n),
 		healthFactorBps: '8666',
@@ -57,7 +56,6 @@ const positionStates = [
 		withdrawableAttoRep: rep(250n),
 		freeAttoRep: '0',
 		pledgedAttoRep: rep(13_000n),
-		targetHealthFactorBps: '11000',
 		unclaimedFeesRawCollateral: '0',
 		requiredAttoRep: rep(11_400n),
 		healthFactorBps: '11403',
@@ -68,7 +66,7 @@ const positionStates = [
 		belowLiquidationPrice: false,
 		takeoverPreconditionsMet: false,
 	}),
-	ownerState(idle, { positionId: '0', principalAttoRep: rep(700n), commitmentRawCollateral: '0', withdrawableAttoRep: rep(700n), freeAttoRep: rep(700n), pledgedAttoRep: '0', targetHealthFactorBps: '10000', unclaimedFeesRawCollateral: '0' }),
+	ownerState(idle, { positionId: '0', principalAttoRep: rep(700n), commitmentRawCollateral: '0', withdrawableAttoRep: rep(700n), freeAttoRep: rep(700n), pledgedAttoRep: '0', unclaimedFeesRawCollateral: '0' }),
 ]
 
 const risks = positionStates.map(state => {
@@ -179,7 +177,7 @@ export const demoCapitalDetail = (ledger: string, owner: string, blockNumber: st
 				...demoLiquidations(blockNumber).filter(item => item.source_owner === position.owner_address || item.receiver_owner === position.owner_address || item.event_data['sponsor'] === position.owner_address),
 				event('RepairAuctionBidIsolated', 3, { bidder: position.owner_address, bidId: '4', positionId: '13' }),
 				event('EarningsClaimed', 2, { owner: position.owner_address, amountRawCollateral: '2500000' }),
-				event('CommitmentAuthorized', 1, { owner: position.owner_address, positionId: position.read_result['positionId'], rep: rep(12_650n), commitment: usdcUnits(100n), targetHealthFactorBps: '12000' }),
+				event('CommitmentAuthorized', 1, { owner: position.owner_address, positionId: position.read_result['positionId'], rep: rep(12_650n), commitment: usdcUnits(100n) }),
 				event('PrincipalDeposited', 0, { owner: position.owner_address, amountAttoRep: rep(12_650n) }),
 			],
 			limit: 100,

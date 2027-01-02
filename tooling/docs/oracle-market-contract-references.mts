@@ -1,7 +1,7 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const oracleMarketContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: '2e2eabd197a3e9f794b5ed5842a9caba3a4f5c2d0b3e56a49368923b08406183',
+		compiledAbiFingerprint: '3617c241142a9f8f514eca4de121a7563e3132fefc826ca2086dfce7a798447d',
 		name: 'SharedPoolPriceFeed',
 		purpose: 'Canonical REP/collateral reporting and price source for every question in one security pool and universe.',
 		readAbiFingerprint: '9f1a3da16e2812950a3bfdee8ea9732c745cfccae536e28e417a7c43ce58ffcd',

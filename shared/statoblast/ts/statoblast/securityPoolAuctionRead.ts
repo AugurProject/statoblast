@@ -7,7 +7,7 @@ const abi = parseAbi([
 	'function ownerCollateral(address ledger,address holder) view returns (uint256 principal,uint256 commitment,uint256 withdrawable)',
 	'function isPriceValid() view returns (bool)',
 	'function isolatedBidPosition(uint256 bidId) view returns (uint96)',
-	'function ownerAccount(address owner) view returns ((uint256 freeAttoRep,uint256 feesRawCollateral,uint256 targetHealthFactorBps,uint96 positionId) account)',
+	'function ownerAccount(address owner) view returns ((uint256 freeAttoRep,uint256 feesRawCollateral,uint96 positionId) account)',
 	'function liquidationStarted(uint96 id) view returns (uint48)',
 	'function lens() view returns (address)',
 	'function collateralToken() view returns (address)',
@@ -121,10 +121,10 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 	return { ...base, auction }
 
 	async function winningClaimState() {
-		const account = decodeFields(await read(underwriterLedger, 'ownerAccount', [bidder]), ['freeAttoRep', 'feesRawCollateral', 'targetHealthFactorBps', 'positionId'], 'Invalid bidder position data.')
-		const id = decodeUint(account[3], 'Bidder position', 96)
+		const account = decodeFields(await read(underwriterLedger, 'ownerAccount', [bidder]), ['freeAttoRep', 'feesRawCollateral', 'positionId'], 'Invalid bidder position data.')
+		const id = decodeUint(account[2], 'Bidder position', 96)
 		const liquidating = id !== 0n && decodeUint(await read(underwriterLedger, 'liquidationStarted', [id]), 'Liquidation start', 48) !== 0n
-		return { id, free: decodeUint(account[0], 'Free REP'), target: decodeUint(account[2], 'Health target'), mergeReason: liquidating ? 'Winning lots cannot merge until your liquidation ends.' : undefined }
+		return { id, free: decodeUint(account[0], 'Free REP'), mergeReason: liquidating ? 'Winning lots cannot merge until your liquidation ends.' : undefined }
 	}
 
 	async function readPrimary(lens: Address) {
@@ -247,8 +247,8 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			if (!existing.valid) return { claimBlocked: 'A fresh price is needed to merge this bid.' }
 			// Only pledged REP counts. Round each step up as in requiredRepOf.
 			const value = ceilDiv((existing.commitment + commitment) * existing.price, 10n ** 18n)
-			const required = ceilDiv(ceilDiv(value * terms.securityMultiplierBps, 10_000n) * (account.target || 10_000n), 10_000n)
-			if (existing.principal - account.free + rep < required) return { claimBlocked: 'The combined position needs more pledged REP to meet your health target.' }
+			const required = ceilDiv(value * terms.securityMultiplierBps, 10_000n)
+			if (existing.principal - account.free + rep < required) return { claimBlocked: 'The combined position needs more pledged REP to be fully backed.' }
 			return { repeatClaim: 'merge' }
 		}
 

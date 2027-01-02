@@ -67,7 +67,7 @@ for (const viewport of qaViewports) {
 				expect(events).toContain('bid 4 held separately in position 13 during liquidation')
 				// The page is scoped to one ledger, so its rows do not repeat the universe.
 				expect(events).not.toContain('universe 0')
-				expect(events).toContain('position 7 · 12,650 REP backing 100 USDC · target health 120%')
+				expect(events).toContain('position 7 · 12,650 REP backing 100 USDC')
 				expect(events).toContain('Principal deposit')
 				expect(events).toContain('Earnings claim')
 				expect(events).toContain('2.5 USDC')

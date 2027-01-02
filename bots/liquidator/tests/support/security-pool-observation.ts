@@ -61,7 +61,7 @@ export function securityPoolObservation(): SecurityPoolObservation {
 			frozen: false,
 			importing: false,
 			forkChoiceExported: false,
-			ownerAccount: { freeAttoRep: 0n, feesRawCollateral: 0n, targetHealthFactorBps: 15_000n, positionId: 0n },
+			ownerAccount: { freeAttoRep: 0n, feesRawCollateral: 0n, positionId: 0n },
 			positions: [],
 			ownerPrincipalAttoRep: 0n,
 			ownerCommitmentRawCollateral: 0n,

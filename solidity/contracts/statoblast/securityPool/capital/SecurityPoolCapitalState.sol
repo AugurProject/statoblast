@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 import { ICapitalFeeStreams, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
@@ -19,7 +18,8 @@ abstract contract SecurityPoolCapitalState {
 	struct TakeoverBounds {
 		uint256 maximumOwnerPrincipal;
 		uint256 maximumOwnerCommitment;
-		uint256 expectedTargetHealthFactorBps;
+		/// @dev Health the receiver's position must have afterwards, in basis points of the required REP. At least 10,000 (100%).
+		uint256 minimumHealthBps;
 		uint256 expectedAcceptedPriceEpoch;
 	}
 
@@ -32,10 +32,9 @@ abstract contract SecurityPoolCapitalState {
 
 	// The ledger and its underwriter operations delegate share these events: the delegate
 	// emits them in the ledger's context, and the ledger's ABI carries them.
-	event HealthTargetSet(address indexed owner, uint256 targetHealthFactorBps);
 	event PrincipalWithdrawn(address indexed owner, address indexed recipient, uint256 amountAttoRep);
 	event EarningsClaimed(address indexed owner, uint256 amountRawCollateral);
-	event CommitmentAuthorized(address indexed owner, uint96 indexed positionId, uint256 rep, uint256 commitment, uint256 targetHealthFactorBps);
+	event CommitmentAuthorized(address indexed owner, uint96 indexed positionId, uint256 rep, uint256 commitment);
 	/// @dev Claiming a winning auction bid pledged the owner's free REP. Only the owner's own claim does this.
 	event FreePrincipalPledged(address indexed owner, uint96 indexed positionId, uint256 amountAttoRep, uint256 rep, uint256 commitment);
 	event CapitalPriceAccepted(uint256 price, uint48 validUntil);
@@ -58,7 +57,6 @@ abstract contract SecurityPoolCapitalState {
 	struct Owner {
 		uint256 freeAttoRep;
 		uint256 feesRawCollateral;
-		uint256 targetHealthFactorBps;
 		uint96 positionId;
 	}
 
@@ -159,10 +157,6 @@ abstract contract SecurityPoolCapitalState {
 		(uint256 collateralFees, uint256 commitment) = commitmentIndex.claim(id);
 		account.feesRawCollateral += collateralFees;
 		if (commitment == 0) account.positionId = 0;
-	}
-
-	function _target(Owner storage owner) internal view returns (uint256) {
-		return owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 	}
 
 	/// @dev Settlement holds all fee cash and pays the recipient from what it owes this ledger.

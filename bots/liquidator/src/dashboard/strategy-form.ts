@@ -48,14 +48,14 @@ function healthPercent(value: string) {
 	return Number.isFinite(basisPoints) ? `${(basisPoints / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}%` : '—'
 }
 
-/** Summarizes the receiver health thresholds the strategy form currently holds. */
+/** Explains the minimum health the strategy form currently holds. */
 export function updateHealthPolicyPreview(elements: DashboardElements) {
 	const strategyInput = (name: string) => {
 		const field = elements.strategyForm.elements.namedItem(name)
 		return field instanceof HTMLInputElement ? field.value.trim() : ''
 	}
-	const target = healthPercent(strategyInput('targetHealthFactorBps'))
-	elements.healthPolicyPreview.textContent = `Receiver health target ${target}; the on-chain target must match before a takeover.`
+	const minimum = healthPercent(strategyInput('targetHealthFactorBps'))
+	elements.healthPolicyPreview.textContent = `The bot keeps its position at ${minimum} health or higher after a takeover.`
 }
 
 /** Reads the edited policy over the saved one, so settings without a form field keep their saved values instead of defaults. */

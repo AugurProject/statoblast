@@ -197,7 +197,6 @@ describe('Statoblast: production bounded takeover gas', () => {
 				await importOwners(fixture, count, alternating, BigInt(count) * 20n * E, shared ? BigInt(count) * 10n ** 12n : 0n)
 				await fixture.fundOwners()
 				await fixture.deposit(1, 100n * E)
-				await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [15_000n] }))
 				await fundHistoricalFees(fixture, count, alternating)
 				const price = (alternating ? 2n : 3n) * E
 				await fixture.price(price)
@@ -210,9 +209,9 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const epoch = await readLedgerPrice(buyer, fixture.capital.address, 'epoch')
 				const started = await buyer.readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 				// Match the bot's full-source path: no spare commitment for a removal,
-				// an empty funded receiver, matching target, and a fully earned takeover reward.
+				// an empty funded receiver, and a fully earned takeover reward.
 				expect(before.commitment).toBe(demand)
-				expect(owner).toMatchObject({ positionId: 0n, freeAttoRep: 100n * E, targetHealthFactorBps: 15_000n })
+				expect(owner).toMatchObject({ positionId: 0n, freeAttoRep: 100n * E })
 				expect(source.maxHealthyPrice).toBeLessThan(price)
 				expect(started).toBeGreaterThan(0n)
 				expect((await buyer.getBlock()).timestamp - started).toBeGreaterThanOrEqual(7200n)
@@ -227,7 +226,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 						{
 							maximumOwnerPrincipal: owner.freeAttoRep + source.rep,
 							maximumOwnerCommitment: source.commitment,
-							expectedTargetHealthFactorBps: owner.targetHealthFactorBps,
+							minimumHealthBps: 15_000n,
 							expectedAcceptedPriceEpoch: epoch,
 						},
 					],

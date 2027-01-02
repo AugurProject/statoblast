@@ -24,8 +24,7 @@ type SecurityPoolAuctionBidTerms = { lots: bigint; minimumAttoRepPerLot: bigint 
 
 /**
  * Every bid funds only the exact collateral lots. Winning lots join the bidder's own
- * capital account; the owner chooses a health target there after the auction. No price
- * is checked: the REP a lot receives may be worth less than the lot costs.
+ * capital account. No price is checked: the REP a lot receives may be worth less than the lot costs.
  */
 export function quoteSecurityPoolAuctionBid(snapshot: SecurityPoolAuctionSnapshot, terms: SecurityPoolAuctionBidTerms) {
 	const auction = requireAuction(snapshot)

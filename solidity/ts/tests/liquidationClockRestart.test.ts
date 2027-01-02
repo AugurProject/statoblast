@@ -37,7 +37,7 @@ const ownerLoss = async (restart: boolean) => {
 	if (restart) {
 		const sender = f.client(SECOND_ADDRESS)
 		const epoch = await client.readContract({ ...f.commitments, functionName: 'latestObservationEpoch' })
-		const bounds = { maximumOwnerPrincipal: MAX, maximumOwnerCommitment: MAX, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch }
+		const bounds = { maximumOwnerPrincipal: MAX, maximumOwnerCommitment: MAX, minimumHealthBps: 10_000n, expectedAcceptedPriceEpoch: epoch }
 		await writeContractAndWait(sender, () => sender.sendTransaction(buildSecurityPoolCapitalTakeOverWithBoundsRequest({ owner: sender.account.address, underwriterLedger: f.capital.address, positionId: id, commitment: unit, minimumTakeoverReward: 0n, maximumOwnAttoRep: 500n * unit, bounds })))
 	}
 	const pledged = (await f.position(id)).rep
