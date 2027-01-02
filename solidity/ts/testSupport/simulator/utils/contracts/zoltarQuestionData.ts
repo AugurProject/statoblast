@@ -1,9 +1,26 @@
 import { formatDistribution } from '@zoltar/zoltar-shared/questions/constantSum'
 import { formatScalarOutcomeIndexLabel, getScalarDisplayValue } from '@zoltar/zoltar-shared/questions/scalarOutcome'
 import type { ZoltarQuestionData } from '@zoltar/zoltar-shared/questions/questionId'
-import { ZoltarQuestionData_ZoltarQuestionData } from '../../../../types/contractArtifact'
+import { encodeDeployData, getCreate2Address, toHex } from '@zoltar/core-shared/evm/ethereum'
+import { ZoltarAnswerReader_ZoltarAnswerReader, ZoltarQuestionData_ZoltarQuestionData } from '../../../../types/contractArtifact'
+import { addressString } from '../bigint'
 import { type ReadClient, type WriteClient, writeContractAndWait } from '../clients'
+import { PROXY_DEPLOYER_ADDRESS } from '../constants'
+import { once } from '../once'
+import { contractExists, ensureProxyDeployerDeployed } from '../utilities'
 import { getInfraContractAddresses } from './deployStatoblast'
+
+const answerReaderInitCode = once(() => encodeDeployData({ abi: ZoltarAnswerReader_ZoltarAnswerReader.abi, bytecode: `0x${ZoltarAnswerReader_ZoltarAnswerReader.evm.bytecode.object}`, args: [getInfraContractAddresses().zoltarQuestionData] }))
+
+/** The reader at the address that the shared proxy deployer gives it. No app or deployment plan deploys it. */
+export const getAnswerReader = once(() => ({ abi: ZoltarAnswerReader_ZoltarAnswerReader.abi, address: getCreate2Address({ from: addressString(PROXY_DEPLOYER_ADDRESS), salt: toHex(0, { size: 32 }), bytecode: answerReaderInitCode() }) }))
+
+export const ensureAnswerReaderDeployed = async (client: WriteClient) => {
+	await ensureProxyDeployerDeployed(client)
+	if (await contractExists(client, getAnswerReader().address)) return
+	const hash = await client.sendTransaction({ to: addressString(PROXY_DEPLOYER_ADDRESS), data: answerReaderInitCode() })
+	await client.waitForTransactionReceipt({ hash })
+}
 
 /** Categorical test question with empty metadata that opens immediately and ends at `endTime`. */
 export const makeQuestion = (title: string, endTime = 0n): ZoltarQuestionData => ({
@@ -51,7 +68,7 @@ export const isMalformedAnswerOption = async (client: ReadClient, questionId: bi
 		args: [questionId, answer],
 	})
 
-export const getScalarValue = async (client: ReadClient, questionId: bigint, answer: bigint) => await client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: getInfraContractAddresses().zoltarQuestionData, functionName: 'getScalarValue', args: [questionId, answer] })
+export const getScalarValue = async (client: ReadClient, questionId: bigint, answer: bigint) => await client.readContract({ ...getAnswerReader(), functionName: 'getScalarValue', args: [questionId, answer] })
 
 export async function readAnswerLabel(client: ReadClient, questionId: bigint, answer: bigint) {
 	if (await isMalformedAnswerOption(client, questionId, answer)) return 'Malformed'

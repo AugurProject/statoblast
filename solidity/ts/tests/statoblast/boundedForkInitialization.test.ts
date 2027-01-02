@@ -98,9 +98,9 @@ describe('Statoblast: bounded fork initialization', () => {
 			await writeContractAndWait(owner(), () => owner().writeContract({ abi: poolArtifact.abi, address: parent, functionName: 'depositWalletRepToEscalationGame', args: [outcome, 2n * 10n ** 18n * BigInt(outcome + 1)] }))
 		}
 		const parentGame = await getQuestionLedgersEscalationGame(owner(), parent)
-		// The installed carry is three totals and three balances whatever the parent's deposit history.
+		// The installed carry is three balances whatever the parent's deposit history.
 		const parentStates = await Promise.all(outcomes.map(outcome => getEscalationGameOutcomeState(owner(), parentGame, outcome)))
-		const parentCarryTotals = await owner().readContract({ abi: gameArtifact.abi, address: parentGame, functionName: 'getCarryTotalsAttoRep' })
+		const parentBalances = await owner().readContract({ abi: gameArtifact.abi, address: parentGame, functionName: 'getOutcomeBalancesAttoRep' })
 		await approveToken(owner(), getRepTokenAddress(base.genesisUniverse), getZoltarAddress())
 		await forkUniverse(owner(), base.genesisUniverse, base.questionId)
 		const forkTime = (await getUniverseData(owner(), base.genesisUniverse)).forkTime
@@ -212,7 +212,7 @@ describe('Statoblast: bounded fork initialization', () => {
 		expect(await getSystemState(owner(), child)).toBe(SystemState.Operational)
 		expect(await owner().readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'sourceGame' })).not.toBe(zeroAddress)
 		expect(await owner().readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'sourceGame' })).toBe(parentGame)
-		expect(await owner().readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getCarryTotalsAttoRep' })).toEqual(parentCarryTotals)
+		expect(await owner().readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getOutcomeBalancesAttoRep' })).toEqual(parentBalances)
 		const { activatedAt, stage } = await owner().readContract({ ...(await forkCoordinatorOf(owner(), fixture.securityPool)), functionName: 'getBranchStatus', args: [childUniverse] })
 		// The inherited game resumes once its branch is operational.
 		expect(stage).toBe(3n)
@@ -221,7 +221,6 @@ describe('Statoblast: bounded fork initialization', () => {
 			const state = await getEscalationGameOutcomeState(owner(), childGame, outcome)
 			const expected = parentStates[index]
 			if (expected === undefined) throw new Error('Missing parent outcome state')
-			expect(parentCarryTotals.at(index)).toBe(state.inheritedUnresolvedTotalAttoRep)
 			expect(state.depositCount).toBe(0n)
 			expect(state.balanceAttoRep).toBe(expected.balanceAttoRep)
 		}

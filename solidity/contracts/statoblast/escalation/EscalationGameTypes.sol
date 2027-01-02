@@ -23,18 +23,12 @@ struct OutcomeState {
 	// Cumulative resolution balance: full inherited fork-time balance in continuation games plus accepted
 	// local deposits. Claims and settlement do not reduce it.
 	uint256 balanceAttoRep;
-	// Unclaimed principal of deposits carried from ancestor games, copied at the fork (continuations only).
-	uint256 inheritedUnresolvedTotalAttoRep;
-	// Unconsumed principal of this game's own deposits.
-	uint256 localUnresolvedTotalAttoRep;
 	// This game's own deposits in arrival order.
 	Deposit[] deposits;
 }
 
 struct OutcomeStateView {
 	uint256 balanceAttoRep;
-	uint256 inheritedUnresolvedTotalAttoRep;
-	uint256 localUnresolvedTotalAttoRep;
 	uint256 depositCount;
 }
 

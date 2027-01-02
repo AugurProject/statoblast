@@ -17,6 +17,7 @@ import { getInfraContractAddresses } from '../../testSupport/simulator/utils/con
 import { addRepToMigrationBalance, splitMigrationRep, forkUniverse, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { readUnclaimedPrincipal } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 describe('Statoblast: security pool reporting carry and atomic claims', () => {
@@ -65,7 +66,7 @@ describe('Statoblast: security pool reporting carry and atomic claims', () => {
 			wallets: await Promise.all([owner, fixture.other()].map(sender => getERC20Balance(owner, getRepTokenAddress(universe), sender.account.address))),
 			escrow: game === zeroAddress ? 0n : await owner.readContract({ abi: reporterArtifact.abi, address: ledger, functionName: 'balanceOfGame', args: [game] }),
 			custody: await getERC20Balance(owner, getRepTokenAddress(universe), ledger),
-			carry: game === zeroAddress ? undefined : await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'getCarryTotalsAttoRep' }),
+			unclaimed: game === zeroAddress ? undefined : await Promise.all([0, 1, 2].map(outcome => readUnclaimedPrincipal(owner, game, outcome))),
 			deposits: game === zeroAddress ? undefined : await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'getDeposits', args: [1, 0n, 10n] }),
 		}
 	}
@@ -158,11 +159,11 @@ describe('Statoblast: security pool reporting carry and atomic claims', () => {
 		const source = await prepareReports()
 		const child = await activate(sourcePool(), fixture.base.genesisUniverse, 1, true)
 		await deposit(owner, child.pool, 1, 30n * unit, child.universe)
-		const childTotals = await owner.readContract({ abi: gameArtifact.abi, address: child.game, functionName: 'getCarryTotalsAttoRep' })
+		const childBalances = await owner.readContract({ abi: gameArtifact.abi, address: child.game, functionName: 'getOutcomeBalancesAttoRep' })
 		const grandchild = await activate(child.pool, child.universe)
-		expect(await owner.readContract({ abi: gameArtifact.abi, address: grandchild.game, functionName: 'getCarryTotalsAttoRep' })).toEqual(childTotals)
+		expect(await owner.readContract({ abi: gameArtifact.abi, address: grandchild.game, functionName: 'getOutcomeBalancesAttoRep' })).toEqual(childBalances)
 		// Two root reports and one child-local report on Yes, still held by the games that took them.
-		expect(childTotals[1]).toBe(130n * unit)
+		expect(childBalances[1]).toBe(130n * unit)
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: child.game, functionName: 'getDepositCount', args: [1] })).toBe(1n)
 		await finalize(grandchild.game)
 		const before = await state(grandchild.pool, grandchild.universe)

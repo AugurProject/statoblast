@@ -340,8 +340,8 @@ test('a settlement above the report base-fee ceiling is recorded as deferred', a
 })
 
 test.each([
-	[5, 'Report stale'],
-	[3, 'Report uneconomic'],
+	[4, 'Report stale'],
+	[2, 'Report uneconomic'],
 ] as const)('journals a finalized report rejection with no operations (%i: %s)', async (reasonCode, reason) => {
 	const directory = await mkdtemp(join(tmpdir(), 'report-rejection-'))
 	try {

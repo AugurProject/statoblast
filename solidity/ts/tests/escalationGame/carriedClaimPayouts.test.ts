@@ -6,7 +6,7 @@ import { DAY, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants
 import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
-import { depositIdOf, getEscrowedRepByVault, readCarryTotal, readEscalationGameEndDate, readIsDepositConsumed } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { depositIdOf, getEscrowedRepByVault, readUnclaimedPrincipal, readEscalationGameEndDate, readIsDepositConsumed } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as proofLedgerArtifact } from '../../types/contractArtifact'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
@@ -82,8 +82,8 @@ describe('Escalation Game: carried claim payouts', () => {
 		await claimCarried(child, parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
 
 		assert.ok((await getERC20Balance(client, getRepTokenAddress(0n), client.account.address)) > winnerBalanceBefore, 'the looked-up winner should be paid from aggregate child REP')
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n, 'the winning claim should consume its liability')
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.No), 0n, 'the losing outcome should terminate without per-deposit claims')
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n, 'the winning claim should consume its liability')
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.No), 0n, 'the losing outcome should terminate without per-deposit claims')
 
 		const residualRep = await readBacking(child.escalationGameAddress)
 		assert.ok(residualRep > 0n, 'three nonzero outcome buckets should leave terminal losing carry after the winner is paid')
@@ -109,10 +109,10 @@ describe('Escalation Game: carried claim payouts', () => {
 		await mockWindow.setTime((await readEscalationGameEndDate(client, child.escalationGameAddress)) + DAY)
 		await drainReporterCustody(child.testQuestionLedgerAddress, child.escalationGameAddress)
 		await fundEscalationGame(child.escalationGameAddress, 148n * reportBond)
-		const yesCarryBefore = await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes)
+		const yesCarryBefore = await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.Yes)
 		const walletBefore = await getERC20Balance(client, getRepTokenAddress(0n), client.account.address)
 		await assert.rejects(claimCarried(child, parent.escalationGameAddress, QuestionOutcome.Yes, 0n), /Winner reserve underfunded/)
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), yesCarryBefore, 'failed funding check must not consume the deposit')
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.Yes), yesCarryBefore, 'failed funding check must not consume the deposit')
 		assert.strictEqual(await readIsDepositConsumed(client, child.escalationGameAddress, depositIdOf(parent.escalationGameAddress, QuestionOutcome.Yes, 0n)), false, 'failed funding check must not record the deposit as consumed')
 		assert.strictEqual(await getERC20Balance(client, getRepTokenAddress(0n), client.account.address), walletBefore, 'failed funding check must not pay the winner')
 		// The winners are owed their 400 bonds, 60% of the 320-bond binding capital as reward and 40% as the burn: 720 bonds.
@@ -120,7 +120,7 @@ describe('Escalation Game: carried claim payouts', () => {
 		await claimCarried(child, parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
 		assert.strictEqual(await readBacking(child.escalationGameAddress), 540n * reportBond, 'the claim spends its 148-bond payout and 32-bond burn')
 		assert.strictEqual(await readGame(child.escalationGameAddress, 'winningReserveAttoRep'), 540n * reportBond, 'the remaining winner stays fully reserved')
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.No), 0n, 'the first claim retires all losing principal')
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.No), 0n, 'the first claim retires all losing principal')
 	})
 
 	test('losing carried claims are unnecessary and cannot drain aggregate backing', async () => {
@@ -132,7 +132,7 @@ describe('Escalation Game: carried claim payouts', () => {
 		const walletBalanceBefore = await getERC20Balance(client, getRepTokenAddress(0n), client.account.address)
 		await assert.rejects(claimCarried(child, parent.escalationGameAddress, QuestionOutcome.Yes, 0n), /Not winning outcome/)
 		assert.strictEqual(await getERC20Balance(client, getRepTokenAddress(0n), client.account.address), walletBalanceBefore, 'a losing claim must not transfer REP')
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n, 'the losing inherited outcome should already be terminal')
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n, 'the losing inherited outcome should already be terminal')
 	})
 
 	test('carried winner payout applies the inherited reward schedule in child REP', async () => {
@@ -154,11 +154,11 @@ describe('Escalation Game: carried claim payouts', () => {
 		for (let ownerIndex = 1; ownerIndex <= 9; ownerIndex++) {
 			await depositOnOutcome(source.testQuestionLedgerAddress, addressString(0x0000000000030000000000000000000000000000n + BigInt(ownerIndex)), QuestionOutcome.Yes, ownerIndex === 1 ? 2n * reportBond : reportBond)
 		}
-		const sourceCarryTotal = await readCarryTotal(client, source.escalationGameAddress, QuestionOutcome.Yes)
+		const sourceCarryTotal = await readUnclaimedPrincipal(client, source.escalationGameAddress, QuestionOutcome.Yes)
 
 		const child = await deployForkContinuationEscalationGame(0n, { source: source.escalationGameAddress })
 		await resumeEscalationFromFork(child.escalationGameAddress)
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), sourceCarryTotal)
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.Yes), sourceCarryTotal)
 		assert.strictEqual(await readDepositCount(child.escalationGameAddress, QuestionOutcome.Yes), 0n, 'carried deposits stay in the source game')
 	})
 

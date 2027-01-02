@@ -17,7 +17,7 @@ const policy = {
 	coordinator,
 	disputeDelay: 60n,
 	feePercentage: 10_000n,
-	flags: OPEN_ORACLE_FLAG_TIME_TYPE | OPEN_ORACLE_FLAG_TRACK_DISPUTES | OPEN_ORACLE_FLAG_STORE_ALL,
+	flags: OPEN_ORACLE_FLAG_TIME_TYPE | OPEN_ORACLE_FLAG_STORE_ALL,
 	multiplier: 140n,
 	openOracle,
 	protocolFee: 20_000n,
@@ -40,7 +40,7 @@ const report = {
 		flags: policy.flags,
 		lastReportOppoTime: 99n,
 		multiplier: policy.multiplier,
-		numReports: 2n,
+		numReports: 0n,
 		protocolFee: policy.protocolFee,
 		protocolFeeRecipient: policy.protocolFeeRecipient,
 		reportTimestamp: 100n,
@@ -93,10 +93,10 @@ describe('trusted coordinator game policy', () => {
 		expect(gamePolicyMismatch(report, [policy], openOracle)).toBeUndefined()
 	})
 
-	test('accepts coordinator flag templates 6 and 7 while rejecting every unexpected optional bit', () => {
+	test('accepts coordinator flag templates 4 and 5 while rejecting every unexpected optional bit', () => {
 		const blockPolicy = {
 			...policy,
-			flags: OPEN_ORACLE_FLAG_TRACK_DISPUTES | OPEN_ORACLE_FLAG_STORE_ALL,
+			flags: OPEN_ORACLE_FLAG_STORE_ALL,
 			settlementTime: 480n,
 		}
 		const blockReport = {
@@ -106,7 +106,7 @@ describe('trusted coordinator game policy', () => {
 		expect(gamePolicyMismatch(report, [policy], openOracle)).toBeUndefined()
 		expect(gamePolicyMismatch(blockReport, [blockPolicy], openOracle)).toBeUndefined()
 
-		for (const optionalFlag of [OPEN_ORACLE_FLAG_STORE_SETTLEMENT_ELIGIBILITY, OPEN_ORACLE_FLAG_FEES_ONLY_AT_HALT, OPEN_ORACLE_FLAG_FLEXIBLE_ESCALATION]) {
+		for (const optionalFlag of [OPEN_ORACLE_FLAG_TRACK_DISPUTES, OPEN_ORACLE_FLAG_STORE_SETTLEMENT_ELIGIBILITY, OPEN_ORACLE_FLAG_FEES_ONLY_AT_HALT, OPEN_ORACLE_FLAG_FLEXIBLE_ESCALATION]) {
 			expect(gamePolicyMismatch({ ...report, game: { ...report.game, flags: report.game.flags | optionalFlag } }, [policy], openOracle)).toBe('Flags differs from the approved coordinator template')
 			expect(gamePolicyMismatch({ ...blockReport, game: { ...blockReport.game, flags: blockReport.game.flags | optionalFlag } }, [blockPolicy], openOracle)).toBe('Flags differs from the approved coordinator template')
 		}

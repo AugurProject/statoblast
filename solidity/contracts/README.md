@@ -2,7 +2,7 @@
 
 The production contracts keep stable source paths because paths participate in artifact identities, deployment tooling, and documentation links.
 
-- Root contracts own Zoltar universe identity, REP, common token interfaces, and deployment-status primitives.
+- Root contracts own Zoltar universe identity, REP, common token interfaces, and deployment-status primitives. `ZoltarAnswerReader` is a standalone read-only helper that decodes and encodes answers; no protocol contract imports it.
 - `statoblast/` owns QuestionLedger settlement, reporting, escalation, migration, auctions, shares, and its public interfaces.
 - `trading/` is an optional subsystem. It consumes Statoblast through `statoblast/interfaces`, the shared outcome type, and the already-vendored math library; Statoblast core never depends on Trading.
 - `chaos/` holds `GenesisUniswapV3Seeder`, the Uniswap V3 seeding helper that the testnet chaos bot deploys. No protocol contract imports it.

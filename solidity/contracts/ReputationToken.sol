@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { DecimalStrings } from './DecimalStrings.sol';
+import { UintStrings } from './UintStrings.sol';
 import { ERC20 } from './ERC20.sol';
 
 /// @notice Represents REP in a child universe.
@@ -29,7 +29,7 @@ contract ReputationToken is ERC20 {
 		// Once-only initialization relies on that call path; this function has no separate guard.
 		universeId = universeId_;
 		repNumber = repNumber_;
-		string memory number = DecimalStrings.toString(repNumber_);
+		string memory number = UintStrings.toString(repNumber_);
 		_name = string.concat('Augur Reputation ', number);
 		_symbol = string.concat('REP', number);
 		totalTheoreticalSupplyAttoRep = totalTheoreticalSupplyAttoRep_;

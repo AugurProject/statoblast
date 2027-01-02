@@ -8,7 +8,7 @@ import { TEST_ADDRESSES, MAX_UINT256 } from '../testSupport/simulator/utils/cons
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 import { ReputationToken_ReputationToken as rep, statoblast_tokens_ShareToken_ShareToken as share, test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness as helper } from '../types/contractArtifact'
 
-describe('shared decimal strings', () => {
+describe('unsigned integer strings', () => {
 	const { getAnvilWindowEthereum } = useIsolatedAnvilNode()
 
 	test('formats zero, decimal digit boundaries, and uint256 maximum exactly', async () => {
@@ -21,24 +21,6 @@ describe('shared decimal strings', () => {
 		for (const value of values) {
 			assert.strictEqual(await client.readContract({ abi: helper.abi, address, functionName: 'uintToString', args: [value] }), value.toString())
 		}
-	})
-
-	test('intToDecimalString formats signed fixed-point values without rounding', async () => {
-		const ethereum = getAnvilWindowEthereum()
-		await setupTestAccounts(ethereum)
-		const client = createWriteClient(ethereum, TEST_ADDRESSES[0])
-		const address = await deployContract(client, encodeDeployData({ abi: helper.abi, bytecode: `0x${helper.evm.bytecode.object}` }))
-		const format = (value: bigint, decimals: bigint) => client.readContract({ address, abi: helper.abi, functionName: 'intToDecimalString', args: [value, decimals] })
-		const minimum = -(1n << 255n)
-		assert.strictEqual(await format(minimum, 0n), minimum.toString())
-		assert.strictEqual(await format(minimum, 18n), '-57896044618658097711785492504343953926634992332820282019728.792003956564819968')
-		assert.strictEqual(await format(-minimum - 1n, 0n), (-minimum - 1n).toString())
-		assert.strictEqual(await format(-1n, 18n), '-0.000000000000000001')
-		assert.strictEqual(await format(1000200n, 5n), '10.002')
-		assert.strictEqual(await format(100n, 2n), '1')
-		assert.strictEqual(await format(0n, 18n), '0')
-		assert.strictEqual(await format(1n, 255n), '0.' + '0'.repeat(254) + '1')
-		await assert.rejects(format(1n, 256n), /Decimal precision exceeds 255/)
 	})
 
 	test('preserves share and REP token decimal metadata', async () => {

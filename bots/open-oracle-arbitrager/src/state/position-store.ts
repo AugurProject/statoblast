@@ -81,7 +81,8 @@ export type PositionRecord = {
 	positionId?: Hex | undefined
 	reportAmount1?: string | undefined
 	reportAmount2?: string | undefined
-	reportDisputeIndex?: string | undefined
+	/** Final block of the entry's own dispute, where the search for the dispute that replaced it starts. */
+	reportDisputeBlockNumber?: string | undefined
 	reportFeePercentage?: string | undefined
 	realizedNetProfitEth: string | undefined
 	replacementCreditAmount?: string | undefined
@@ -316,7 +317,7 @@ function parsePosition(record: Record<string, unknown>): PositionRecord {
 	if (record['lifecycleKind'] !== undefined && record['lifecycleKind'] !== 'replacement-credit' && record['lifecycleKind'] !== 'settlement') throw new Error('Position journal lifecycle kind is invalid')
 	const reportAmount1 = optionalIntegerField(record, 'reportAmount1')
 	const reportAmount2 = optionalIntegerField(record, 'reportAmount2')
-	const reportDisputeIndex = optionalIntegerField(record, 'reportDisputeIndex')
+	const reportDisputeBlockNumber = optionalIntegerField(record, 'reportDisputeBlockNumber')
 	const reportFeePercentage = optionalIntegerField(record, 'reportFeePercentage')
 	const reportAccountingFieldCount = [reportAmount1, reportAmount2, reportFeePercentage].filter(value => value !== undefined).length
 	if (reportAccountingFieldCount !== 0 && reportAccountingFieldCount !== 3) throw new Error('Position journal report accounting fields are incomplete')
@@ -399,7 +400,7 @@ function parsePosition(record: Record<string, unknown>): PositionRecord {
 		openedAt: record['openedAt'],
 		reportAmount1,
 		reportAmount2,
-		reportDisputeIndex,
+		reportDisputeBlockNumber,
 		reportFeePercentage,
 		realizedNetProfitEth: record['realizedNetProfitEth'],
 		replacementCreditAmount,
