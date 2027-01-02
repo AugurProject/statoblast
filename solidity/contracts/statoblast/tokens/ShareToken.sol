@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { DecimalStrings } from '../../DecimalStrings.sol';
+import { UintStrings } from '../../UintStrings.sol';
 import { UniverseIds } from '../../UniverseIds.sol';
 
 import { Constants } from '../../Constants.sol';
@@ -39,7 +39,7 @@ contract ShareToken is ERC1155, IShareToken {
 	constructor(address _securityPoolFactory, Zoltar _zoltar, uint256 questionId) {
 		securityPoolFactory = _securityPoolFactory;
 		zoltar = _zoltar;
-		string memory questionIdString = DecimalStrings.toString(questionId);
+		string memory questionIdString = UintStrings.toString(questionId);
 		name = string.concat('Shares-', questionIdString);
 		symbol = string.concat('SHARE-', questionIdString);
 	}
