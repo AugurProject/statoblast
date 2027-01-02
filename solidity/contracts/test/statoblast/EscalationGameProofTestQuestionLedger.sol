@@ -5,7 +5,6 @@ import { Zoltar } from '../../Zoltar.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { BinaryOutcomes } from '../../statoblast/libraries/BinaryOutcomes.sol';
 import { EscalationGame } from '../../statoblast/escalation/EscalationGame.sol';
-import { Deposit } from '../../statoblast/escalation/EscalationGameTypes.sol';
 import { SecurityPoolReporterLedger } from '../../statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol';
 
 /// @dev One test contract that is the game's question ledger, its bound security pool, and the
@@ -189,46 +188,29 @@ contract EscalationGameProofTestQuestionLedger {
 		return escalationGame.recordDepositFromQuestionLedger(depositor, outcome, amount, expectedCumulativeAmount);
 	}
 
-	// Carry this ledger exports when it stands in for a source game, so tests can install arbitrary totals.
-	uint256[3] private stubCarryTotals;
+	// Carry this ledger exports when it stands in for a source game, so tests can install arbitrary balances.
 	uint256[3] private stubResolutionBalances;
-	// One deposit per outcome the stand-in reports at index 0, so tests can claim it from a continuation.
-	mapping(BinaryOutcomes.BinaryOutcome => Deposit) private stubDeposits;
 
 	/// @notice Stand-in source game: never a continuation, so a claim's lineage walk stops here.
 	function sourceGame() external pure returns (address) {
 		return address(0);
 	}
 
-	function getCarryTotalsAttoRep() external view returns (uint256[3] memory) {
-		return stubCarryTotals;
-	}
-
 	function getOutcomeBalancesAttoRep() external view returns (uint256[3] memory) {
 		return stubResolutionBalances;
 	}
 
-	function setStubDeposit(BinaryOutcomes.BinaryOutcome outcome, Deposit calldata deposit) external {
-		stubDeposits[outcome] = deposit;
-	}
-
-	function getDeposit(BinaryOutcomes.BinaryOutcome outcome, uint256 depositIndex) external view returns (Deposit memory) {
-		require(depositIndex == 0, 'Bad deposit index');
-		return stubDeposits[outcome];
-	}
-
-	/// @notice Makes this stand-in export `carryTotals` and `resolutionBalances` to a continuation started from it,
-	/// funding the balances as fork migration does.
-	function stageStubCarry(uint256[3] memory carryTotals, uint256[3] memory resolutionBalances) external {
-		stubCarryTotals = carryTotals;
+	/// @notice Makes this stand-in export `resolutionBalances` to a continuation started from it, funding them as
+	/// fork migration does.
+	function stageStubCarry(uint256[3] memory resolutionBalances) external {
 		stubResolutionBalances = resolutionBalances;
 		fundReporterBalance(resolutionBalances[0] + resolutionBalances[1] + resolutionBalances[2]);
 	}
 
 	/// @notice Funds the carried principal `source` exports to a continuation started from it.
 	function stageCarryFromSource(EscalationGame source) external {
-		uint256[3] memory carryTotals = source.getCarryTotalsAttoRep();
-		fundReporterBalance(carryTotals[0] + carryTotals[1] + carryTotals[2]);
+		uint256[3] memory balances = source.getOutcomeBalancesAttoRep();
+		fundReporterBalance(balances[0] + balances[1] + balances[2]);
 	}
 
 	function settleGame() external returns (uint256 burnedAttoRep) {

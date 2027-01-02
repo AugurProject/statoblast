@@ -4,6 +4,7 @@ import { getZoltarAddress, getRepTokenAddress, forkUniverse } from '../../testSu
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
+import { readUnclaimedPrincipal } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { readQuestionSnapshot, claimDeposits } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
@@ -1009,7 +1010,7 @@ describe('event-only replay', () => {
 		const replayed = replayZoltarEvents(logs)
 		expect(replayed.escalationVaultEscrowedRep.get(game)?.get(client.account.address)).toBe(ordinaryEscalationPrincipals.winningPrincipal)
 		expect(replayed.escalationLocalUnresolvedByVault.get(game)?.get(client.account.address)).toEqual([0n, ordinaryEscalationPrincipals.winningPrincipal, 0n])
-		expect(replayed.escalationLocalUnresolvedTotals.get(game)).toEqual([...(await client.readContract({ abi, address: game, functionName: 'getCarryTotalsAttoRep' }))])
+		expect(replayed.escalationLocalUnresolvedTotals.get(game)).toEqual(await Promise.all([readUnclaimedPrincipal(client, game, QuestionOutcome.Invalid), readUnclaimedPrincipal(client, game, QuestionOutcome.Yes), readUnclaimedPrincipal(client, game, QuestionOutcome.No)]))
 		expect(replayed.escalationLifecycles.get(game)?.settlementOutcome).toBe(BigInt(QuestionOutcome.Yes))
 		expect(replayed.escalationLifecycles.get(game)?.winningReserveAttoRep).toBe(await client.readContract({ abi, address: game, functionName: 'winningReserveAttoRep' }))
 		const consumedCount = (state: ReturnType<typeof replayZoltarEvents>) => [...(state.escalationDeposits.get(game)?.values() ?? [])].filter(deposit => deposit.consumed).length
@@ -1057,7 +1058,7 @@ describe('event-only replay', () => {
 		const replayed = replayZoltarEvents([...deploymentLogs, ...sourcePoolLogs, ...sourceGameLogs, ...forkerLogs, ...receiptLogs], new Set(), new Set([factory]))
 		const deployment = replayed.poolDeployments.get(child.questionLedger)
 		if (deployment === undefined) throw new Error('child pool deployment replay missing')
-		const [storedStatoblastSecurityMultiplierBps, storedPriorityFee, storedSystemState, storedSourceGame, storedCarryTotals, sourceCarryTotals] = await Promise.all([
+		const [storedStatoblastSecurityMultiplierBps, storedPriorityFee, storedSystemState, storedSourceGame, storedBalances, sourceBalances] = await Promise.all([
 			client.readContract({ address: securityPoolFixture.securityPool, abi: securityPoolArtifact.abi, functionName: 'statoblastSecurityMultiplierBps', args: [] }),
 			client.readContract({
 				address: child.priceFeed,
@@ -1067,8 +1068,8 @@ describe('event-only replay', () => {
 			}),
 			client.readContract({ address: child.questionLedger, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'systemState', args: [] }),
 			client.readContract({ address: child.escalationGame, abi: statoblast_escalation_EscalationGame_EscalationGame.abi, functionName: 'sourceGame', args: [] }),
-			client.readContract({ address: child.escalationGame, abi: statoblast_escalation_EscalationGame_EscalationGame.abi, functionName: 'getCarryTotalsAttoRep', args: [] }),
-			client.readContract({ address: questionLedgerAddresses.escalationGame, abi: statoblast_escalation_EscalationGame_EscalationGame.abi, functionName: 'getCarryTotalsAttoRep', args: [] }),
+			client.readContract({ address: child.escalationGame, abi: statoblast_escalation_EscalationGame_EscalationGame.abi, functionName: 'getOutcomeBalancesAttoRep', args: [] }),
+			client.readContract({ address: questionLedgerAddresses.escalationGame, abi: statoblast_escalation_EscalationGame_EscalationGame.abi, functionName: 'getOutcomeBalancesAttoRep', args: [] }),
 		])
 		strictEqualTypeSafe(deployment.factory, factory, 'child factory replay mismatch')
 		strictEqualTypeSafe(deployment.parent, questionLedgerAddresses.questionLedger, 'child parent replay mismatch')
@@ -1085,7 +1086,7 @@ describe('event-only replay', () => {
 
 		// The carry is copied by a contract read of the source game; events name only the continuation.
 		strictEqualTypeSafe(storedSourceGame, questionLedgerAddresses.escalationGame, 'child source game mismatch')
-		expect([...storedCarryTotals]).toEqual([...sourceCarryTotals])
+		expect([...storedBalances]).toEqual([...sourceBalances])
 		expect(replayed.escalationLocalUnresolvedTotals.get(child.escalationGame)).toEqual([0n, 0n, 0n])
 	})
 

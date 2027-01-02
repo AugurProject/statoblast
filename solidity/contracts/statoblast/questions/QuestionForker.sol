@@ -171,7 +171,7 @@ contract QuestionForker {
 	}
 
 	/// @dev The source universe has forked, so `game` takes no more deposits, and it is not final, so none
-	/// were consumed: its totals are every deposit of its lineage, which child claims read from those games.
+	/// were consumed: its balances are every deposit of its lineage, which child claims read from those games.
 	function _continueReporterGame(ISecurityPool securityPool, IQuestionLedger child, EscalationGame game) private {
 		require(game.getFinalQuestionResolution() == BinaryOutcomes.BinaryOutcome.None, 'Final reporter game cannot export live carry');
 		(BinaryOutcomes.BinaryOutcome fixedOutcome, ) = _inheritedFixedOutcome(securityPool.forkController(), child.universeId(), child.questionId());

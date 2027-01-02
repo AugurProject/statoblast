@@ -110,9 +110,8 @@ describe('escalation payouts conserve escrow whatever the fork threshold does', 
 		const firstExpected = expectedWinningClaim(first.amount, first.cumulative, binding, balances[INVALID])
 		expect(firstExpected.payout).toBe(40n * K + 16n * K)
 		// #1541: inherited depletion cannot consume a reporter's child-local deposit.
-		expect((await owner.readContract({ ...g, functionName: 'getOutcomeState', args: [INVALID] })).inheritedUnresolvedTotalAttoRep).toBe(first.amount)
 		expect(await e2e.claimInherited(r6, child.pool, INVALID, [first])).toBe(firstExpected.payout)
-		expect((await owner.readContract({ ...g, functionName: 'getOutcomeState', args: [INVALID] })).inheritedUnresolvedTotalAttoRep).toBe(0n)
+		await expect(e2e.simulateInheritedClaim(owner, child.pool, INVALID, first)).rejects.toThrow('Deposit settled')
 		expect(await owner.readContract({ ...g, functionName: 'disputeStakedRepByVaultAttoRep', args: [second.depositor] })).toBe(second.amount)
 		paid += firstExpected.payout
 		burned += firstExpected.burn

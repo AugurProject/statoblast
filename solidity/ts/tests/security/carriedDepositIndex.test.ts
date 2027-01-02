@@ -13,7 +13,7 @@ import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts
 import { ensureZoltarDeployed, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { getERC20Balance, setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { ReputationToken_ReputationToken, statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as proofTestPoolArtifact } from '../../types/contractArtifact'
-import { deployStandaloneEscalationGame, readCarryTotal } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { deployStandaloneEscalationGame, readUnclaimedPrincipal } from '../../testSupport/simulator/utils/contracts/escalationGame'
 
 const REPORT_BOND = 10n ** 18n
 const NON_DECISION_THRESHOLD = 1000n * REPORT_BOND
@@ -45,7 +45,7 @@ describe('carried claims name a deposit by its own game and index', () => {
 		return { escalationGame, questionLedger }
 	}
 
-	const readYesCarry = async (escalationGame: Address) => await readCarryTotal(client, escalationGame, QuestionOutcome.Yes)
+	const readYesCarry = async (escalationGame: Address) => await readUnclaimedPrincipal(client, escalationGame, QuestionOutcome.Yes)
 
 	const deployContinuation = async (source: Address) => {
 		const continuation = await deployGame()

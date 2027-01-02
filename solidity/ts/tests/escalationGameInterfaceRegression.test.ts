@@ -140,23 +140,21 @@ test('EscalationGame storage layout stays packed in declaration order', () => {
 			{ label: 'lnRatioScaled', slot: '3', offset: 0, type: 'uint256' },
 			{ label: 'sourceGame', slot: '4', offset: 0, type: 'address' },
 			{ label: 'outcomeState', slot: '5', offset: 0, type: 'struct OutcomeState[3]' },
-			{ label: 'consumedDeposits', slot: '17', offset: 0, type: 'mapping(uint256 => bool)' },
-			{ label: 'localUnresolvedPrincipalByDepositor', slot: '18', offset: 0, type: 'mapping(address => uint256[3])' },
-			{ label: 'winnerHaircutPaidByFork', slot: '19', offset: 0, type: 'bool' },
-			{ label: 'fixedQuestionOutcome', slot: '19', offset: 1, type: 'enum BinaryOutcomes.BinaryOutcome' },
-			{ label: 'settlementInitialized', slot: '19', offset: 2, type: 'bool' },
-			{ label: 'settlementOutcome', slot: '19', offset: 3, type: 'enum BinaryOutcomes.BinaryOutcome' },
-			{ label: 'winningReserveAttoRep', slot: '20', offset: 0, type: 'uint256' },
-			{ label: 'cachedFinalityElapsed', slot: '21', offset: 0, type: 'uint256' },
+			{ label: 'consumedDeposits', slot: '11', offset: 0, type: 'mapping(uint256 => bool)' },
+			{ label: 'localUnresolvedPrincipalByDepositor', slot: '12', offset: 0, type: 'mapping(address => uint256[3])' },
+			{ label: 'winnerHaircutPaidByFork', slot: '13', offset: 0, type: 'bool' },
+			{ label: 'fixedQuestionOutcome', slot: '13', offset: 1, type: 'enum BinaryOutcomes.BinaryOutcome' },
+			{ label: 'settlementInitialized', slot: '13', offset: 2, type: 'bool' },
+			{ label: 'settlementOutcome', slot: '13', offset: 3, type: 'enum BinaryOutcomes.BinaryOutcome' },
+			{ label: 'winningReserveAttoRep', slot: '14', offset: 0, type: 'uint256' },
+			{ label: 'cachedFinalityElapsed', slot: '15', offset: 0, type: 'uint256' },
 		],
 	)
 
 	const typeTable = getStorageTypes(escalationGameOutput)
 	assert.deepStrictEqual(storageMemberSummary(typeTable, 'struct OutcomeState'), [
 		{ label: 'balanceAttoRep', slot: '0', offset: 0, type: 'uint256' },
-		{ label: 'inheritedUnresolvedTotalAttoRep', slot: '1', offset: 0, type: 'uint256' },
-		{ label: 'localUnresolvedTotalAttoRep', slot: '2', offset: 0, type: 'uint256' },
-		{ label: 'deposits', slot: '3', offset: 0, type: 'struct Deposit[]' },
+		{ label: 'deposits', slot: '1', offset: 0, type: 'struct Deposit[]' },
 	])
 	assert.deepStrictEqual(storageMemberSummary(typeTable, 'struct Deposit'), [
 		{ label: 'depositor', slot: '0', offset: 0, type: 'address' },
