@@ -56,7 +56,6 @@ const PROHIBITED_OPERATIONS = [
 	'statoblast.security-pool.add-question',
 	'statoblast.capital.deposit',
 	'statoblast.capital.set-commitment',
-	'statoblast.capital.set-health',
 	'token.rep.approve',
 	'token.shares.approve',
 	'token.weth.approve',

@@ -42,7 +42,7 @@ function fixture(overrides: Record<string, unknown> = {}, options: { timestamp?:
 		capital,
 		unclaimedRepairAuctionBids: 3n,
 		importing: false,
-		ownerAccount: [0n, 0n, 12_000n, 0n],
+		ownerAccount: [0n, 0n, 0n],
 		isolatedBidPosition: 0n,
 		repToken: rep,
 		universeId: 42n,
@@ -128,7 +128,6 @@ describe('security pool collateral repair auction SDK', () => {
 			[125n, bidder],
 		])
 		expect(snapshot.auction?.bids[0]).not.toHaveProperty('vault')
-		expect(snapshot.auction?.bids[0]).not.toHaveProperty('targetHealthFactorBps')
 		expect(snapshot.auction).toMatchObject({ totalBidCount: 1_000_000n, bidStart: 123n, unclaimedBidCount: 3n })
 		expect(snapshot.auction).not.toHaveProperty('maximumBidsPerBidder')
 		expect(snapshot.auction).not.toHaveProperty('vaultImplementation')
@@ -178,7 +177,6 @@ describe('security pool collateral repair auction SDK', () => {
 	test('asks range from one step of the REP grid to one lot’s share of the sale', async () => {
 		const snapshot = await load(fixture({ repGrid: 2n, maximumBidAttoRepPerLot: 10n, maximumAdmissibleBidAttoRepPerLot: 10n }))
 		expect(quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 2n }).minimumPrincipalAttoRep).toBe(4n)
-		expect(quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 10n })).not.toHaveProperty('targetHealthFactorBps')
 		expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 0n })).toThrow('price-grid')
 		expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 12n })).toThrow('at most')
 		expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 5n })).toThrow('price-grid')
@@ -291,12 +289,12 @@ describe('security pool collateral repair auction SDK', () => {
 		await expect(load(fixture({ previewBid: [bidder, 3n, unit, 2n * unit, unit] }, { finalized: true }))).rejects.toThrow('fill')
 	})
 	test('a bidder can claim a distressed remainder individually only with sufficient pledged backing at the fresh owner price', async () => {
-		const pledged = (86n * unit) / 10n + 5n
+		const pledged = 7n * unit + 4n
 		const isolated = {
 			bids: [bidder, false, true, 2n, 5n * unit],
 			isolatedBidPosition: 5n,
 			repairAuctionPosition: [bidder, unit, unit, 30n, false, 7n],
-			ownerAccount: [unit, 0n, 12_000n, 9n],
+			ownerAccount: [unit, 0n, 9n],
 			liquidationStarted: 0n,
 			ownerCollateral: [pledged + unit, unit, 0n],
 			repairPrice: 2n * unit + 1n,
@@ -309,14 +307,14 @@ describe('security pool collateral repair auction SDK', () => {
 		expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, snapshot)).toEqual([])
 		expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, await load(source, 0n, 1))).toEqual([])
 		const read = async (changed: Record<string, unknown>) => load(fixture({ ...isolated, ...changed }, { finalized: true }))
-		expect(securityPoolAuctionClaimReason(await read({ ownerCollateral: [pledged + unit - 1n, unit, 0n] }), 1n)).toContain('health target')
+		expect(securityPoolAuctionClaimReason(await read({ ownerCollateral: [pledged + unit - 1n, unit, 0n] }), 1n)).toContain('fully backed')
 		expect(securityPoolAuctionClaimReason(await read({ isPriceValid: false }), 1n)).toContain('fresh price')
 		expect(securityPoolAuctionClaimReason(await read({ liquidationStarted: 30n }), 1n)).toContain('liquidation ends')
 		expect((await read({ ownerCollateral: [unit, 0n, unit], isPriceValid: false })).auction?.bids[0]?.repeatClaim).toBe('primary')
 		expect(securityPoolAuctionClaimReason(await read({ getForkTime: 50n, isPriceValid: false }), 1n)).toBeUndefined()
 	})
 	test('a fully transferred isolated win waits for the primary liquidation to end before collecting fees', async () => {
-		const separate = { bids: [bidder, false, true, 2n, 5n * unit], isolatedBidPosition: 5n, repairAuctionPosition: [bidder, 0n, 0n, 0n, false, 7n], ownerAccount: [0n, 0n, 12_000n, 9n], liquidationStarted: 30n }
+		const separate = { bids: [bidder, false, true, 2n, 5n * unit], isolatedBidPosition: 5n, repairAuctionPosition: [bidder, 0n, 0n, 0n, false, 7n], ownerAccount: [0n, 0n, 9n], liquidationStarted: 30n }
 		const source = fixture(separate, { finalized: true })
 		const snapshot = await load(source)
 		expect(securityPoolAuctionClaimReason(snapshot, 1n)).toContain('liquidation ends')
@@ -327,7 +325,7 @@ describe('security pool collateral repair auction SDK', () => {
 	})
 
 	test('#1999 healthy wins cannot merge into liquidation even with a fresh price', async () => {
-		const stale = { repairAuctionPosition: [bidder, 6n * unit, unit, 0n, false, 7n], isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 9n], liquidationStarted: 30n }
+		const stale = { repairAuctionPosition: [bidder, 6n * unit, unit, 0n, false, 7n], isPriceValid: false, ownerAccount: [0n, 0n, 9n], liquidationStarted: 30n }
 		const options = { finalized: true, losingBid: 2n }
 		const source = fixture(stale, options)
 		const snapshot = await load(source)
@@ -346,7 +344,7 @@ describe('security pool collateral repair auction SDK', () => {
 	})
 	test('distressed wins can split separately in the same batch', async () => {
 		for (const positionId of [0n, 9n]) {
-			const source = fixture({ isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, positionId], liquidationStarted: 0n }, { finalized: true, losingBid: 2n })
+			const source = fixture({ isPriceValid: false, ownerAccount: [0n, 0n, positionId], liquidationStarted: 0n }, { finalized: true, losingBid: 2n })
 			const snapshot = await load(source)
 			expect(securityPoolAuctionClaimReason(snapshot, 3n)).toBeUndefined()
 			expect(() => buildSecurityPoolAuctionMaterializeRequest(snapshot, [1n, 2n, 3n])).not.toThrow()

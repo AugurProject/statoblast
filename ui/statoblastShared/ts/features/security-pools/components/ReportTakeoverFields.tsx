@@ -7,6 +7,7 @@ import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import * as common from '@zoltar/ui-core-shared/copy/common.js'
 import type { useSecurityPoolPrice } from '../hooks/useSecurityPoolPrice.js'
 import * as copy from '../../../copy/securityPoolReportTakeover.js'
+import { minimumHealth, minimumHealthHint } from '../../../copy/securityPoolTakeover.js'
 import { SecurityPoolInput } from './SecurityPoolControls.js'
 
 /** Optional takeover that runs when the drafted price report settles, with its estimated result. */
@@ -32,6 +33,7 @@ export function ReportTakeoverFields({ takeover, collateral, disabled }: { takeo
 						<SecurityPoolInput label={copy.position} error={fieldErrors.position} value={takeover.positionInput} onChange={takeover.setPosition} disabled={disabled} numeric />
 						<SecurityPoolInput label={copy.commitment(collateral.symbol)} error={fieldErrors.commitment} hint={copy.commitmentHint} value={takeover.commitmentInput} onChange={takeover.setCommitment} disabled={disabled} numeric />
 						<SecurityPoolInput label={copy.minimumReward} error={fieldErrors.reward} hint={copy.minimumRewardHint(formatUnits(SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS, 2))} value={takeover.rewardInput} onChange={takeover.setReward} disabled={disabled} numeric />
+						<SecurityPoolInput label={minimumHealth} error={fieldErrors.health} hint={fieldErrors.health === undefined ? minimumHealthHint : undefined} value={takeover.healthInput} onChange={takeover.setHealth} disabled={disabled} numeric />
 					</div>
 					{preview !== undefined && (
 						<div className='statoblast-liquidation-comparison' aria-busy={loading}>

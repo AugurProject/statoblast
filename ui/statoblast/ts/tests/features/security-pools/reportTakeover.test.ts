@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps as minimumHealth } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { getAddress } from '@zoltar/core-shared/evm/ethereum'
 import * as copy from '@zoltar/ui-statoblast-shared/copy/securityPoolReportTakeover.js'
 import { quoteReportTakeover, reportTakeoverStillFits } from '@zoltar/ui-statoblast-shared/features/security-pools/lib/reportTakeover.js'
@@ -30,17 +30,17 @@ const state = (overrides: Partial<SecurityPoolReportTakeover> = {}): SecurityPoo
 		liquidationTerms: [4n * unit, 4n * unit, 50n * unit],
 	},
 	pool: { securityMultiplierBps: 20_000n, totalCommitmentRawCollateral: 100n * unit, conservativePrice: 4n * unit, demandRawCollateral: 100n * unit, economics: { minimumCommitmentRawCollateral: unit } },
-	funder: { address: owner, freeAttoRep: 3_000n * unit, targetHealthFactorBps: minimumSecurityPoolHealthFactorBps, rep: 0n, commitment: 0n, queued: false },
+	funder: { address: owner, freeAttoRep: 3_000n * unit, rep: 0n, commitment: 0n, queued: false },
 	...overrides,
 })
 
 test('a report takeover quote earns the capped reporter fee with a floor just below it', () => {
-	const { reason, preview } = quoteReportTakeover(state(), undefined, undefined)
+	const { reason, preview } = quoteReportTakeover(state(), undefined, undefined, minimumHealth)
 	expect(reason).toBeUndefined()
 	expect(preview?.reward).toBe(8n * unit)
 	expect(preview?.minimumReward).toBe((8n * unit * 99n) / 100n)
 	expect(preview?.maximumOwnAttoRep).toBe(3_000n * unit)
-	expect(quoteReportTakeover(state({ position: { ...state().position, reporterBudget: { reporter: owner, attoRep: 3n * unit } } }), undefined, undefined).preview?.reward).toBe(3n * unit)
+	expect(quoteReportTakeover(state({ position: { ...state().position, reporterBudget: { reporter: owner, attoRep: 3n * unit } } }), undefined, undefined, minimumHealth).preview?.reward).toBe(3n * unit)
 })
 
 test.each([
@@ -50,13 +50,13 @@ test.each([
 	['a price that keeps the position healthy', { position: { ...state().position, liquidationStarted: 0n } }, copy.noLiquidation],
 	['a receiver with a queued reduction', { funder: { ...state().funder, queued: true } }, 'Your position has a waiting reduction. It must complete, or you must cancel it, before you can take over another position.'],
 ] satisfies [string, Partial<SecurityPoolReportTakeover>, string][])('explains %s', (_name, overrides, reason) => {
-	expect(quoteReportTakeover(state(overrides), undefined, undefined).reason).toBe(reason)
+	expect(quoteReportTakeover(state(overrides), undefined, undefined, minimumHealth).reason).toBe(reason)
 })
 
 test('a reward floor above the estimate is refused and a newer quote must stay inside the signed limits', () => {
-	expect(quoteReportTakeover(state(), undefined, 9n * unit).reason).toBe('The minimum must be positive and cannot be above the quoted reporter fee.')
-	const signed = quoteReportTakeover(state(), undefined, undefined).preview
-	const richer = quoteReportTakeover(state({ funder: { ...state().funder, freeAttoRep: 3_001n * unit } }), undefined, undefined).preview
+	expect(quoteReportTakeover(state(), undefined, 9n * unit, minimumHealth).reason).toBe('The minimum must be positive and cannot be above the quoted reporter fee.')
+	const signed = quoteReportTakeover(state(), undefined, undefined, minimumHealth).preview
+	const richer = quoteReportTakeover(state({ funder: { ...state().funder, freeAttoRep: 3_001n * unit } }), undefined, undefined, minimumHealth).preview
 	if (signed === undefined || richer === undefined) throw new Error('Missing preview')
 	expect(reportTakeoverStillFits(signed, signed)).toBe(true)
 	expect(reportTakeoverStillFits(signed, richer)).toBe(false)
@@ -64,4 +64,11 @@ test('a reward floor above the estimate is refused and a newer quote must stay i
 	expect(reportTakeoverStillFits(signed, { ...signed, uncertainty: 1n })).toBe(false)
 	// The ledger rejects a takeover of more commitment than the position still has.
 	expect(reportTakeoverStillFits(signed, { ...signed, sourceCommitment: signed.commitment - 1n })).toBe(false)
+})
+
+test('a quote keeps the chosen minimum health and refuses one that the receiver cannot meet', () => {
+	// 3,000 REP and the 8 REP fee back 50 WETH, which needs 400 REP at 100% health.
+	const commitment = 50n * unit
+	expect(quoteReportTakeover(state(), commitment, undefined, 15_000n).preview?.minimumHealthBps).toBe(15_000n)
+	expect(quoteReportTakeover(state(), commitment, undefined, 1_000_000n).reason).toContain('REP')
 })

@@ -1,5 +1,5 @@
 import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
-import { minimumSecurityPoolHealthFactorBps, securityPoolSafetyBufferBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { securityPoolSafetyBufferBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
 
 const safetyBuffer = `${formatUnits(securityPoolSafetyBufferBps, 2)}%`
 export const withdrawableRep = 'Withdrawable REP'
@@ -7,7 +7,6 @@ export const principalRep = 'Your REP deposited'
 export const commitment = 'Your commitment'
 export const positionCommitment = 'Position commitment'
 export const newCommitment = 'New commitment'
-export const savedHealth = 'Health target'
 export const availableCapacity = 'Free capacity'
 export const priceValid = 'Price current'
 export const priceStale = 'No current REP price'
@@ -23,19 +22,12 @@ export const approving = 'Approving REP…'
 export const repAmount = 'REP amount'
 export const withdraw = 'Withdraw REP'
 export const withdrawing = 'Withdrawing REP…'
-export const withdrawHint = `With a fresh REP price and enough backing for demand, you can withdraw pledged REP above your health target. If REP then falls ${safetyBuffer}, your own position must stay fully backed.`
+export const withdrawHint = `With a fresh REP price and enough backing for demand, you can withdraw pledged REP as long as your position would stay fully backed after a further ${safetyBuffer} fall in REP.`
 export const authorize = 'Authorize commitment'
 export const authorizing = 'Authorizing commitment…'
-export const health = 'Your health target (%)'
-export const healthHint = `${formatUnits(minimumSecurityPoolHealthFactorBps, 2)}% includes the required backing. A higher target keeps more REP per collateral token. Raising it needs enough REP now; it does not change the liquidation threshold.`
-export const saveHealth = 'Save health target'
-export const savingHealth = 'Saving target…'
-export const depositHealth = 'Deposit REP and save target'
-export const depositingHealth = 'Depositing and saving target…'
-export const optionalHealthDeposit = 'Also add REP (optional)'
 export const setCommitment = 'Set commitment'
 export const increaseCommitment = 'Increase commitment'
-export const commitmentShortfall = (amount: string) => `Add ${amount} to back this commitment.`
+export const commitmentShortfall = (amount: string) => `Deposit ${amount} more to back this commitment.`
 export const reductionLiquidationRisk = 'Any commitment awaiting release stays active and can be liquidated.'
 const reductionFeeShare = 'Reducing lowers your share of future fees.'
 const reductionTradeoff = `${reductionLiquidationRisk} ${reductionFeeShare}`
@@ -54,12 +46,8 @@ export const useSuggestedTotal = 'Use suggested total'
 export const largerReportRequired = 'The current price report cannot cover this increase. Fund a larger price report first.'
 export const backingChanged = 'The pool’s backing needs changed. Edit the commitment or choose the latest suggestion.'
 export const currentCommitmentPreset = 'Current'
-export const howTargetWorks = 'How the target works'
-export const repToReachTarget = (amount: string) => `Add ${amount} to meet this target at your current commitment.`
-export const depositBeforeCommitment = 'Deposit the extra REP before setting your commitment.'
-export const healthDepositReview = 'Your commitment stays the same. Raising the target for an active position requires enough REP, or both changes revert.'
 export const actionPending = 'Another security pool action is pending.'
-export const targetUnavailable = 'A valid target and current REP price are required.'
+export const maximumUnavailable = 'A current REP price is required.'
 export const reductionRequested = 'This reduction is already waiting.'
 export const minimumCommitment = 'Minimum commitment (collateral)'
 export const minimumCommitmentHint = 'The minimum collateral commitment; fork auction lots may be larger.'
@@ -91,7 +79,7 @@ export const reductionWithImmediateRemoval = (remaining: string, reachesTarget: 
 }
 export const requestReductionReview = (positionId: bigint, releasesPledgedRep: boolean, timing: string) => {
 	const consequence = releasesPledgedRep ? 'Your remaining pledged REP is released when your full exit completes.' : 'REP stays pledged to the remaining commitment.'
-	return `Position ${positionId}. ${consequence} ${timing} You can change or cancel the reduction while it waits. Your saved health target stays unchanged. ${reductionTradeoff}`
+	return `Position ${positionId}. ${consequence} ${timing} You can change or cancel the reduction while it waits. ${reductionTradeoff}`
 }
 export const cancelReductionReview = (commitment: string) => `Your commitment stays at ${commitment} and nothing is released. If a takeover cuts your commitment before this confirms, this raises it back instead. That needs a current REP price and enough REP, and can fail.`
 export const raiseEndsReduction = 'This also ends your waiting reduction.'
@@ -118,8 +106,7 @@ export const recoveryPriceExpired = 'The REP price has expired. A new report cou
 
 export const preview = 'Preview'
 export const adjustApproval = 'Adjust approval amount'
-export const previewBacking = 'REP needed for target'
-export const previewMaximum = 'Max commitment'
+export const previewBacking = 'REP needed'
 export const previewBefore = 'Current'
 export const previewWaiting = 'Waiting now'
 export const previewAfter = 'After changes'
@@ -141,11 +128,6 @@ export const completedReductionCommitment = 'Commitment when reduction completes
 export const noReduction = 'No reduction'
 export const retryRelease = 'Retry release'
 
-export const healthChangesClosed = 'This universe is closed to health changes.'
-export const healthTargetMinimum = `Choose a health target of at least ${formatUnits(minimumSecurityPoolHealthFactorBps, 2)}%.`
-export const healthTargetTooLarge = 'This health target is too large.'
-export const healthNeedsCurrentPrice = 'A new accepted REP price is required before raising your target.'
-export const healthNeedsMoreRep = 'Add REP or complete a commitment reduction before raising your target.'
 export const positionInactive = 'Position is no longer live.'
 export const remainingCommitmentRequired = 'Enter the commitment to keep, or zero to release it all.'
 export const smallerRemainingCommitmentRequired = 'Choose a smaller remaining commitment.'
@@ -153,10 +135,10 @@ export const reductionBelowMinimum = 'Keep at least the security pool minimum, o
 export const positiveCommitmentRequired = 'Enter a positive commitment amount.'
 export const commitmentBelowMinimum = 'Commitment is below this security pool’s minimum.'
 export const useReduceCommitment = 'To lower an existing commitment, use Reduce commitment.'
-export const commitmentBelowHealthTarget = 'Collateral is below your saved health target.'
+export const commitmentNeedsMoreRep = 'Deposit more REP to back this commitment.'
 export const forkPreventsWithdrawal = 'Pledged REP cannot be withdrawn during fork preparation.'
 export const withdrawalNeedsCurrentPrice = 'A new accepted REP price is required before withdrawing pledged REP.'
-export const amountAboveWithdrawable = `Amount exceeds withdrawable REP. Pledged REP stays while your health target or the ${safetyBuffer} safety buffer needs it.`
+export const amountAboveWithdrawable = `Amount exceeds withdrawable REP. Pledged REP stays while your commitment or the ${safetyBuffer} safety buffer needs it.`
 export const liquidatingReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove.'
 export const liquidatingExit = 'You can exit during liquidation. You need a fresh price and enough backing for demand and the pool’s safety buffer.'
 export const auctionInProgress =

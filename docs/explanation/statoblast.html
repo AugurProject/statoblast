@@ -155,7 +155,7 @@
 								<td>Within remaining capacity at the last accepted price</td>
 							</tr>
 							<tr>
-								<th scope="row">Increase commitment, raise a live health target or withdraw pledged REP</th>
+								<th scope="row">Increase commitment or withdraw pledged REP</th>
 								<td>Blocked</td>
 								<td>Allowed</td>
 								<td>Blocked</td>
@@ -189,12 +189,12 @@
 					<a class="anchor-link" href="#question-security-pools" aria-label="Link to Managing several questions">#</a>
 				</div>
 				<p>Suppose two questions share a security pool. A purchase on the first uses some of the capacity available to the second. Returning complete sets frees capacity for either question, subject to pending reductions. Each question still has its own shares, reporting game and outcome.</p>
-				<p>Each owner’s entire REP deposit backs one commitment across the pool. A higher health target gives the owner more protection against price changes but supports less commitment. Falling below that target alone does not trigger <a href="./liquidations.html#rule">liquidation</a>.</p>
+				<p>Each owner’s entire REP deposit backs one commitment across the pool. An owner who commits less than its REP can back has more protection against a price change that would start <a href="./liquidations.html#rule">liquidation</a>, but earns less in fees.</p>
 				<p>The creator chooses the admission policy. Registering a question consumes no capacity.</p>
 				<p id="minimum-rep-supply">Statoblast assumes that every universe, including each fork child, maintains at least <strong>100 REP</strong> in <a href="../reference/glossary.html#theoretical-rep-supply">theoretical supply</a> for new purchases and registrations. Below that level, nobody can deploy a security pool, register a new question in a pool or mint complete sets. Reporting, fork recovery, redemption and withdrawals for existing positions follow their usual rules.</p>
 				<p id="question-admission-after-fork">When the origin universe forks, admissions close permanently. Children inherit registered questions. Adding a new question in an unforked child requires a new pool.</p>
 				<p id="security-pool-residual-rep">Reporters stake their own REP separately. The game burns <a href="./escalation-game.html#ordinary-surplus">ordinary dispute surplus</a> as it accrues.</p>
-				<p id="security-pool-withdrawal">With a fresh price and enough backing for demand, owners can withdraw pledged surplus REP if the rest meets their target. The rest must also keep their own position covered through the <a href="./liquidations.html#safety-buffer">safety buffer</a>. A <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">commitment reduction</a> that cannot finish immediately waits, and its owner can change or cancel it. An exit must leave enough backing for demand and the buffer. Requests have no order, so a small exit can complete while a larger, older one still waits.</p>
+				<p id="security-pool-withdrawal">With a fresh price and enough backing for demand, owners can withdraw pledged surplus REP if the rest keeps their own position covered through the <a href="./liquidations.html#safety-buffer">safety buffer</a>. A <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">commitment reduction</a> that cannot finish immediately waits, and its owner can change or cancel it. An exit must leave enough backing for demand and the buffer. Requests have no order, so a small exit can complete while a larger, older one still waits.</p>
 				<p id="security-pool-shared-forks">Each owner can make <a href="../reference/contracts/questionforker.html#branch-choices">one irreversible branch choice</a> for the whole commitment and deposit. Settlement collateral follows the pledged REP that chose each branch, <a href="./collateral-repair-auctions.html#carried-collateral">up to a limit</a>. The rest stays locked in the parent.</p>
 				<p>A child that is short of collateral offers unchosen backing in a <a href="./collateral-repair-auctions.html#security-pool-auctions">repair auction</a>. Unchosen REP that is not sold goes to <a href="./collateral-repair-auctions.html#leftover-rep">the owners who chose that child</a>. If an owner misses the <a href="../reference/glossary.html#branch-choice-cutoff">cutoff</a>, every child treats that owner’s committed REP as unchosen. Claims share any remaining shortfall proportionally. Already finalized questions still redeem in the parent.</p>
 			</section>

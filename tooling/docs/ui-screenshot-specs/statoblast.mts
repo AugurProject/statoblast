@@ -8,7 +8,7 @@ export const STATOBLAST_SCREENSHOTS: readonly UiScreenshotSpec[] = [
 		route: '#/watchlist',
 		viewport: { width: 800, height: 900 },
 		steps: [{ waitForText: 'Saved security pools' }, { click: 'Open', nth: -1 }, { waitForText: 'PRICE CURRENT' }, { click: 'PRICE CURRENT' }, { waitForText: 'Accepted REP price' }, { click: 'Capital' }, { waitForText: 'Your REP deposited' }],
-		expectText: ['Your position', 'Your REP deposited', 'Your commitment', 'Health target'],
+		expectText: ['Your position', 'Your REP deposited', 'Your commitment'],
 		crop: { selector: 'section', containing: 'Your REP deposited', scrollIntoView: true },
 		usedBy: ['tutorials/statoblast-first-pool.html'],
 	},

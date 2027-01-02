@@ -1,7 +1,7 @@
 import { decodeEventLog, getAddress, toEventSelector, type Address, type TransactionReceipt } from '@zoltar/core-shared/evm/ethereum'
 import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { readRequiredMulticall } from '@zoltar/ui-zoltar-shared/protocol/core.js'
-import { minimumSecurityPoolHealthFactorBps, securityPoolReportedPosition, securityPoolReportedPrices, securityPoolReporterBudgetAttoRep, type SecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { securityPoolReportedPosition, securityPoolReportedPrices, securityPoolReporterBudgetAttoRep, type SecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact,
@@ -60,7 +60,6 @@ export async function loadSecurityPoolReportTakeover(client: Pick<ReadClient, 'r
 		funder: {
 			address: owner,
 			freeAttoRep: account.freeAttoRep,
-			targetHealthFactorBps: account.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps,
 			rep: receiver?.rep ?? 0n,
 			commitment: receiver?.commitment ?? 0n,
 			queued: receiver?.queued ?? false,

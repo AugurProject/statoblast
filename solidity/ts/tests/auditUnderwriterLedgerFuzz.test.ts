@@ -70,7 +70,6 @@ import {
 	paidOn,
 	startOf,
 	started,
-	targetOf,
 	totalCommitment,
 	totalRep,
 	virtualBid,
@@ -93,8 +92,8 @@ import { ledgerRegressionScenarios } from './underwriterLedgerScenarios'
 
 // ---------------------------------------------------------------- deterministic generator
 
-/** Largest commitment the owner's whole principal backs at its target and the conservative price. */
-const maximumCommitment = (m: Model, rep: bigint, health: bigint) => {
+/** Largest commitment the owner's whole principal backs at 100% health and the conservative price. */
+const maximumCommitment = (m: Model, rep: bigint, health = BPS) => {
 	if (m.cons === 0n) return 0n
 	let low = 0n
 	let high = (rep * WAD * BPS * BPS) / (m.cons * MULTIPLIER * health) + 2n
@@ -156,10 +155,11 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	else if (mode === 5 && available > 1n) k = available - 1n
 	else if (mode === 6) k = source.k
 	if (k === 0n) k = MINC
+	const minimumHealthBps = random.pick([BPS, BPS, BPS, BPS, 10_001n, 12_500n, 20_000n])
 	// Half of the time, shrink the request to what the receiver's own principal can back.
 	const receiver = ownerOf(m, o)
 	const held = findPosition(m, receiver.positionId)
-	const backable = maximumCommitment(m, receiver.free + (held === undefined ? 0n : held.rep), targetOf(receiver)) - (held === undefined ? 0n : held.k)
+	const backable = maximumCommitment(m, receiver.free + (held === undefined ? 0n : held.rep), minimumHealthBps) - (held === undefined ? 0n : held.k)
 	if (random.chance(0.5) && backable >= MINC && backable < k && available - backable >= MINC) k = backable
 	const probe = probeTakeover(m, o, source.id, k)
 	const takeoverReward = probe === undefined ? 0n : probe.takeoverReward
@@ -170,13 +170,13 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	const bounds: Bounds = {
 		maximumOwnerPrincipal: probe === undefined ? MAX_UINT : probe.receiverPrincipal,
 		maximumOwnerCommitment: probe === undefined ? MAX_UINT : probe.receiverCommitment,
-		expectedTargetHealthFactorBps: targetOf(ownerOf(m, o)),
+		minimumHealthBps,
 		expectedAcceptedPriceEpoch: m.epoch,
 	}
 	const wrong = random.int(12)
 	if (wrong === 0 && bounds.maximumOwnerPrincipal !== 0n) bounds.maximumOwnerPrincipal -= 1n
 	if (wrong === 1 && bounds.maximumOwnerCommitment !== 0n) bounds.maximumOwnerCommitment -= 1n
-	if (wrong === 2) bounds.expectedTargetHealthFactorBps += 1n
+	if (wrong === 2) bounds.minimumHealthBps = BPS - 1n
 	if (wrong === 3) bounds.expectedAcceptedPriceEpoch += 1n
 	return { c: 'takeover', o, id: source.id, k, minimumTakeoverReward, maxOwn, bounds }
 }
@@ -212,7 +212,7 @@ const generateCommit = (m: Model, random: Random, o: number): Operation => {
 	const p = findPosition(m, owner.positionId)
 	const rep = owner.free + (p === undefined ? 0n : p.rep)
 	const current = p !== undefined && inTree(p) ? p.k : 0n
-	const ceiling = maximumCommitment(m, rep, targetOf(owner))
+	const ceiling = maximumCommitment(m, rep)
 	const fraction = (value: bigint) => (value * BigInt(1 + random.int(1000))) / 1000n
 	if (ceiling < MINC && current === 0n && random.chance(0.9)) return priceValid(m) ? { c: 'deposit', o, amount: randomAmount(random, 17, 21) } : generatePrice(m, random)
 	if (p !== undefined && inTree(p) && p.queued && random.chance(0.6)) {
@@ -277,7 +277,7 @@ const bootstrap = (m: Model, random: Random, owners: number, position: number): 
 		const bid = Object.entries(m.bids).find(([, entry]) => entry.owner === position && entry.positionId === 0n)
 		if (bid !== undefined && m.auctionPositionId !== 0n && random.chance(0.75)) return claimOperation(m, random.int(owners), BigInt(bid[0]))
 		const p = findPosition(m, owner.positionId)
-		const ceiling = maximumCommitment(m, owner.free + (p === undefined ? 0n : p.rep), targetOf(owner))
+		const ceiling = maximumCommitment(m, owner.free + (p === undefined ? 0n : p.rep))
 		if (ceiling < MINC || p?.queued === true || !priceValid(m)) return { c: 'deposit', o: position, amount: randomAmount(random, 17, 21) }
 		return { c: 'commit', o: position, value: max(MINC, (ceiling * BigInt(300 + random.int(701))) / 1000n) }
 	}
@@ -328,7 +328,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 				k,
 				minimumTakeoverReward: 0n,
 				maxOwn: MAX_UINT,
-				bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: targetOf(ownerOf(m, receiver)), expectedAcceptedPriceEpoch: m.epoch },
+				bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, minimumHealthBps: BPS, expectedAcceptedPriceEpoch: m.epoch },
 			}
 		}
 	}
@@ -363,9 +363,8 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 	const roll = random.int(1000)
 	if (roll < 70) return { c: 'deposit', o, amount: randomAmount(random, random.chance(0.15) ? 0 : 15, random.chance(0.5) ? 18 : 21) }
 	if (roll < 110) return generateDemand(m, random)
-	if (roll < 125) return { c: 'depositTarget', o, amount: randomAmount(random, 15, 21), target: random.pick([9_999n, 10_000n, 10_001n, 12_500n, 20_000n]) }
+	if (roll < 125) return { c: 'deposit', o, amount: randomAmount(random, 15, 21) }
 	if (roll < 215) return generateWithdraw(m, random, o, owners)
-	if (roll < 255) return { c: 'target', o, target: random.pick([9_999n, 10_000n, 10_000n, 10_001n, 10_500n, 12_500n, 20_000n, 40_000n]) }
 	if (roll < 425) return generateCommit(m, random, o)
 	if (roll < 470) {
 		const pending = live(m).filter(p => p.queued)
@@ -399,7 +398,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 			bounds: {
 				maximumOwnerPrincipal: MAX_UINT,
 				maximumOwnerCommitment: random.chance(0.9) ? MAX_UINT : free,
-				expectedTargetHealthFactorBps: targetOf(ownerOf(m, o)),
+				minimumHealthBps: random.pick([BPS, BPS, BPS, 10_001n, 12_500n, BPS - 1n]),
 				expectedAcceptedPriceEpoch: random.chance(0.9) ? m.epoch : m.epoch + 1n,
 			},
 		}
@@ -446,7 +445,7 @@ const createScenario = (random: Random, leftoverRandom: Random, steps: number, n
 				let remaining = k
 				if (random.int(3) !== 0) remaining = random.chance(0.5) ? MINC + (BigInt(random.next()) * (k - 2n * MINC)) / 4294967296n : 0n
 				const rep = (requiredRep(k, price, 10_000n) * BigInt(700 + random.int(900))) / 1000n + 1n
-				setup.push({ c: 'importChoice', o, rep, k, remaining, target: random.pick([10_000n, 12_500n]) })
+				setup.push({ c: 'importChoice', o, rep, k, remaining })
 			}
 		}
 		// The installed auction position holds exactly the winning bids' lots.
@@ -565,12 +564,8 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 				return [{ from: harness, to: ledger, data: encodeFunctionData({ abi: capitalAbi, functionName: 'reduceDemandTo', args: [op.value] }) }]
 			case 'deposit':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'deposit', args: [op.amount] }))]
-			case 'depositTarget':
-				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'depositAndSetHealthTarget', args: [op.amount, op.target] }))]
 			case 'withdraw':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'withdrawPrincipal', args: [op.amount, ownerAddress(op.to)] }))]
-			case 'target':
-				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'setHealthTarget', args: [op.target] }))]
 			case 'commit':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'setCommitment', args: [op.value] }))]
 			case 'tryExecuteReduction':
@@ -604,7 +599,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			case 'setBid':
 				return [{ from: adminAddress, to: adapter, data: encodeFunctionData({ abi: adapterArtifact.abi, functionName: 'setBid', args: [op.bid, ownerAddress(op.o), op.lots] }) }]
 			case 'importChoice':
-				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'mint', args: [ledger, op.rep] })), asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'importChoice', args: [ownerAddress(op.o), { rep: op.rep, commitment: op.k, targetCommitment: op.remaining }, op.target] }))]
+				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'mint', args: [ledger, op.rep] })), asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'importChoice', args: [ownerAddress(op.o), { rep: op.rep, commitment: op.k, targetCommitment: op.remaining }] }))]
 			case 'shareLeftover':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'shareLeftoverRep', args: [op.amount] }))]
 			case 'finishImport':
@@ -644,7 +639,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 		return BigInt(`0x${data.slice(2 + 64 * offset, 66 + 64 * offset)}`)
 	}
 	const accountFrom = (data: string) => ({ owner: addressString(word(data, 0)), queued: word(data, 1) === 1n, rep: word(data, 2), commitment: word(data, 3), maxHealthyPrice: word(data, 4), feesRawCollateral: word(data, 5), targetCommitment: word(data, 6) })
-	const ownerFrom = (data: string) => ({ freeAttoRep: word(data, 0), feesRawCollateral: word(data, 1), targetHealthFactorBps: word(data, 2), positionId: word(data, 3) })
+	const ownerFrom = (data: string) => ({ freeAttoRep: word(data, 0), feesRawCollateral: word(data, 1), positionId: word(data, 2) })
 	const tripleFrom = (data: string) => [word(data, 0), word(data, 1), word(data, 2)] as const
 	const pairFrom = (data: string) => [word(data, 0), word(data, 1)] as const
 	const verifyDecoding = async () => {
@@ -964,7 +959,6 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 		const tag = `OWNER[${o}]`
 		check(`${tag}.free`, stored.freeAttoRep, owner.free)
 		check(`${tag}.positionId`, stored.positionId, owner.positionId)
-		check(`${tag}.target`, stored.targetHealthFactorBps, owner.target)
 		const expected = collateral(m, o)
 		check(`${tag}.principal`, actualCollateral[0], expected.principal)
 		check(`${tag}.commitment`, actualCollateral[1], expected.commitment)
@@ -1078,7 +1072,7 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		const delta = principalOf(after, o) - principalOf(before, o)
 		sum += delta
 		let expected = 0n
-		if ((op.c === 'deposit' || op.c === 'depositTarget') && op.o === o) expected = op.amount
+		if (op.c === 'deposit' && op.o === o) expected = op.amount
 		if (op.c === 'withdraw' && op.o === o) expected = -op.amount
 		if (paid !== undefined && (op.c === 'takeover' || op.c === 'takeoverBid')) {
 			if (op.o === o) expected = paid.takeoverReward
@@ -1089,22 +1083,20 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		// (a)(d) repair never transfers principal ownership; deposits and withdrawals
 		// change principal exactly once.
 		if (delta !== expected) issues.push(`PRINCIPAL[${o}]: ${op.c} moved principal by ${delta}, expected ${expected}`)
-		// (b) an owner's own action that removes backing or adds exposure leaves it at or above its target.
+		// (b) an owner's own action that removes backing or adds exposure leaves it fully backed, and a takeover at or above its minimum health.
 		const stored = after.stored[o]
 		const storedBefore = before.stored[o]
-		// A claim merges winning lots at the protocol floor whatever the owner's target; that is not a voluntary risk increase.
 		if (stored === undefined || storedBefore === undefined || !('o' in op) || op.o !== o || unmaterialized(o)) continue
-		if (op.c !== 'withdraw' && op.c !== 'commit' && op.c !== 'target' && op.c !== 'depositTarget' && op.c !== 'takeover' && op.c !== 'takeoverBid') continue
+		if (op.c !== 'withdraw' && op.c !== 'commit' && op.c !== 'takeover' && op.c !== 'takeoverBid') continue
 		const account = stored.positionId === 0n ? undefined : after.accounts[Number(stored.positionId) - 1]
 		const accountBefore = storedBefore.positionId === 0n ? undefined : before.accounts[Number(storedBefore.positionId) - 1]
-		// Paid receivers must meet their target at the last accepted conservative price even after expiry.
+		// Paid receivers must meet their minimum health at the last accepted conservative price even after expiry.
 		if (account === undefined || account.commitment === 0n || (paid === undefined && after.timestamp >= after.validUntil)) continue
-		const health = stored.targetHealthFactorBps === 0n ? BPS : stored.targetHealthFactorBps
-		const healthBefore = storedBefore.targetHealthFactorBps === 0n ? BPS : storedBefore.targetHealthFactorBps
-		const riskier = accountBefore === undefined || account.rep < accountBefore.rep || account.commitment > accountBefore.commitment || health > healthBefore
+		const health = paid !== undefined && 'bounds' in op && op.bounds !== undefined ? op.bounds.minimumHealthBps : BPS
+		const riskier = accountBefore === undefined || account.rep < accountBefore.rep || account.commitment > accountBefore.commitment
 		const required = requiredRep(account.commitment, after.conservative, health)
 		if (riskier && account.rep < required) issues.push(`HEALTH.voluntary[${o}]: ${op.c} left principal ${account.rep} below required ${required}`)
-		// A position admitted at its target is always counted as healthy capacity and never in distress.
+		// A position admitted at 100% health is always counted as healthy capacity and never in distress.
 		if (riskier && account.maxHealthyPrice < after.conservative) issues.push(`HEALTH.eligible[${o}]: ${op.c} left threshold ${account.maxHealthyPrice} below the conservative price ${after.conservative}`)
 	}
 	// A paid transfer replaces backing at the current price. Even a combined
@@ -1233,10 +1225,10 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 					if (!(error instanceof ModelRevert)) throw error
 				}
 				if (preview !== undefined && m.frozen && !owner.forkChoiceExported) {
-					const [choice, target] = preview
+					const choice = preview
 					const expectedChoice = { rep: position?.rep ?? 0n, commitment: position?.k ?? 0n, targetCommitment: (position?.queued ? position.remaining : position?.k) ?? 0n }
 					const actualChoice = { rep: choice.rep, commitment: choice.commitment, targetCommitment: choice.targetCommitment }
-					if (stringify(actualChoice) !== stringify(expectedChoice) || target !== targetOf(ownerOf(exported, op.o))) exportIssue = `EXPORT: choice ${stringify(actualChoice)} target ${target}, expected ${stringify(expectedChoice)} target ${targetOf(ownerOf(exported, op.o))}`
+					if (stringify(actualChoice) !== stringify(expectedChoice)) exportIssue = `EXPORT: choice ${stringify(actualChoice)}, expected ${stringify(expectedChoice)}`
 				}
 			}
 			const claimBid = op.c === 'materialize' || op.c === 'takeoverBid' ? m.bids[op.bid.toString()] : undefined
@@ -1356,7 +1348,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			{ c: 'price', price: 2n * WAD, until },
 			{ c: 'deposit', o: 1, amount: 100n * MINC },
 			{ c: 'time', dt: 3601n },
-			{ c: 'takeoverBid', o: 1, bid: 1n, k: 4n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 1n } },
+			{ c: 'takeoverBid', o: 1, bid: 1n, k: 4n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, minimumHealthBps: 10_000n, expectedAcceptedPriceEpoch: 1n } },
 		]
 		expect((await run(1, trace.length, trace, 'paidBid')).failure?.issues).toBeUndefined()
 	})

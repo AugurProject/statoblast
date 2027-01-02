@@ -193,8 +193,8 @@ contract UnderwriterLedgerHarness {
 	function exportChoice(address owner) external {
 		ledger.exportChoice(owner);
 	}
-	function importChoice(address owner, SecurityPoolUnderwriterLedger.ChoicePosition calldata position, uint256 target) external {
-		ledger.importChoice(owner, position, target);
+	function importChoice(address owner, SecurityPoolUnderwriterLedger.ChoicePosition calldata position) external {
+		ledger.importChoice(owner, position);
 	}
 	function finishImport(uint256 demand) external {
 		ledger.finishForkImport(demand);
@@ -212,7 +212,7 @@ contract UnderwriterLedgerHarness {
 			uint256 baseRep = 42 ether;
 			if (alternating) baseRep = i % 2 == 0 ? 21 ether : 84 ether;
 			uint256 rep = baseRep + i * 1e12;
-			ledger.importChoice(address(uint160(0x1000 + i)), SecurityPoolCapitalState.ChoicePosition(rep, 20 ether, i % 3 == 0 ? 20 ether : 10 ether), 10_000);
+			ledger.importChoice(address(uint160(0x1000 + i)), SecurityPoolCapitalState.ChoicePosition(rep, 20 ether, i % 3 == 0 ? 20 ether : 10 ether));
 			principal += rep;
 		}
 		zoltar.mint(address(ledger), principal);

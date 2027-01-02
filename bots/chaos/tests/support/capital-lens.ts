@@ -21,7 +21,7 @@ export function refundCapitalState(functionName: 'poolState' | 'ownerState') {
 		frozen: false,
 		importing: false,
 		forkChoiceExported: false,
-		ownerAccount: [0n, 0n, 10000n, 0n],
+		ownerAccount: [0n, 0n, 0n],
 		ownerCollateral: [0n, 0n, 0n],
 	}
 	return functionName === 'poolState' ? capitalPoolStateFixture(values) : capitalOwnerStateFixture(values)

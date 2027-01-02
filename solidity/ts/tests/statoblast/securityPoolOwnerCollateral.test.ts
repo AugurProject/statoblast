@@ -9,7 +9,7 @@ const keeper = 2
 
 describe('Statoblast: owner-wide deposited collateral', () => {
 	const f = useCapitalTestFixture((3n * E) / 5n, { priceDurationSeconds: 100_000n, funded: true })
-	const { getAnvilWindowEthereum, client, timestamp, price, demand, fundFees, owner, position, ownerCollateral, liquidationStarted, readLedger, totals, deposit, withdraw, setCommitment, authorize, setHealthTarget, checkpoint, takeOver } = f
+	const { getAnvilWindowEthereum, client, timestamp, price, demand, fundFees, owner, position, ownerCollateral, liquidationStarted, readLedger, totals, deposit, withdraw, setCommitment, authorize, checkpoint, takeOver } = f
 	const healthy = async () => (await totals()).healthy
 	const earnedEth = async (provider: number, id: bigint) => (await owner(provider)).feesRawCollateral + (await position(id)).feesRawCollateral
 
@@ -75,7 +75,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await price(E)
 		const waiting = await position(id)
 		expect(waiting.queued).toBe(true)
-		await expect(authorize(alice, 201n * E)).rejects.toThrow('Chosen health target unmet')
+		await expect(authorize(alice, 201n * E)).rejects.toThrow('Owner collateral too low')
 		await price(E, 5n)
 		await getAnvilWindowEthereum().advanceTime(6n)
 		await expect(authorize(alice, 150n * E)).rejects.toThrow('Capital price stale')
@@ -222,21 +222,6 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await withdraw(bob, 77n * E)
 		expect((await owner(bob)).freeAttoRep).toBe(0n)
 		expect((await position(id)).rep).toBe(200n * E)
-	})
-
-	test('a chosen health buffer constrains withdrawals without moving the liquidation floor', async () => {
-		await deposit(alice, 147n * E)
-		await setHealthTarget(alice, 13_000n)
-		const id = await authorize(alice, 100n * E)
-		await price(E)
-		await demand(60n * E)
-		// A target above the 125% withdrawal floor binds first.
-		await withdraw(alice, (21n * E) / 2n)
-		expect(await position(id)).toMatchObject({ rep: (273n * E) / 2n, commitment: 100n * E })
-		expect((await owner(alice)).targetHealthFactorBps).toBe(13_000n)
-		await expect(withdraw(alice, 1n)).rejects.toThrow('Owner collateral too low')
-		await price((11n * E) / 10n)
-		expect(await liquidationStarted(id)).toBe(0n)
 	})
 
 	test('fork snapshots include all committed owner principal while zero-commitment cash stays withdrawable', async () => {

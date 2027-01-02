@@ -1,7 +1,7 @@
 import { useSignal } from '@preact/signals'
 import { useEffect, useRef } from 'preact/hooks'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
-import type { SecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps, type SecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { createActiveEnvironmentGuard, getActiveBackend } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
@@ -10,8 +10,9 @@ import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.j
 import { weth } from '../../../copy/collateral.js'
 import { changedSinceReview } from '../../../copy/app.js'
 import { readTimeout } from '../../../copy/securityPoolPrice.js'
-import { enterTarget } from '../../../copy/securityPoolTakeover.js'
+import { defaultMinimumHealthPercent, enterTarget, minimumHealthError } from '../../../copy/securityPoolTakeover.js'
 import * as copy from '../../../copy/securityPoolReportTakeover.js'
+import { securityPoolBasisPointsOrUndefined } from '../lib/creation.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
 import { quoteReportTakeover, reportTakeoverStillFits, type ReportTakeoverPreview } from '../lib/reportTakeover.js'
 
@@ -24,12 +25,14 @@ export function useReportTakeoverDraft(underwriterLedger: Address | undefined) {
 	const positionInput = useSignal('')
 	const commitmentInput = useSignal('')
 	const rewardInput = useSignal('')
+	const healthInput = useSignal(defaultMinimumHealthPercent)
 	return {
 		underwriterLedger,
 		attached: attached.value && underwriterLedger !== undefined,
 		positionInput: positionInput.value,
 		commitmentInput: commitmentInput.value,
 		rewardInput: rewardInput.value,
+		healthInput: healthInput.value,
 		setAttached: (value: boolean) => {
 			attached.value = value
 		},
@@ -42,11 +45,15 @@ export function useReportTakeoverDraft(underwriterLedger: Address | undefined) {
 		setReward: (value: string) => {
 			rewardInput.value = value
 		},
+		setHealth: (value: string) => {
+			healthInput.value = value
+		},
 		reset: () => {
 			attached.value = false
 			positionInput.value = ''
 			commitmentInput.value = ''
 			rewardInput.value = ''
+			healthInput.value = defaultMinimumHealthPercent
 		},
 	}
 }
@@ -58,7 +65,7 @@ type ReportFunding = { amountRawCollateral: bigint; rep: bigint; bounty: bigint 
  * funding, and `fundingInputs` identifies the price and amount it came from.
  */
 export function useReportTakeoverQuote(draft: ReturnType<typeof useReportTakeoverDraft>, snapshot: SecurityPoolPriceSnapshot | undefined, funding: ReportFunding | undefined, collateral: { symbol: string; decimals: number }, fundingReason: string | undefined, fundingInputs: string, readFailed: boolean) {
-	const { attached, underwriterLedger, positionInput, commitmentInput, rewardInput } = draft
+	const { attached, underwriterLedger, positionInput, commitmentInput, rewardInput, healthInput } = draft
 	const loaded = useSignal<{ key: string; state?: SecurityPoolReportTakeover } | undefined>(undefined)
 	const lastEstimate = useRef<{ inputs: string; estimate: { preview: ReportTakeoverPreview; rewardBelowBounty: boolean; rewardTooHigh: boolean } }>()
 	const parsedId = securityPoolUnsignedId(positionInput, 96)
@@ -83,13 +90,16 @@ export function useReportTakeoverQuote(draft: ReturnType<typeof useReportTakeove
 	const current = key !== undefined && loaded.value?.key === key ? loaded.value : undefined
 	const requested = securityPoolAmountOrUndefined(commitmentInput, collateral.decimals)
 	const floor = securityPoolAmountOrUndefined(rewardInput)
-	const quoted = current?.state === undefined ? undefined : quoteReportTakeover(current.state, requested, floor)
+	const healthBps = securityPoolBasisPointsOrUndefined(healthInput)
+	const minimumHealthBps = healthBps === undefined || healthBps < minimumSecurityPoolHealthFactorBps ? undefined : healthBps
+	const quoted = current?.state === undefined || minimumHealthBps === undefined ? undefined : quoteReportTakeover(current.state, requested, floor, minimumHealthBps)
 	const fieldErrors = {
 		position: positionInput.trim() !== '' && positionId === undefined ? enterTarget : undefined,
 		commitment: commitmentInput.trim() !== '' && (requested === undefined || requested === 0n) ? copy.commitmentInvalid : undefined,
 		reward: (rewardInput.trim() !== '' && (floor === undefined || floor === 0n)) || quoted?.reason === copy.minimumRewardError ? copy.minimumRewardError : undefined,
+		health: minimumHealthBps === undefined ? minimumHealthError : undefined,
 	}
-	const fieldError = fieldErrors.position ?? fieldErrors.commitment ?? fieldErrors.reward
+	const fieldError = fieldErrors.position ?? fieldErrors.commitment ?? fieldErrors.reward ?? fieldErrors.health
 	const loading = attached && fieldError === undefined && positionId !== undefined && ((snapshot === undefined && !readFailed) || (funding !== undefined && current === undefined))
 	let reason = fieldError ?? quoted?.reason
 	if (positionId === undefined) reason = enterTarget
@@ -97,7 +107,7 @@ export function useReportTakeoverQuote(draft: ReturnType<typeof useReportTakeove
 	else if (fieldError === undefined && funding === undefined) reason = fundingReason
 	else if (fieldError === undefined && current !== undefined && current.state === undefined) reason = copy.readFailed
 	// Every new block reloads the pool. The last estimate for the same inputs stays on screen while that happens.
-	const inputs = [getActiveBackend().id, underwriterLedger, positionInput, commitmentInput, rewardInput, fundingInputs].join(':')
+	const inputs = [getActiveBackend().id, underwriterLedger, positionInput, commitmentInput, rewardInput, healthInput, fundingInputs].join(':')
 	if (attached && quoted?.preview !== undefined && funding !== undefined && fieldErrors.commitment === undefined) {
 		// The bounty is ETH, so only a WETH pool's report price converts the reward to the same unit.
 		const rewardBelowBounty = collateral.symbol === weth && (quoted.preview.reward * funding.amountRawCollateral) / funding.rep < funding.bounty
@@ -106,7 +116,7 @@ export function useReportTakeoverQuote(draft: ReturnType<typeof useReportTakeove
 	/** Quote again at the latest block and reject a change the signed limits do not cover. */
 	const revalidate = async (signed: ReportTakeoverPreview, latest: SecurityPoolPriceSnapshot, client: ReadClient) => {
 		if (underwriterLedger === undefined || funding === undefined) throw new Error(copy.readFailed)
-		const fresh = quoteReportTakeover(await loadSecurityPoolReportTakeover(client, latest, underwriterLedger, signed.positionId, funding), signed.commitment, signed.minimumReward)
+		const fresh = quoteReportTakeover(await loadSecurityPoolReportTakeover(client, latest, underwriterLedger, signed.positionId, funding), signed.commitment, signed.minimumReward, signed.minimumHealthBps)
 		if (fresh.reason !== undefined || fresh.preview === undefined || !reportTakeoverStillFits(signed, fresh.preview)) throw new Error(fresh.reason ?? changedSinceReview)
 	}
 	return {

@@ -4,7 +4,7 @@ export const scenario = {
 	twoQuestionTitle: 'Two-question security pool',
 	branchAuctionDetail: 'A shared security pool with an open repair auction. One of your bids is still in contention and the other is outbid and refundable. Another wallet has also bid. Follow the auction through closing and branch activation.',
 	oneQuestionDetail: 'A funded shared security pool with one registered question. Test trading, reporting, and owner backing.',
-	twoQuestionDetail: 'A funded shared security pool with two registered questions. Test shared capacity, health targets, purchases, commitment reductions, and fees.',
+	twoQuestionDetail: 'A funded shared security pool with two registered questions. Test shared capacity, purchases, commitment reductions, and fees.',
 }
 
 export const priceReport = {
@@ -45,7 +45,6 @@ export const poolSetup = {
 	repDeposited: 'Deposited REP into the owner’s position',
 	preparingPrice: 'Preparing shared security pool oracle',
 	priceAccepted: 'Settled shared security pool oracle',
-	setHealthTarget: 'Set owner health target',
 	insufficientBacking: 'Seeded capital cannot cover the intended commitment',
 	authorizeCommitment: 'Authorize shared commitment',
 	commitmentAuthorized: 'Authorized individual healthy commitment',
@@ -78,7 +77,6 @@ export const auctionSetup = {
 	approveRivalRep: 'Approve rival REP',
 	depositRivalRep: 'Deposit rival REP',
 	repDeposited: 'Deposited REP for the second position',
-	rivalHealth: 'Set rival health target',
 	rivalCommitment: 'Authorize rival commitment',
 	rivalFunded: 'Funded a second position',
 	approveForkRep: 'Approve fork REP',

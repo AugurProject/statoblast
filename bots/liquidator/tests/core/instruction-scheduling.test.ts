@@ -77,7 +77,6 @@ test('queued instructions stop at the first submission and rethrow unexpected fa
 })
 
 test('journals each security pool instruction by its effect on funds', () => {
-	expect(securityPoolInstructionKind('capital-health')).toBe('configuration')
 	expect(securityPoolInstructionKind('capital-earnings')).toBe('fees')
 	expect(securityPoolInstructionKind('capital-withdraw')).toBe('withdrawal')
 	expect(securityPoolInstructionKind('capital-deposit')).toBe('deposit')

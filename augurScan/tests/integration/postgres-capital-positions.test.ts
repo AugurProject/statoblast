@@ -92,7 +92,7 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 
 		const events: readonly StoredLog[] = [
 			event(1, 0, ledger, 'PrincipalDeposited', { owner: alice, amountAttoRep: '500' }),
-			event(1, 1, ledger, 'CommitmentAuthorized', { owner: alice, positionId: '1', rep: '500', commitment: '100', targetHealthFactorBps: '12000' }),
+			event(1, 1, ledger, 'CommitmentAuthorized', { owner: alice, positionId: '1', rep: '500', commitment: '100' }),
 			event(1, 2, ledger, 'PrincipalDeposited', { owner: bob, amountAttoRep: '900' }),
 			event(1, 3, ledger, 'RepairAuctionBidClaimed', { bidId: '4', bidder: carol, positionId: '3', principal: '70', commitment: '10' }),
 			event(2, 3, ledger, 'RepairAuctionBidIsolated', { bidId: '5', bidder: carol, positionId: '4' }),

@@ -58,7 +58,7 @@ describe('security pool abandoned funding integration', () => {
 				const bounds = {
 					maximumOwnerPrincipal: funding + (terms.lotCount - 1n) * terms.backedRepPerLot,
 					maximumOwnerCommitment: commitment,
-					expectedTargetHealthFactorBps: 10_000n,
+					minimumHealthBps: 10_000n,
 					expectedAcceptedPriceEpoch: await reader.readContract({ address: await reader.readContract({ ...ledger, functionName: 'commitmentIndex' }), abi: securityPoolCommitmentIndexAbi, functionName: 'latestObservationEpoch' }),
 				}
 				await writeContractAndWait(competitor, () => competitor.writeContract({ ...ledger, functionName: 'takeOverRepairAuctionBid', args: [second.id, commitment, 0n, funding, bounds] }))

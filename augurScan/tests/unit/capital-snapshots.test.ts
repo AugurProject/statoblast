@@ -58,7 +58,7 @@ const ledgerOutputs: Outputs = {
 	lastPositionId: [9n],
 	priceFeed: [feed],
 	collateralToken: [token],
-	ownerAccount: [{ freeAttoRep: 20n, feesRawCollateral: 4n, targetHealthFactorBps: 12_000n, positionId: 7n }],
+	ownerAccount: [{ freeAttoRep: 20n, feesRawCollateral: 4n, positionId: 7n }],
 	ownerCollateral: [520n, 10n, 30n],
 	unclaimedAuctionPosition: [zeroAddress, 0n, 0n, 0n, 0n, 0n, 0n, 0n],
 	unclaimedRepairAuctionBids: [0n],
@@ -226,7 +226,7 @@ test('the auction adapter owns the auction position that the ledger keeps outsid
 		liquidationPrice: [15n * 10n ** 18n],
 		liquidationStarted: [0],
 		unclaimedAuctionPosition: [owner, 9n, 4n, 125n, 5n, 0n, 0n, 0n],
-		ownerAccount: [{ freeAttoRep: 0n, feesRawCollateral: 0n, targetHealthFactorBps: 0n, positionId: 0n }],
+		ownerAccount: [{ freeAttoRep: 0n, feesRawCollateral: 0n, positionId: 0n }],
 		ownerCollateral: [0n, 0n, 0n],
 		accountOf: args => [{ owner, queued: false, rep: args[0] === 9n ? 500n : 0n, commitment: 20n, maxHealthyPrice: (333n * 10n ** 18n) / 20n, feesRawCollateral: 0n, targetCommitment: 0n }],
 	})
@@ -235,7 +235,7 @@ test('the auction adapter owns the auction position that the ledger keeps outsid
 	// An unclaimed auction position is taken over per bid through `takeOverRepairAuctionBid`, never as a whole, even below the liquidation price.
 	const underwater = await sampleEntityStateWithRead(
 		{ entityType: 'capital-owner', entityIdentity: 'position', address: ledger, ownerAddress: owner },
-		reader({ unclaimedAuctionPosition: [owner, 9n, 4n, 125n, 5n, 0n, 0n, 0n], ownerAccount: [{ freeAttoRep: 0n, feesRawCollateral: 0n, targetHealthFactorBps: 0n, positionId: 0n }], ownerCollateral: [0n, 0n, 0n] }),
+		reader({ unclaimedAuctionPosition: [owner, 9n, 4n, 125n, 5n, 0n, 0n, 0n], ownerAccount: [{ freeAttoRep: 0n, feesRawCollateral: 0n, positionId: 0n }], ownerCollateral: [0n, 0n, 0n] }),
 	)
 	expect(underwater.readResult).toMatchObject({ unclaimedAuctionPosition: true, belowLiquidationPrice: true, takeoverPreconditionsMet: false })
 	const auctionPositionRisk = capitalPositionRisk(underwater.readResult ?? {})
@@ -264,7 +264,6 @@ test('a capital owner snapshot reads principal, commitment and the health of the
 		freeAttoRep: '20',
 		// The live position's pledged REP, not principal minus free REP.
 		pledgedAttoRep: '500',
-		targetHealthFactorBps: '12000',
 		// Account fees plus the earnings the index still holds for the position.
 		unclaimedFeesRawCollateral: '5',
 		requiredAttoRep: '2850',
@@ -313,7 +312,7 @@ test('a bidder reports its unclaimed bids and the winning lots outside its accou
 	const fresh = await sample({
 		...auction,
 		ownerCollateral: [0n, 0n, 0n],
-		ownerAccount: [{ freeAttoRep: 0n, feesRawCollateral: 0n, targetHealthFactorBps: 12_000n, positionId: 0n }],
+		ownerAccount: [{ freeAttoRep: 0n, feesRawCollateral: 0n, positionId: 0n }],
 	})
 	expect(fresh).toMatchObject({
 		positionId: '0',
@@ -337,7 +336,7 @@ test('a bidder reports its unclaimed bids and the winning lots outside its accou
 	const earlier = await sample({
 		...auction,
 		ownerCollateral: [0n, 0n, 0n],
-		ownerAccount: [{ freeAttoRep: 0n, feesRawCollateral: 3n, targetHealthFactorBps: 0n, positionId: 0n }],
+		ownerAccount: [{ freeAttoRep: 0n, feesRawCollateral: 3n, positionId: 0n }],
 	})
 	expect(earlier).toMatchObject({ positionId: '0', unclaimedFeesRawCollateral: '8' })
 
@@ -380,10 +379,9 @@ test('a bidder reports its unclaimed bids and the winning lots outside its accou
 
 test('an owner without a position or a price has principal but no health factor', async () => {
 	const calls: string[] = []
-	const idle = reader({ ownerAccount: [{ freeAttoRep: 70n, feesRawCollateral: 0n, targetHealthFactorBps: 0n, positionId: 0n }], ownerCollateral: [70n, 0n, 70n] }, calls)
+	const idle = reader({ ownerAccount: [{ freeAttoRep: 70n, feesRawCollateral: 0n, positionId: 0n }], ownerCollateral: [70n, 0n, 70n] }, calls)
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'capital-owner', entityIdentity: 'position', address: ledger, ownerAddress: owner }, idle)
-	// A stored zero target is the ledger's default 100% target, not 0%.
-	expect(snapshot.readResult).toMatchObject({ positionId: '0', principalAttoRep: '70', commitmentRawCollateral: '0', pledgedAttoRep: '0', targetHealthFactorBps: '10000' })
+	expect(snapshot.readResult).toMatchObject({ positionId: '0', principalAttoRep: '70', commitmentRawCollateral: '0', pledgedAttoRep: '0' })
 	expect(snapshot.readResult?.['healthFactorBps']).toBeUndefined()
 	expect(snapshot.readResult?.['maxHealthyPrice']).toBeUndefined()
 	// An idle owner needs no position lookup.

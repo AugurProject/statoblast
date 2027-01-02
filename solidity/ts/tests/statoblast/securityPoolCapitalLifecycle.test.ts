@@ -20,13 +20,13 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		const delegate = await sender.readContract({ ...fixture.capital, functionName: 'underwriterOperationsDelegate' })
 		const delegateAbi = delegateArtifact.abi
 		expect(await sender.readContract({ abi: delegateAbi, address: delegate, functionName: 'implementation' })).toBe(delegate)
-		const ownerUpdates = [encodeFunctionData({ abi: delegateAbi, functionName: 'setHealthTarget', args: [sender.account.address, 10_000n] })]
-		for (const data of [...ownerUpdates, encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, sender.account.address, 0n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, 0n] })])
+		const claimEarnings = encodeFunctionData({ abi: delegateAbi, functionName: 'claimEarnings', args: [sender.account.address, sender.account.address] })
+		for (const data of [claimEarnings, encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, sender.account.address, 0n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, 0n] })])
 			await expect(sender.call({ to: delegate, data })).rejects.toThrow('Only capital delegatecall')
 		// Migration runs in the ledger itself. Every entry must authenticate the fork authority.
 		for (const data of [
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'beginForkImport' }),
-			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [sender.account.address, { rep: 2n * E, commitment: E, targetCommitment: E }, 10_000n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [sender.account.address, { rep: 2n * E, commitment: E, targetCommitment: E }] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'exportChoice', args: [sender.account.address] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'shareLeftoverRep', args: [1n] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'finishForkImport', args: [0n] }),
@@ -40,15 +40,10 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		await fixture.getAnvilWindowEthereum().addStateOverrides({ [foreign]: { code: hexToBytes(runtime) } })
 		// A copy of the ledger's code reads only its own empty storage, so it holds no frozen position to export.
 		await expect(sender.call({ account: fixture.harness.address, to: foreign, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'exportChoice', args: [sender.account.address] }) })).rejects.toThrow('Fork choice unavailable')
-		// A foreign delegatecall host can only write its own state.
+		// A foreign delegatecall host lacks the ledger's clone arguments, so an operation finds no pool modules to act on.
 		const forwardingRuntime = concatHex(['0x363d3d373d3d3d363d73', delegate, '0x5af43d82803e903d91602b57fd5bf3'])
 		await fixture.getAnvilWindowEthereum().addStateOverrides({ [foreign]: { code: hexToBytes(forwardingRuntime) } })
-		const owner = sender.account.address
-		const before = await sender.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [owner] })
-		const setTarget = ownerUpdates[0]
-		if (setTarget === undefined) throw new Error('Missing health target call')
-		await writeContractAndWait(sender, () => sender.sendTransaction({ to: foreign, data: setTarget }))
-		expect(await sender.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [owner] })).toEqual(before)
+		await expect(sender.call({ to: foreign, data: claimEarnings })).rejects.toThrow('Module requires a clone')
 	})
 	test('the freeze leaves free principal and already released cash separately withdrawable', async () => {
 		const sender = fixture.client()
@@ -169,7 +164,6 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			}
 			await check()
 			await action('limit spare commitment to the reward-free hard floor', () => fixture.demand(260n * U))
-			await action('target alice 12000', () => fixture.setHealthTarget(0, 12_000n))
 			await action(
 				'adverse price with unused nominal capacity',
 				() => fixture.price(2n * E),
@@ -234,7 +228,6 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 				},
 			)
 			await action('repeating her request cannot remove unbacked commitment without nominal headroom', () => fixture.setCommitment(0, 60n * U))
-			await action('raise healthy owner target', () => fixture.setHealthTarget(3, 12_000n))
 			await ethereum.advanceTime(7201n)
 			await action(
 				'takeover fulfils the queued reduction and leaves the receiver without one',
@@ -305,7 +298,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					sender.writeContract({
 						...childHarness,
 						functionName: 'importChoice',
-						args: [fixture.client(i).account.address, { rep: position.rep, commitment: position.commitment, targetCommitment: position.queued ? position.targetCommitment : position.commitment }, owner.targetHealthFactorBps || 10_000n],
+						args: [fixture.client(i).account.address, { rep: position.rep, commitment: position.commitment, targetCommitment: position.queued ? position.targetCommitment : position.commitment }],
 					}),
 				)
 			}

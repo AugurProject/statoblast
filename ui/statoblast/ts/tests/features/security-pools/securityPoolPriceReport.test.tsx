@@ -193,7 +193,7 @@ test('the wallet’s OpenOracle balance is returnable per token while its report
 	await waitFor(() => expect(button(copy.withdrawToken('WETH'))?.disabled).toBe(false))
 	// Recovery waits for settlement, but the balance does not.
 	await waitFor(() => expect(view.container.textContent).toContain('Report #9'))
-	expect(view.container.textContent).toContain(copy.notSettled)
+	await waitFor(() => expect(view.container.textContent).toContain(copy.notSettled))
 	expect(button(copy.withdrawToken('REP'))?.disabled).toBe(false)
 	expect(button(copy.withdrawToken('WETH'))?.closest('details')).toBeNull()
 	expect(balanceSection()?.textContent).toContain(copy.releasedToken('WETH'))

@@ -8,10 +8,9 @@ export type SecurityPoolInstruction = Scope &
 		| { action: 'auction-claim'; bidIds: readonly bigint[] }
 		| { action: 'auction-refund'; bidId: bigint }
 		| { action: 'capital-earnings' }
-		| { action: 'capital-health'; targetHealthFactorBps: bigint }
 		| { action: 'capital-reduce'; commitmentRawCollateral: bigint }
 		| { action: 'capital-withdraw'; amountAttoRep: bigint }
-		| { action: 'capital-deposit'; amountAttoRep: bigint; targetHealthFactorBps: bigint }
+		| { action: 'capital-deposit'; amountAttoRep: bigint }
 		| { action: 'fork-choice'; outcome: bigint }
 	)
 export type CapitalInstruction = Extract<SecurityPoolInstruction, { action: `capital-${string}` }>
@@ -39,11 +38,6 @@ export function parseSecurityPoolInstructions(value: unknown): SecurityPoolInstr
 		if (securityPool === zeroAddress) throw new Error('Instruction security pool must be nonzero')
 		const base = { id, securityPool, universeId: uint('universeId', 256) }
 		const action = data['action']
-		const health = () => {
-			const value = uint('targetHealthFactorBps')
-			if (value < 10_000n || value > 1_000_000n) throw new Error('Instruction health must be between 100% and 10000%')
-			return value
-		}
 		if (action === 'fork-choice') return { ...base, action, outcome: uint('outcome') }
 		if (action === 'auction-bid') {
 			const lots = uint('lots', 128)
@@ -69,10 +63,9 @@ export function parseSecurityPoolInstructions(value: unknown): SecurityPoolInstr
 		}
 		// Claimed winning auction lots join the operator's own capital account; these act on it directly.
 		if (action === 'capital-earnings') return { ...base, action }
-		if (action === 'capital-health') return { ...base, action, targetHealthFactorBps: health() }
 		if (action === 'capital-reduce') return { ...base, action, commitmentRawCollateral: tokenAmount('targetCommitmentCollateral') }
 		if (action === 'capital-withdraw') return { ...base, action, amountAttoRep: tokenAmount('amountRep') }
-		if (action === 'capital-deposit') return { ...base, action, amountAttoRep: tokenAmount('amountRep'), targetHealthFactorBps: health() }
+		if (action === 'capital-deposit') return { ...base, action, amountAttoRep: tokenAmount('amountRep') }
 		throw new Error('Unsupported security pool instruction action')
 	})
 	if (new Set(result.map(item => item.id)).size !== result.length) throw new Error('Duplicate security pool instruction id')

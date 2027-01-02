@@ -1,26 +1,24 @@
 import { expect, test } from 'bun:test'
 import { capitalAuthorizationReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalReductionReason } from '@zoltar/ui-statoblast-shared/features/security-pools/lib/capital.js'
 import { capitalSnapshot, unit } from './capitalFixture.js'
-test('collateral follows the owner health target and each contract rounding step', () => {
+test('collateral follows the requested health and each contract rounding step', () => {
 	const snapshot = capitalSnapshot()
-	expect(requiredSecurityPoolCollateral(snapshot, 10n * unit)).toBe(25_200_000_000_000_000_000n)
-	expect(requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: 1n }, 1n)).toBe(3n)
-	expect(requiredSecurityPoolCollateral({ ...snapshot, ownerAccount: { ...snapshot.ownerAccount, targetHealthFactorBps: 0n } }, 10n * unit)).toBe(21n * unit)
+	expect(requiredSecurityPoolCollateral(snapshot, 10n * unit, 12_000n)).toBe(25_200_000_000_000_000_000n)
+	expect(requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: 1n }, 1n, 12_000n)).toBe(3n)
+	expect(requiredSecurityPoolCollateral(snapshot, 10n * unit)).toBe(21n * unit)
 })
-test('target capacity reverses every rounding step and never quotes one extra unit of commitment', () => {
+test('the largest commitment reverses every rounding step and never quotes one extra unit of commitment', () => {
 	for (const principal of [0n, 1n, 2n, 3n, 17n, 30n * unit]) {
 		for (const price of [1n, 7n, unit, 2n * unit + 1n]) {
 			const snapshot = capitalSnapshot({ ownerPrincipalAttoRep: principal, conservativePrice: price })
-			const capacity = maximumSecurityPoolCommitment(snapshot, 12_000n)
+			const capacity = maximumSecurityPoolCommitment(snapshot)
 			expect(capacity).toBeDefined()
 			if (capacity === undefined) throw new Error('Missing capacity')
 			expect(requiredSecurityPoolCollateral(snapshot, capacity)).toBeLessThanOrEqual(principal)
 			expect(requiredSecurityPoolCollateral(snapshot, capacity + 1n)).toBeGreaterThan(principal)
 		}
 	}
-	expect(maximumSecurityPoolCommitment(capitalSnapshot({ conservativePrice: 0n }), 12_000n)).toBeUndefined()
-	expect(maximumSecurityPoolCommitment(capitalSnapshot(), 9_999n)).toBeUndefined()
-	expect(maximumSecurityPoolCommitment(capitalSnapshot(), 1n << 256n)).toBeUndefined()
+	expect(maximumSecurityPoolCommitment(capitalSnapshot({ conservativePrice: 0n }))).toBeUndefined()
 })
 test('partial reduction keeps at least the minimum and may be of any size', () => {
 	const snapshot = capitalSnapshot()
@@ -33,7 +31,7 @@ test('partial reduction keeps at least the minimum and may be of any size', () =
 test('authorizations cannot cut obligations, bypass personal collateral or consume unfunded commitments', () => {
 	const snapshot = capitalSnapshot()
 	expect(capitalAuthorizationReason(snapshot, 9n * unit)).toContain('use Reduce commitment')
-	expect(capitalAuthorizationReason({ ...snapshot, ownerPrincipalAttoRep: unit }, 10n * unit)).toContain('health')
+	expect(capitalAuthorizationReason({ ...snapshot, ownerPrincipalAttoRep: unit }, 10n * unit)).toContain('REP')
 	expect(capitalAuthorizationReason({ ...snapshot, priceValid: false }, 10n * unit)).toContain('price')
 	expect(capitalAuthorizationReason({ ...snapshot, forkTime: 1n }, 10n * unit)).toContain('closed')
 	expect(capitalAuthorizationReason({ ...snapshot, positions: [] }, unit - 1n)).toContain('minimum')

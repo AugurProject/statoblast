@@ -75,7 +75,7 @@ function reportCall({ conditions, plan }: ReadyReport, settings: OperatorSetting
 		bounds: {
 			maximumOwnerPrincipal: takeover.maximumOwnerPrincipal,
 			maximumOwnerCommitment: takeover.maximumOwnerCommitment,
-			expectedTargetHealthFactorBps: settings.securityPoolPolicy.targetHealthFactorBps,
+			minimumHealthBps: settings.securityPoolPolicy.targetHealthFactorBps,
 			expectedAcceptedPriceEpoch: 0n,
 		},
 	})

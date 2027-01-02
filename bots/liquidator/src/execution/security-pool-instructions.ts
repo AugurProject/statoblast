@@ -19,7 +19,6 @@ const INSTRUCTION_KINDS: Record<SecurityPoolInstruction['action'], RuntimeState[
 	'auction-refund': 'withdrawal',
 	'capital-deposit': 'deposit',
 	'capital-earnings': 'fees',
-	'capital-health': 'configuration',
 	'capital-reduce': 'withdrawal',
 	'capital-withdraw': 'withdrawal',
 	'fork-choice': 'migration',

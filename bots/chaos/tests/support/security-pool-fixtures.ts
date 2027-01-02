@@ -47,7 +47,6 @@ export function capitalFixture(snapshot: EcosystemSnapshot) {
 		commitmentRawCollateral: 1000000000000000n.toString(),
 		withdrawableAttoRep: 100n.toString(),
 		feesRawCollateral: 20n.toString(),
-		targetHealthFactorBps: '15000',
 		minimumCommitmentRawCollateral: 100n.toString(),
 		securityMultiplierBps: '12000',
 		conservativePrice: '1000000000000000000',

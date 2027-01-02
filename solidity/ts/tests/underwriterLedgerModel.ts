@@ -44,7 +44,6 @@ const requireModel = (condition: boolean, reason: string) => {
 
 type ModelOwner = {
 	free: bigint
-	target: bigint
 	positionId: bigint
 	forkChoiceExported: boolean
 	// Repair auction bids of this owner not yet claimed; they block a fork choice.
@@ -150,7 +149,7 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	everImported: false,
 	forkTime: 0n,
 	frozenBacking: 0n,
-	owners: Array.from({ length: OWNER_COUNT }, () => ({ free: 0n, target: 0n, positionId: 0n, forkChoiceExported: false, unclaimed: 0n, settledEth: 0n, dust: 0n, claimedEth: 0n, walletRep: wallet })),
+	owners: Array.from({ length: OWNER_COUNT }, () => ({ free: 0n, positionId: 0n, forkChoiceExported: false, unclaimed: 0n, settledEth: 0n, dust: 0n, claimedEth: 0n, walletRep: wallet })),
 	positions: [],
 	streams: [],
 	releasedThrough,
@@ -217,7 +216,6 @@ export const eligibleActive = (m: Model, price: bigint) => max(0n, eligible(m, p
 export const totalCommitment = (m: Model) => live(m).reduce((sum, p) => sum + p.k, 0n)
 export const totalRep = (m: Model) => live(m).reduce((sum, p) => sum + p.rep, 0n)
 export const priceValid = (m: Model) => m.accepted > 0n && m.now < m.validUntil
-export const targetOf = (owner: ModelOwner) => (owner.target === 0n ? BPS : owner.target)
 /** Whether REP backs less than the commitment at the last recorded report. */
 export const isShort = (m: Model, p: ModelPosition) => inTree(p) && p.price < m.repair
 /** Accepted reports that the index keeps. */
@@ -469,14 +467,14 @@ export const collateral = (m: Model, o: number) => {
 	const withdrawalCommitment = ready ? p.remaining : commitment
 	if (!ready && startOf(m, p) !== 0) return { principal, commitment, withdrawable }
 	const buffered = bufferedPrice(m.cons)
-	const required = max(requiredRep(withdrawalCommitment, m.cons, targetOf(owner)), requiredRep(withdrawalCommitment, buffered, BPS))
+	const required = requiredRep(withdrawalCommitment, buffered, BPS)
 	if (pledged > required) withdrawable += pledged - required
 	return { principal, commitment, withdrawable }
 }
 
 // ---------------------------------------------------------------- operations
 
-export type Bounds = { maximumOwnerPrincipal: bigint; maximumOwnerCommitment: bigint; expectedTargetHealthFactorBps: bigint; expectedAcceptedPriceEpoch: bigint }
+export type Bounds = { maximumOwnerPrincipal: bigint; maximumOwnerCommitment: bigint; minimumHealthBps: bigint; expectedAcceptedPriceEpoch: bigint }
 export type Operation =
 	| { c: 'time'; dt: bigint }
 	| { c: 'priceError'; value: bigint }
@@ -488,9 +486,7 @@ export type Operation =
 	| { c: 'holdingFees'; value: bigint; earned: bigint }
 	| { c: 'syncDemand'; value: bigint }
 	| { c: 'deposit'; o: number; amount: bigint }
-	| { c: 'depositTarget'; o: number; amount: bigint; target: bigint }
 	| { c: 'withdraw'; o: number; amount: bigint; to: number }
-	| { c: 'target'; o: number; target: bigint }
 	| { c: 'commit'; o: number; value: bigint }
 	| { c: 'tryExecuteReduction'; o: number; id: bigint }
 	| { c: 'claim'; o: number }
@@ -504,7 +500,7 @@ export type Operation =
 	| { c: 'beginImport' }
 	| { c: 'installRepairAuction'; lots: bigint; repPerLot: bigint; commitmentPerLot: bigint }
 	| { c: 'setBid'; bid: bigint; o: number; lots: bigint }
-	| { c: 'importChoice'; o: number; rep: bigint; k: bigint; remaining: bigint; target: bigint }
+	| { c: 'importChoice'; o: number; rep: bigint; k: bigint; remaining: bigint }
 	| { c: 'shareLeftover'; amount: bigint }
 	| { c: 'finishImport'; demand: bigint }
 	| { c: 'fork'; back: bigint; freeze: boolean }
@@ -552,7 +548,6 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	if (bounds !== undefined) {
 		// A report-sponsored takeover may leave the epoch open: it runs inside the report it funds.
 		requireModel(m.epoch === bounds.expectedAcceptedPriceEpoch || (bounds.expectedAcceptedPriceEpoch === 0n && sponsored), 'Takeover price epoch changed')
-		requireModel(targetOf(receiver) === bounds.expectedTargetHealthFactorBps, 'Takeover owner target changed')
 	}
 	const existing = findPosition(m, receiver.positionId)
 	const existingRep = existing === undefined ? 0n : existing.rep
@@ -560,7 +555,9 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	// The receiver always holds an active commitment, so a pending exit rules it out.
 	requireModel(existing?.queued !== true, 'Receiver reduction pending')
 	const free = receiver.free < maxOwn ? receiver.free : maxOwn
-	requireModel(existingRep + takeoverReward + free >= requiredRep(existingK + k, m.cons, targetOf(receiver)), 'Receiver collateral insufficient')
+	const minimumHealth = bounds === undefined ? BPS : bounds.minimumHealthBps
+	requireModel(minimumHealth >= BPS, 'Invalid health or price')
+	requireModel(existingRep + takeoverReward + free >= requiredRep(existingK + k, m.cons, minimumHealth), 'Receiver collateral insufficient')
 	requireModel(existingK + k >= MINC, 'Receiver commitment below minimum')
 	const remainingK = source.k - cut - k
 	const remainingRep = source.rep - debit
@@ -615,7 +612,7 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 			if (caller !== bid.owner) return rest.id
 			if (existing !== undefined) {
 				if (!priceValid(m)) return rest.id
-				if (existing.rep + rest.rep < requiredRep(existing.k + rest.k, m.cons, targetOf(owner))) return rest.id
+				if (existing.rep + rest.rep < requiredRep(existing.k + rest.k, m.cons, BPS)) return rest.id
 			}
 		}
 		owner.settledEth += rest.feesRawCollateral
@@ -768,8 +765,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireModel(op.value <= m.demand, 'Cannot increase demand during release')
 			m.demand = op.value
 			return undefined
-		case 'deposit':
-		case 'depositTarget': {
+		case 'deposit': {
 			requireOpen(m)
 			requireModel(op.amount > 0n, 'Invalid capital deposit')
 			checkpoint(m)
@@ -785,21 +781,6 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireModel(owner.walletRep >= op.amount, 'TOKEN')
 			owner.walletRep -= op.amount
 			tryExecuteReduction(m, 0n)
-			if (op.c === 'deposit') return undefined
-			return applyModel(m, { c: 'target', o: op.o, target: op.target })
-		}
-		case 'target': {
-			requireOpen(m)
-			requireModel(op.target >= BPS, 'Health below protocol floor')
-			checkpoint(m)
-			settle(m, op.o)
-			const owner = ownerOf(m, op.o)
-			if (owner.positionId !== 0n && op.target > targetOf(owner)) {
-				requireFresh(m)
-				const p = positionOf(m, owner.positionId)
-				requireModel(p.rep >= requiredRep(p.k, m.cons, op.target), 'Chosen health target unmet')
-			}
-			owner.target = op.target
 			return undefined
 		}
 		case 'withdraw': {
@@ -818,7 +799,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				requireFresh(m)
 				requireModel(eligible(m, m.cons) >= m.demand, 'Security pool backing insufficient')
 				const p = positionOf(m, owner.positionId)
-				requireModel(pledged <= p.rep && p.rep - pledged >= requiredRep(p.k, m.cons, targetOf(owner)), 'Owner collateral too low')
+				requireModel(pledged <= p.rep && p.rep - pledged >= requiredRep(p.k, m.cons, BPS), 'Owner collateral too low')
 				const price = maxHealthyPrice(p.rep - pledged, p.k)
 				requireModel(price >= bufferedPrice(m.cons), 'Withdrawal uses safety buffer')
 				indexReplace(m, p.id, p.rep - pledged, p.k)
@@ -838,7 +819,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				requireFresh(m)
 				requireModel(op.value >= MINC, 'Commitment below minimum')
 				const rep = owner.free + (p === undefined ? 0n : p.rep)
-				requireModel(rep >= requiredRep(op.value, m.cons, targetOf(owner)), 'Chosen health target unmet')
+				requireModel(rep >= requiredRep(op.value, m.cons, BPS), 'Owner collateral too low')
 				m.totalFree -= owner.free
 				owner.free = 0n
 				if (p === undefined) owner.positionId = create(m, op.o, rep, op.value, maxHealthyPrice(rep, op.value))
@@ -925,10 +906,9 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			ownerOf(m, op.o).unclaimed += 1n
 			return undefined
 		case 'importChoice': {
-			requireModel(m.importing && op.target >= BPS, 'Fork import unavailable')
+			requireModel(m.importing, 'Fork import unavailable')
 			const owner = ownerOf(m, op.o)
 			requireModel(owner.positionId === 0n && owner.free === 0n, 'Owner already imported')
-			owner.target = op.target
 			requireModel(op.k !== 0n && op.rep !== 0n, 'Empty fork choice')
 			requireModel(op.remaining <= op.k, 'Invalid imported reduction target')
 			owner.positionId = create(m, op.o, op.rep, op.k, maxHealthyPrice(op.rep, op.k), op.remaining)

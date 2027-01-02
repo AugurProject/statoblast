@@ -114,16 +114,11 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		require(isPriceValid(), 'Capital price stale');
 	}
 
-	// Principal and health targets
+	// Principal
 	/// @dev Every deposit immediately backs the owner's entire live commitment. Whether it ends liquidation
 	/// depends on the last accepted price even after that price expires, as takeovers do.
 	function deposit(uint256 amount) external nonReentrant {
 		_deposit(msg.sender, amount);
-	}
-
-	function depositAndSetHealthTarget(uint256 amount, uint256 targetHealthFactorBps) external nonReentrant {
-		_deposit(msg.sender, amount);
-		_setHealthTarget(msg.sender, targetHealthFactorBps);
 	}
 
 	function _deposit(address owner, uint256 amount) private {
@@ -153,11 +148,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal, (msg.sender, amount, recipient)));
 	}
 
-	function setHealthTarget(uint256 targetHealthFactorBps) external nonReentrant {
-		_prepareOwnerOperation(msg.sender);
-		_setHealthTarget(msg.sender, targetHealthFactorBps);
-	}
-
 	/// @dev Keep operation preparation ordered: validate openness, allocate old income,
 	/// then claim the owner's existing position before changing its weights.
 	function _prepareOwnerOperation(address owner) private {
@@ -172,15 +162,10 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_checkpoint(MaturedClaims.Reserve);
 	}
 
-	/// @dev The caller has required an open universe, checkpointed fees, and settled the owner.
-	function _setHealthTarget(address owner, uint256 targetHealthFactorBps) private {
-		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.setHealthTarget, (owner, targetHealthFactorBps)));
-	}
-
 	// Commitments and reduction
 	/// @notice Set the owner's single commitment, which all deposited principal backs.
-	/// @dev Raising or keeping it applies at once and must meet the owner's health
-	/// target at a fresh price, which also ends any liquidation. Lowering removes unbacked
+	/// @dev Raising or keeping it applies at once and must leave the owner at
+	/// 100% health or more at a fresh price, which also ends any liquidation. Lowering removes unbacked
 	/// commitment at once, as `settleFreeCut` does, and queues the rest. While a request
 	/// is pending, a new value replaces it, the current commitment cancels it without any
 	/// of these checks, and a higher one ends it and raises the commitment.
@@ -414,18 +399,16 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	/// @notice Export one owner's active backing and reduction intent exactly once.
-	function exportChoice(address owner) external onlyForkAuthority returns (ChoicePosition memory choice, uint256 target) {
+	function exportChoice(address owner) external onlyForkAuthority returns (ChoicePosition memory choice) {
 		require(frozen && !owners[owner].forkChoiceExported, 'Fork choice unavailable');
 		require(owners[owner].unclaimedRepairAuctionBids == 0, 'Claim repair auction bids before choosing');
 		_creditOwner(owner);
-		Owner storage account = owners[owner].account;
-		uint96 id = account.positionId;
+		uint96 id = owners[owner].account.positionId;
 		if (id != 0) {
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
 			choice = ChoicePosition({ rep: position.rep, commitment: position.commitment, targetCommitment: position.queued ? position.targetCommitment : position.commitment });
 		}
 		owners[owner].forkChoiceExported = true;
-		target = _target(account);
 	}
 
 	/// @dev The pool calls this once, in the transaction that creates a branch's ledger. Until `finishForkImport`,
@@ -434,11 +417,10 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		importing = true;
 	}
 
-	function importChoice(address owner, ChoicePosition calldata position, uint256 target) external onlyForkAuthority {
-		require(importing && target >= SecurityPoolUtils.BPS_DENOMINATOR, 'Fork import unavailable');
+	function importChoice(address owner, ChoicePosition calldata position) external onlyForkAuthority {
+		require(importing, 'Fork import unavailable');
 		Owner storage account = owners[owner].account;
 		require(account.positionId == 0 && account.freeAttoRep == 0, 'Owner already imported');
-		account.targetHealthFactorBps = target;
 		require(position.commitment != 0 && position.rep != 0, 'Empty fork choice');
 		uint96 id = commitmentIndex.importPosition(owner, position.rep, position.commitment, CapitalMath.maximumHealthyPriceOf(position.rep, position.commitment, securityMultiplierBps()), position.targetCommitment);
 		account.positionId = id;

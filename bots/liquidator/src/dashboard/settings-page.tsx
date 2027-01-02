@@ -83,10 +83,10 @@ function StrategyPanel() {
 							<DecimalField label='Commitment per security pool (WETH)' name='maximumCommitmentCollateral' />
 							<DecimalField label='Own funding per takeover (REP)' name='maximumOwnFundingRep' />
 							<DecimalField label='Price report limit (WETH; 0 disables reports)' name='maximumReportCollateral' />
-							<IntegerField label='Target health (bps)' name='targetHealthFactorBps' />
+							<IntegerField label='Minimum health after a takeover (bps)' name='targetHealthFactorBps' />
 						</div>
 						<p id='health-policy-preview' class='policy-preview'>
-							Receiver health target —
+							Minimum health after a takeover —
 						</p>
 					</fieldset>
 					<fieldset id='log-scan-settings' class='settings-subgroup'>

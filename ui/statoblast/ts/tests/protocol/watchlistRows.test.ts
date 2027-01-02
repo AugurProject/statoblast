@@ -144,7 +144,7 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 						case 'underwriterLedger':
 							return success(ledger)
 						case 'ownerAccount':
-							return state === 'owner-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ freeAttoRep: 0n, feesRawCollateral: 3n, targetHealthFactorBps: 10000n, positionId: state === 'idle' ? 0n : 1n })
+							return state === 'owner-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ freeAttoRep: 0n, feesRawCollateral: 3n, positionId: state === 'idle' ? 0n : 1n })
 						case 'commitmentIndex':
 							return success(otherLedger)
 						case 'accountOf':

@@ -22,7 +22,7 @@ const amountFields = [
 ] as const
 const integerFields = [
 	['takeoverIncomeHorizonSeconds', 'Takeover income horizon', 'seconds'],
-	['targetHealthFactorBps', 'Target health', 'bps'],
+	['targetHealthFactorBps', 'Minimum health after a takeover', 'bps'],
 	['maximumPositionsPerScan', 'Positions per scan', 'positions'],
 	['stalledReductionSeconds', 'Stalled reduction', 'seconds'],
 ] as const

@@ -22,7 +22,7 @@ function describe(leg: Leg, collateral: TakeoverSnapshot['collateral']) {
 	return {
 		label: copy.batchStep(leg.positionId),
 		value: copy.batchTerms(amount(leg.commitment), formatUnits(leg.minimumTakeoverReward, 18)),
-		caps: copy.batchCaps(formatUnits(leg.maximumOwnAttoRep, 18), formatUnits(leg.bounds.maximumOwnerPrincipal, 18), amount(leg.bounds.maximumOwnerCommitment)),
+		caps: copy.batchCaps(formatUnits(leg.maximumOwnAttoRep, 18), formatUnits(leg.bounds.maximumOwnerPrincipal, 18), amount(leg.bounds.maximumOwnerCommitment), copy.formatHealth(formatUnits(leg.bounds.minimumHealthBps, 2))),
 	}
 }
 
@@ -44,7 +44,7 @@ export function TakeoverBatch({ selected, snapshot, actions }: { selected: Selec
 	if (items.length >= 8) addReason = copy.batchFull
 	else if (selected !== undefined) {
 		const { positionId, minimumTakeoverReward, bounds } = selected.leg
-		if (first && (bounds.expectedAcceptedPriceEpoch !== first.expectedAcceptedPriceEpoch || bounds.expectedTargetHealthFactorBps !== first.expectedTargetHealthFactorBps)) addReason = copy.batchChanged
+		if (first && bounds.expectedAcceptedPriceEpoch !== first.expectedAcceptedPriceEpoch) addReason = copy.batchChanged
 		else if (items.some(item => item.leg.positionId === positionId)) addReason = copy.batchAlreadyAdded
 		else if (minimumTakeoverReward === 0n) addReason = copy.batchPositive
 	}

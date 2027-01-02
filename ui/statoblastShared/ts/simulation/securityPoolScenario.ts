@@ -3,7 +3,7 @@ import { DEFAULT_SIMULATION_REP_PER_ETH_PRICE, DEFAULT_SIMULATION_USDC_PER_REP_P
 import { securityPoolCollateral, type CollateralSymbol } from '../protocol/collateral.js'
 import { encodeFunctionData } from '@zoltar/core-shared/evm/ethereum'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
-import { buildSecurityPoolCapitalDepositRequest, buildSecurityPoolCapitalSetHealthRequest, buildSecurityPoolCapitalSetCommitmentRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { buildSecurityPoolCapitalDepositRequest, buildSecurityPoolCapitalSetCommitmentRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { ABIS } from '@zoltar/ui-core-shared/abis.js'
 import { advanceSimulationTime, getSimulationChainTimestamp } from '@zoltar/ui-core-shared/simulation/clock.js'
 import { createRangeProgressReporter, requireQaAccount } from '@zoltar/ui-core-shared/simulation/bootstrap.js'
@@ -85,7 +85,6 @@ export async function seedSecurityPoolScenario({ accounts, createReadClient, cre
 	})
 	await settleOracleReportIfNeeded({ memoryClient, readClient, writeClient: client, ...report })
 	await reportStep(poolSetup.priceAccepted)
-	await sendSecurityPoolTransaction(client, buildSecurityPoolCapitalSetHealthRequest({ owner, underwriterLedger, targetHealthFactorBps: 12_000n }), poolSetup.setHealthTarget)
 	const required = await readClient.readContract({ address: underwriterLedger, abi: capitalArtifact.abi, functionName: 'requiredRep', args: [commitment, 12_000n] })
 	if (required > depositAttoRep) throw new Error(poolSetup.insufficientBacking)
 	await sendSecurityPoolTransaction(client, buildSecurityPoolCapitalSetCommitmentRequest({ owner, underwriterLedger, commitment }), poolSetup.authorizeCommitment)

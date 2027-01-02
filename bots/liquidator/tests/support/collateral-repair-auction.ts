@@ -50,7 +50,6 @@ export async function distressedSecondWinner(context: RepairAuction, keeperOpera
 	// Receiver-funded repair does not wait for a takeover reward.
 	await context.mock.impersonateAccount(account.address)
 	const keeper = createWriteClient(context.mock, BigInt(account.address))
-	await writeContractAndWait(keeper, () => keeper.writeContract({ address: context.capital, abi: capitalAbi, functionName: 'setHealthTarget', args: [15_000n] }))
 	await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.token, abi: erc20Abi, functionName: 'transfer', args: [account.address, 60n * unit] }))
 	settings.strategy.maximumGasCostAttoEth = unit / 50n
 	const next = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())

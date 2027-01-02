@@ -29,7 +29,7 @@ export function* securityPoolTakeoverBatches(observation: SecurityPoolObservatio
 		const nextCommitment = commitment + (plan.requestedCommitment ?? plan.commitment)
 		if (snapshot.ownerCommitmentRawCollateral + nextCommitment > plan.maximumOwnerCommitment) continue
 		if (snapshot.ownerPrincipalAttoRep + reserved + reservedReward > plan.maximumOwnerPrincipal) continue
-		if (requiredPrincipal(snapshot, nextCommitment) > snapshot.ownerPrincipalAttoRep + reward + plan.minimumTakeoverReward) continue
+		if (requiredPrincipal(snapshot, nextCommitment, settings.securityPoolPolicy.targetHealthFactorBps) > snapshot.ownerPrincipalAttoRep + reward + plan.minimumTakeoverReward) continue
 		commitment = nextCommitment
 		reserved += reservedReward
 		reward += plan.minimumTakeoverReward

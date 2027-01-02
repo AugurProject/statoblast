@@ -115,11 +115,23 @@ test('a growing full repair can require an approval only after projecting the de
 	expect(plan(17n * unit)?.ownFunding).toBe(17_953_541_666_666_666_668n)
 })
 
-test('receiver queue and exact health consent are required; dust spare capacity cannot block takeover', () => {
+test('the configured minimum health alone sizes the receiver funding', () => {
 	const observation = securityPoolObservation()
-	observation.snapshot.ownerAccount.targetHealthFactorBps = 10_000n
-	expect(evaluate(observation).reason).toContain('health target')
-	observation.snapshot.ownerAccount.targetHealthFactorBps = 15_000n
+	const [position] = observation.positions
+	if (position === undefined) throw new Error('Missing position')
+	const funding = (healthBps: bigint) => {
+		const settings = securityPoolSettings()
+		settings.securityPoolPolicy.targetHealthFactorBps = healthBps
+		const plan = securityPoolTakeoverPlan(observation, position, settings, 0n, true).plan
+		if (plan === undefined) throw new Error('Missing takeover plan')
+		return plan.ownFunding
+	}
+	expect(funding(10_000n)).toBeLessThan(funding(15_000n))
+	expect(funding(15_000n)).toBeLessThan(funding(20_000n))
+})
+
+test('a receiver with a pending reduction is refused; dust spare capacity cannot block takeover', () => {
+	const observation = securityPoolObservation()
 	observation.snapshot.positions = [{ id: 2n, owner: observation.snapshot.owner, queued: true, rep: unit, commitment: unit, maxHealthyPrice: unit, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }]
 	expect(evaluate(observation).reason).toContain('Receiver has a pending reduction and cannot accept a takeover')
 	observation.snapshot.positions = []
@@ -372,10 +384,7 @@ test('capital funding includes pending auction exposure in the pool cap (#1635)'
 	observation.walletRep = 100n * unit
 	const client = createPublicClient({ chain: mainnet, transport: http('http://127.0.0.1:1') })
 	await expect(
-		buildSecurityPoolInstructionRequest(
-			{ client, observation, settings: securityPoolSettings(), blockNumber: 1n, totalPrincipal: 990n * unit },
-			{ id: 'over-budget', action: 'capital-deposit', securityPool: observation.selection.address, universeId: observation.selection.universeId, amountAttoRep: 20n * unit, targetHealthFactorBps: 15000n },
-		),
+		buildSecurityPoolInstructionRequest({ client, observation, settings: securityPoolSettings(), blockNumber: 1n, totalPrincipal: 990n * unit }, { id: 'over-budget', action: 'capital-deposit', securityPool: observation.selection.address, universeId: observation.selection.universeId, amountAttoRep: 20n * unit }),
 	).rejects.toThrow('exposure')
 })
 

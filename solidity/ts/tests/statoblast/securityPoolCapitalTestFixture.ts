@@ -91,11 +91,11 @@ export function useCapitalTestFixture(initialPrice = capitalUnit, { priceDuratio
 		if (amount !== 0n && positionId === 0n) throw new Error('Authorized position missing')
 		return positionId
 	}
-	const setHealthTarget = (offset: number, targetBps: bigint) => writeContractAndWait(client(offset), () => client(offset).writeContract({ ...ledgerContract(), functionName: 'setHealthTarget', args: [targetBps] }))
 	const settleFreeCut = (offset: number, id: bigint) => writeContractAndWait(client(offset), () => client(offset).writeContract({ ...ledgerContract(), functionName: 'settleFreeCut', args: [id] }))
 	const tryExecuteReduction = (offset: number, id: bigint) => writeContractAndWait(client(offset), () => client(offset).writeContract({ ...ledgerContract(), functionName: 'tryExecuteReduction', args: [id] }))
 	const checkpoint = (offset: number) => writeContractAndWait(client(offset), () => client(offset).writeContract({ ...ledgerContract(), functionName: 'checkpoint' }))
-	const takeOver = (offset: number, id: bigint, commitment: bigint, minimumTakeoverReward: bigint, maximumOwnAttoRep: bigint) => writeContractAndWait(client(offset), async () => client(offset).sendTransaction(await takeoverRequest(client(offset), ledger, id, commitment, minimumTakeoverReward, maximumOwnAttoRep)))
+	const takeOver = (offset: number, id: bigint, commitment: bigint, minimumTakeoverReward: bigint, maximumOwnAttoRep: bigint, minimumHealthBps?: bigint) =>
+		writeContractAndWait(client(offset), async () => client(offset).sendTransaction(await takeoverRequest(client(offset), ledger, id, commitment, minimumTakeoverReward, maximumOwnAttoRep, minimumHealthBps)))
 
 	const fundOwners = async () => {
 		for (const sender of clients) {
@@ -143,7 +143,6 @@ export function useCapitalTestFixture(initialPrice = capitalUnit, { priceDuratio
 		withdraw,
 		setCommitment,
 		authorize,
-		setHealthTarget,
 		settleFreeCut,
 		tryExecuteReduction,
 		checkpoint,

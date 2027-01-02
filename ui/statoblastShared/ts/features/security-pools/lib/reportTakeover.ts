@@ -10,7 +10,7 @@ import { requiredSecurityPoolCollateral } from './capital.js'
  * Price a takeover at the moment the report settles. Blank amounts mean the full repair, and a reward floor slightly
  * below the estimate. A reason with a preview still shows the amounts, so the user can see what is missing.
  */
-export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested: bigint | undefined, rewardFloor: bigint | undefined) {
+export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested: bigint | undefined, rewardFloor: bigint | undefined, minimumHealthBps: bigint) {
 	const { pool, position, funder } = state
 	const blocked = (reason: string) => ({ reason, preview: undefined })
 	if (state.aggregateAuction) return blocked(takeoverCopy.aggregateAuction)
@@ -24,7 +24,7 @@ export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested
 	if (fill.commitment === 0n) return blocked(takeoverCopy.wholeCommitmentRequired)
 	const principal = funder.rep + funder.freeAttoRep + fill.takeoverReward
 	const commitment = funder.commitment + fill.commitment
-	const required = requiredSecurityPoolCollateral({ conservativePrice: pool.conservativePrice, securityMultiplierBps: pool.securityMultiplierBps, ownerAccount: funder }, commitment)
+	const required = requiredSecurityPoolCollateral(pool, commitment, minimumHealthBps)
 	const minimumReward = rewardFloor ?? securityPoolReportedRewardFloor(fill.takeoverReward)
 	let reason: string | undefined
 	if (minimumReward === 0n || minimumReward > fill.takeoverReward) reason = copy.minimumRewardError
@@ -46,7 +46,7 @@ export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested
 			maximumOwnAttoRep: funder.freeAttoRep,
 			// A larger reward than quoted only helps the receiver, so allow up to the whole source pledge.
 			maximumOwnerPrincipal: funder.rep + funder.freeAttoRep + position.rep,
-			targetHealthFactorBps: funder.targetHealthFactorBps,
+			minimumHealthBps,
 		},
 	}
 }
@@ -59,19 +59,11 @@ export function reportTakeoverLeg(preview: ReportTakeoverPreview) {
 		minimumTakeoverReward: preview.minimumReward,
 		maximumOwnAttoRep: preview.maximumOwnAttoRep,
 		// Zero accepts the epoch that this report creates. The report's price range bounds the price instead.
-		bounds: { maximumOwnerPrincipal: preview.maximumOwnerPrincipal, maximumOwnerCommitment: preview.resultingCommitment, expectedTargetHealthFactorBps: preview.targetHealthFactorBps, expectedAcceptedPriceEpoch: 0n },
+		bounds: { maximumOwnerPrincipal: preview.maximumOwnerPrincipal, maximumOwnerCommitment: preview.resultingCommitment, minimumHealthBps: preview.minimumHealthBps, expectedAcceptedPriceEpoch: 0n },
 	}
 }
 
 /** The signed limits still hold for a newer quote. */
 export function reportTakeoverStillFits(signed: ReportTakeoverPreview, latest: ReportTakeoverPreview) {
-	return (
-		latest.sourceCommitment >= signed.commitment &&
-		latest.reward >= signed.minimumReward &&
-		latest.uncertainty === signed.uncertainty &&
-		latest.targetHealthFactorBps === signed.targetHealthFactorBps &&
-		latest.maximumOwnAttoRep <= signed.maximumOwnAttoRep &&
-		latest.resultingPledge <= signed.maximumOwnerPrincipal &&
-		latest.resultingCommitment <= signed.resultingCommitment
-	)
+	return latest.sourceCommitment >= signed.commitment && latest.reward >= signed.minimumReward && latest.uncertainty === signed.uncertainty && latest.maximumOwnAttoRep <= signed.maximumOwnAttoRep && latest.resultingPledge <= signed.maximumOwnerPrincipal && latest.resultingCommitment <= signed.resultingCommitment
 }

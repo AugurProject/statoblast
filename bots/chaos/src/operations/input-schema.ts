@@ -63,7 +63,6 @@ const schemas: Record<string, InputField[]> = {
 	'trading.uniswap.collect-fees': [universe],
 	'statoblast.capital.deposit': [universe, amountField(['metadata', 'amountAttoRep'], 'REP amount')],
 	'statoblast.capital.set-commitment': [universe, collateralField(['metadata', 'value'], 'Commitment', 'commitmentRawCollateral')],
-	'statoblast.capital.set-health': [universe, integer('healthFactorBps', 'Owner health target (basis points)', ['metadata', 'value'], '10000')],
 	'open-oracle.weth.wrap': [amountField(['value'], 'ETH amount')],
 	'open-oracle.weth.unwrap': [amountField(['args', 0], 'WETH amount')],
 	'open-oracle.report': [amountField(['metadata', 'amount1'], 'WETH contribution', 'amount1'), amountField(['metadata', 'amount2'], 'REP contribution', 'amount2')],

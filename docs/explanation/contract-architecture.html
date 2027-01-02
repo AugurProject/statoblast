@@ -37,7 +37,7 @@
 					<li>
 						<a href="../reference/contracts/securitypoolfactory.html"><code>SecurityPoolFactory</code></a> establishes canonical security pools. A registered question ledger must belong to one of those pools.
 					</li>
-					<li>The underwriter ledger records each owner's REP principal, commitment, health target and earned income. Its commitment index supports bounded health and reduction operations.</li>
+					<li>The underwriter ledger records each owner's REP principal, commitment and earned income. Its commitment index supports bounded health and reduction operations.</li>
 					<li>The settlement module and claim ledger track question demand, collateral, fee streams, minimum backing floors and collateral locked by forks.</li>
 					<li>A <code>QuestionLedger</code> is a question adapter. Its <code>ShareToken</code> records outcome balances across that question's universe lineage; its <code>EscalationGame</code> resolves reports. Reporter REP has separate custody.</li>
 					<li>The shared OpenOracle feed handles one price report at a time, which anyone can fund. It passes each accepted price to the universe's underwriter ledger, whose capital rules use it. Question ledgers never read a price.</li>
