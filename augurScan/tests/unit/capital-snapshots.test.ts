@@ -381,7 +381,6 @@ test('an owner without a position or a price has principal but no health factor'
 	const calls: string[] = []
 	const idle = reader({ ownerAccount: [{ freeAttoRep: 70n, feesRawCollateral: 0n, positionId: 0n }], ownerCollateral: [70n, 0n, 70n] }, calls)
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'capital-owner', entityIdentity: 'position', address: ledger, ownerAddress: owner }, idle)
-	// A stored zero target is the ledger's default 100% target, not 0%.
 	expect(snapshot.readResult).toMatchObject({ positionId: '0', principalAttoRep: '70', commitmentRawCollateral: '0', pledgedAttoRep: '0' })
 	expect(snapshot.readResult?.['healthFactorBps']).toBeUndefined()
 	expect(snapshot.readResult?.['maxHealthyPrice']).toBeUndefined()
