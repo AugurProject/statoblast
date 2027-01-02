@@ -10,6 +10,7 @@ import {
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 } from '../../types/contractArtifact'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
+import { DAY } from '../../testSupport/simulator/utils/constants'
 import { useSecurityPoolFixture, unit } from './securityPoolFixture'
 
 describe('#1507 question settlement checkpoint semantics', () => {
@@ -107,6 +108,31 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		expect(BigInt(remaining.poolTime)).toBeGreaterThan(BigInt(expiry))
 		await redeemCompleteSet(fixture.other(), ledger, unit)
 	})
+
+	const feeCollections = [
+		{ name: 'a redemption', call: undefined },
+		{ name: 'a fee checkpoint', call: 'updateSettlementCollateral' },
+		{ name: 'a fee refresh', call: 'refreshSecurityPoolFees' },
+	] as const
+	for (const { name, call } of feeCollections) {
+		test(`providers can claim every holding fee that ${name} charges`, async () => {
+			await fixture.prepare()
+			await fixture.mint(10n * unit)
+			const client = fixture.owner()
+			const ledger = fixture.poolFor(fixture.base.questionId).questionLedger
+			const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' }) }
+			const owedCapitalFees = async () => (await client.readContract({ ...settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] })).owedCapitalFees
+			const purchaseFee = await owedCapitalFees()
+			await fixture.base.mockWindow.advanceTime(180n * DAY)
+			if (call !== undefined) await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: ledger, functionName: call }))
+			await redeemCompleteSet(fixture.other(), ledger, 10n * unit)
+			// The holding fee dwarfs the purchase fee, so losing it cannot hide in the bound below.
+			expect(await owedCapitalFees()).toBeGreaterThan(10n * purchaseFee)
+			await writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'claimEarnings', args: [client.account.address] }))
+			// Every fee has vested by now, so only rounding dust may remain once the sole provider has claimed.
+			expect(await owedCapitalFees()).toBeLessThan(10n)
+		})
+	}
 
 	test('a redemption reports the fee stream left on the remaining shares', async () => {
 		await fixture.prepare()
