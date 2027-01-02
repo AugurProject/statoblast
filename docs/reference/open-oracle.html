@@ -56,7 +56,7 @@
 			<section id="optional-upstream-capabilities">
 				<h2>Report flags</h2>
 
-				<p>The feed always submits flags <code>7</code>: <code>FLAG_TIME_TYPE</code> (<code>1</code>, a timestamp clock), <code>FLAG_TRACK_DISPUTES</code> (<code>2</code>, per-dispute history), and <code>FLAG_STORE_ALL</code> (<code>4</code>, the complete report state in storage). It never sets the optional flags <code>8</code>, <code>16</code>, <code>32</code>, or <code>64</code>; <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/UPSTREAM.md">the OpenOracle provenance record</a> identifies the vendored source and build profile.</p>
+				<p>The feed always submits flags <code>5</code>: <code>FLAG_TIME_TYPE</code> (<code>1</code>, a timestamp clock) and <code>FLAG_STORE_ALL</code> (<code>4</code>, the complete current report state in storage). It never sets <code>FLAG_TRACK_DISPUTES</code> (<code>2</code>), so OpenOracle stores no dispute count or history for its reports. Each dispute still emits <code>ReportDisputed</code> with the complete new state. The feed also never sets the optional flags <code>8</code>, <code>16</code>, <code>32</code>, or <code>64</code>; <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/UPSTREAM.md">the OpenOracle provenance record</a> identifies the vendored source and build profile.</p>
 			</section>
 
 			<section id="statoblast-integration">
@@ -224,11 +224,10 @@
 
 				<ul>
 					<li>for a shared feed, the security pool reporting window is closed: 1, <code>ReportingClosed</code>, “Security pool reporting window closed”;</li>
-					<li><code>storedGame(reportId).numReports</code> is saturated at the <code>uint24</code> maximum: 2, <code>CounterSaturated</code>, “Counter saturated”;</li>
-					<li>the settled collateral amount is below the configured floor plus <code>⌈live aggregate exposure / 100⌉</code>: 3, <code>Uneconomic</code>, “Report uneconomic”;</li>
-					<li>final REP funding is below both the REP minimum at the request and the current one, which a dispute at a lower price can cause: 4, <code>RepBudgetInsufficient</code>, “Report REP inventory budget insufficient”;</li>
-					<li>the freshness window measured from settlement eligibility has already closed: 5, <code>Stale</code>, “Report stale”;</li>
-					<li>the integer REP/collateral price, reduced by the dispute price error, is zero, including when the settled REP amount is zero: 6, <code>ZeroLiquidationPrice</code>, “Oracle liquidation price is zero”.</li>
+					<li>the settled collateral amount is below the configured floor plus <code>⌈live aggregate exposure / 100⌉</code>: 2, <code>Uneconomic</code>, “Report uneconomic”;</li>
+					<li>final REP funding is below both the REP minimum at the request and the current one, which a dispute at a lower price can cause: 3, <code>RepBudgetInsufficient</code>, “Report REP inventory budget insufficient”;</li>
+					<li>the freshness window measured from settlement eligibility has already closed: 4, <code>Stale</code>, “Report stale”;</li>
+					<li>the integer REP/collateral price, reduced by the dispute price error, is zero, including when the settled REP amount is zero: 5, <code>ZeroLiquidationPrice</code>, “Oracle liquidation price is zero”.</li>
 				</ul>
 
 				<p id="settlement-base-fee-cap">The cap is <code>(request block.basefee + initialReportPriorityFeeAttoEthPerGas) × maxSettlementBaseFeeMultiplierBps / 10000</code>. Above it, a valid price triggers <code>PriceReportDeferred(reportId, baseFee, maxSettlementBaseFee)</code>. OpenOracle settles and credits funding, but the feed leaves the report pending without applying a price or running takeovers. High base fees alone never reject a report.</p>
@@ -341,9 +340,9 @@
 							<td>Receives OpenOracle protocol fees for feed-created reports.</td>
 						</tr>
 						<tr>
-							<td><code>timeType</code> / <code>trackDisputes</code></td>
-							<td><code>true</code> / <code>true</code><br />Fixed <code>SharedPoolPriceFeed</code> constants</td>
-							<td>Timestamps let the feed measure freshness from settlement eligibility; dispute history preserves the correction sequence.</td>
+							<td><code>timeType</code></td>
+							<td><code>true</code><br />Fixed <code>SharedPoolPriceFeed</code> constant</td>
+							<td>Timestamps let the feed measure freshness from settlement eligibility.</td>
 						</tr>
 						<tr>
 							<td><code>callbackContract</code></td>

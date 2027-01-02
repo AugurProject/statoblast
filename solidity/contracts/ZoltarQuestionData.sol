@@ -3,7 +3,6 @@ pragma solidity 0.8.39;
 
 import { ConstantSumOutcomes } from './ConstantSumOutcomes.sol';
 import { Pagination } from './Pagination.sol';
-import { Math } from './statoblast/openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
 /// @notice Content-addressed questions. Every question stores its ordinary outcome labels explicitly.
 /// @dev The ID commits to the original labels and their order. Normalization
@@ -142,54 +141,17 @@ contract ZoltarQuestionData {
 		return answer > _requireMaxAnswer(questionId);
 	}
 
-	function _requireAnswer(uint256 maximum, uint256 answer) private pure {
-		require(answer <= maximum, 'Malformed answer');
-	}
-
 	/// @dev Registration requires at least two ordinary outcomes, so a zero count means the ID is unknown.
 	function _requireOutcomeCount(uint256 questionId) private view returns (uint256 count) {
 		count = outcomeLabels[questionId].length;
 		require(count != 0, 'Question does not exist');
 	}
 
-	/// @notice Outcome weights are measured in ticks. Invalid comes first, followed by labels in stored order.
-	function encodeAnswer(uint256 questionId, uint256[] calldata weights) external view returns (uint256) {
-		uint256 count = _requireOutcomeCount(questionId);
-		return ConstantSumOutcomes.encode(questions[questionId].numTicks, count, weights);
-	}
-
-	/// @notice Uses the same indices as getOutcomeWeight. Zero is Invalid and ordinary labels start at one.
+	/// @notice Index zero is Invalid and ordinary labels start at one.
 	function getOutcomeLabel(uint256 questionId, uint256 outcomeIndex) external view returns (string memory) {
 		uint256 count = _requireOutcomeCount(questionId);
 		if (outcomeIndex == 0) return 'Invalid';
 		require(outcomeIndex <= count, 'Unknown outcome');
 		return outcomeLabels[questionId][outcomeIndex - 1];
-	}
-
-	/// @notice Returns one outcome weight in ticks. Index zero is Invalid.
-	function getOutcomeWeight(uint256 questionId, uint256 answer, uint256 outcomeIndex) external view returns (uint256) {
-		uint256 maximum = _requireMaxAnswer(questionId);
-		uint256 count = outcomeLabels[questionId].length;
-		require(outcomeIndex <= count, 'Unknown outcome');
-		_requireAnswer(maximum, answer);
-		return ConstantSumOutcomes.weightAt(questions[questionId].numTicks, count, answer, outcomeIndex, maximum);
-	}
-
-	/// @notice Signed 18-decimal display value, rounded down. Invalid has no numeric value.
-	function getScalarValue(uint256 questionId, uint256 answer) external view returns (int256) {
-		_requireAnswer(_requireMaxAnswer(questionId), answer);
-		require(answer != 0, 'Invalid has no scalar value');
-		QuestionData storage question = questions[questionId];
-		int256 minimum = question.displayValueMin;
-		int256 maximum = question.displayValueMax;
-		require(maximum > minimum, 'Not a scalar question');
-
-		// The range can span all of uint256. The validated Upper weight (answer - 1)
-		// is at most numTicks, so the signed result stays between the endpoints.
-		unchecked {
-			uint256 range = uint256(maximum) - uint256(minimum);
-			uint256 offset = Math.mulDiv(answer - 1, range, question.numTicks);
-			return int256(uint256(minimum) + offset);
-		}
 	}
 }

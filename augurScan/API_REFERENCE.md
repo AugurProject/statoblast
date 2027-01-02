@@ -270,7 +270,7 @@ An address-balance `result` contains `balance` as a decimal string on success or
 
 ### Semantic state and coverage
 
-OpenOracle report lifecycle responses omit the clock when indexed rounds provide no clock flags. In report detail, `round_number` retains the on-chain report counter. When dispute tracking is disabled and that counter stays at zero, `observed_round_number` and `comparison.previousObservedRoundNumber` identify rounds in chronological order within the indexed history, starting at one. Earlier rounds outside index coverage do not contribute to those ordinals.
+OpenOracle report lifecycle responses omit the clock when indexed rounds provide no clock flags. In report detail, `round_number` retains the on-chain report counter. When dispute tracking is disabled and that counter stays at zero, `observed_round_number` and `comparison.previousObservedRoundNumber` identify rounds in chronological order within the indexed history, starting at one. Earlier rounds outside index coverage do not contribute to those ordinals. The `report_participation` rows of `/api/v1/state/address-security-pool` also carry `observed_round_number`. It is null when the on-chain counter applies.
 
 Escalation catalog stake fields are the latest canonical tagged `getOutcomeBalancesAttoRep` read through the response boundary, with `balance_block_number` and `balance_read_status`. They are null when no read is available, not cumulative deposits. The getter returns INVALID, YES, and NO; `None` is a resolution value, not a fourth balance. Question pool history includes `escalation_address`, the tagged `read_result`, and `resolution_block` for each pool's universe.
 

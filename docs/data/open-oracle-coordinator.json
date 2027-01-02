@@ -71,7 +71,6 @@
 		"sponsorOperationReport": "view",
 		"targetPriceErrorForDispute": "view",
 		"timeType": "view",
-		"trackDisputes": "view",
 		"universeId": "view",
 		"validateExposure": "view",
 		"weth": "view"
@@ -123,7 +122,6 @@
 		"sponsorOperationReport": "sponsorOperationReport(address)",
 		"targetPriceErrorForDispute": "targetPriceErrorForDispute()",
 		"timeType": "timeType()",
-		"trackDisputes": "trackDisputes()",
 		"universeId": "universeId()",
 		"validateExposure": "validateExposure()",
 		"weth": "weth()"
@@ -143,11 +141,10 @@
 		"PriceReportRejectionReason": {
 			"0": "None",
 			"1": "ReportingClosed",
-			"2": "CounterSaturated",
-			"3": "Uneconomic",
-			"4": "RepBudgetInsufficient",
-			"5": "Stale",
-			"6": "ZeroLiquidationPrice"
+			"2": "Uneconomic",
+			"3": "RepBudgetInsufficient",
+			"4": "Stale",
+			"5": "ZeroLiquidationPrice"
 		}
 	}
 }

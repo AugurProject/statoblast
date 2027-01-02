@@ -1,7 +1,7 @@
 import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
 import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { getAddress, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { getOpenOracleGameTuple, hashOpenOracleStatePreimage, OPEN_ORACLE_FLAG_STORE_ALL, OPEN_ORACLE_FLAG_TRACK_DISPUTES, OPEN_ORACLE_FLAG_TIME_TYPE, type OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
+import { getOpenOracleGameTuple, hashOpenOracleStatePreimage, OPEN_ORACLE_FLAG_STORE_ALL, OPEN_ORACLE_FLAG_TIME_TYPE, type OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { loadSecurityPoolForkSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { createMockReadClient } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { installActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
@@ -68,10 +68,10 @@ export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 		disputeDelay: 0n,
 		escalationHalt: 0n,
 		feePercentage: 0n,
-		flags: OPEN_ORACLE_FLAG_TIME_TYPE | OPEN_ORACLE_FLAG_STORE_ALL | OPEN_ORACLE_FLAG_TRACK_DISPUTES,
+		flags: OPEN_ORACLE_FLAG_TIME_TYPE | OPEN_ORACLE_FLAG_STORE_ALL,
 		lastReportOppoTime: 1n,
 		multiplier: 100n,
-		numReports: 1n,
+		numReports: 0n,
 		protocolFee: 0n,
 		protocolFeeRecipient: zeroAddress,
 		reportTimestamp: 800n,
@@ -106,7 +106,6 @@ export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 			if (request.functionName === 'storedGame') return getOpenOracleGameTuple(game)
 			if (request.functionName === 'storedHelper') return [priceFeed, 800n, 8n]
 			if (request.functionName === 'oracleGame') return hashOpenOracleStatePreimage(preimage)
-			if (request.functionName === 'disputeHistory') return [2n * unit, 4n * unit, 0n, 800n]
 			if (request.functionName in values) return values[request.functionName]
 			return source.client.readContract(request)
 		}),
