@@ -61,27 +61,4 @@ def «I-DEPLOYMENT-MASK» (slots : List Nat) (hasCode : Nat → Bool) (mask : Wo
   slots.length ≤ 256 ∧ ∀ i : Fin 256, mask.getLsbD i.val =
     ((slots[i.val]?).map hasCode).getD false
 
-/-- One chain. Local identifiers include the emitter. Quantity is in the
-event's raw asset units. A replacement is compared at the same final block. -/
-structure Projection where
-  poolCashAndTime : Nat → Option (Nat × Nat)
-  bidLotsFillRefund : Nat → Nat → Option (Nat × Nat × Nat)
-  reportPending : Nat → Nat → Bool
-  gameEscrow : Nat → Nat → Nat
-  shareBalance : Nat → Nat → Nat → Nat
-
-def «I-EVENT-REPLAY» (canonical replayed afterReorg : Projection) :=
-  replayed = canonical ∧ afterReorg = replayed
-
-/-- Logs here are already ordered, deduplicated and filtered by block hash. -/
-theorem replay_suffix {State Log : Type} (step : State → Log → State) (initial : State)
-    (common replacement : List Log) :
-    replacement.foldl step (common.foldl step initial) =
-      (common ++ replacement).foldl step initial := (List.foldl_append).symm
-
-/-- Persistent contract state and emitted logs only. Excludes gas and the
-transaction sender's protocol nonce. Caught nested failures are separate. -/
-def «I-ATOMICITY» {State Log : Type} (before after : State) (emitted : List Log) :=
-  after = before ∧ emitted = []
-
 end Statoblast.Invariants.Records

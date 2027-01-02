@@ -1,4 +1,33 @@
 import Statoblast
+
+-- The twelve assumptions and what they give.
+
+#check Statoblast.Core.«A1»
+#check Statoblast.Core.«A2»
+#check Statoblast.Core.«A3»
+#check Statoblast.Core.«A4»
+#check Statoblast.Core.«A5»
+#check Statoblast.Core.«A6»
+#check Statoblast.Core.«A7»
+#check Statoblast.Core.«A8»
+#check Statoblast.Core.«A9»
+#check Statoblast.Core.«A10»
+#check Statoblast.Core.«A11»
+#check Statoblast.Core.«A12-OWN»
+#check Statoblast.Core.«A12-OTHER»
+#print axioms Statoblast.Core.own_fork_paid
+#print axioms Statoblast.Core.other_fork_paid
+#print axioms Statoblast.Core.accepted_price_near
+#print axioms Statoblast.Core.lie_cannot_win
+#print axioms Statoblast.Core.question_ends
+#print axioms Statoblast.Core.false_choice
+#print axioms Statoblast.Core.absent_owners
+#print axioms Statoblast.Core.spread_matters
+#print axioms Statoblast.Core.full_pool_share
+#print axioms Statoblast.Core.split_truth
+
+-- Inputs of the older research models.
+
 #check Statoblast.Register.«A-BINDINGS»
 #check Statoblast.Register.«A-EXECUTION»
 #check Statoblast.Register.«A-FINALITY»
@@ -286,12 +315,8 @@ end Statoblast.Forks.Examples
 #print axioms Statoblast.Invariants.Records.exchange
 #print axioms Statoblast.Invariants.Records.undo
 #check Statoblast.Invariants.Records.«I-DEPLOYMENT-MASK»
-#check Statoblast.Invariants.Records.«I-EVENT-REPLAY»
-#print axioms Statoblast.Invariants.Records.replay_suffix
-#check Statoblast.Invariants.Records.«I-ATOMICITY»
 
 #check Statoblast.Invariants.Trading.«I-PAIR-CUSTODY»
-#check Statoblast.Invariants.Trading.«I-LP-TRANSFER»
 #check Statoblast.Invariants.Trading.«I-LP-DEPOSIT»
 #check Statoblast.Invariants.Trading.«I-LP-EXIT»
 #check Statoblast.Invariants.Trading.«I-ROUTER-CUSTODY»
@@ -355,3 +380,19 @@ end Statoblast.Forks.Examples
 #print axioms Statoblast.Invariants.Zoltar.initialized
 #check Statoblast.Invariants.Zoltar.«I-THRESHOLD-STEPS»
 #print axioms Statoblast.Invariants.Zoltar.steps
+
+#check Statoblast.Invariants.Outcomes.«I-FEE-BACKING»
+#print axioms Statoblast.Invariants.Outcomes.stranded_fees
+#check Statoblast.Invariants.Outcomes.«I-REP-CUSTODY»
+#check Statoblast.Invariants.Outcomes.«I-SHARE-SUPPLY»
+#print axioms Statoblast.Invariants.Outcomes.repeated_migration
+#check Statoblast.Invariants.Outcomes.«I-HOLDER-VALUE»
+#check Statoblast.Invariants.Outcomes.«I-HOLDER-FEES»
+#check Statoblast.Invariants.Outcomes.«I-EQUAL-PAYOUT»
+#check Statoblast.Invariants.Outcomes.«I-REDEEMABLE»
+#check Statoblast.Invariants.Outcomes.«I-TAKEOVER-LIMIT»
+#print axioms Statoblast.Invariants.Outcomes.takeover_speed
+#check Statoblast.Invariants.Outcomes.«I-PRICE-AGE»
+#check Statoblast.Invariants.Outcomes.«I-FORK-FINISHES»
+#check Statoblast.Invariants.Outcomes.«I-FIXED-POOL»
+#check Statoblast.Invariants.Outcomes.«I-GENUINE-PAIR»

@@ -374,8 +374,8 @@ def «I-REPORT-RECOVERY» (reported period observation now window : Nat)
   observation = reported + period ∧ (accepted = true → now < observation + window) ∧
   terminalBefore = false ∧ terminalAfter = true ∧ attempts ≤ 1 ∧ (accepted = false → attempts = 0)
 
-/-- Index and owner for each attempted operation. A normal failed subcall
-is still an attempt. So is an operation skipped because the batch is past its
+/-- Index and owner for each attempted takeover. A normal failed subcall is
+still an attempt. So is a takeover skipped because the list is past its
 deadline or outside its price bounds. A reverted outer call commits no batch. -/
 def «I-SPONSOR-ORDER» (sponsor count : Nat) (attempts : List (Nat × Nat)) : Prop :=
   attempts = (List.range count).map (fun i => (i, sponsor))

@@ -214,7 +214,7 @@ test('documentation search resolves assumption and invariant identifiers to thei
 		for (const [identifier, page] of [
 			['I-ONE-FORK', 'invariants'],
 			['I-MIN-INPUT', 'trading/invariants'],
-			['A-RESOURCES', 'security-model'],
+			['A12', 'security-model'],
 		] as const) {
 			const fragment = identifier.toLowerCase()
 			const path = `reference/${page}.html`

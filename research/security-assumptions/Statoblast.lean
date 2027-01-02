@@ -1,3 +1,4 @@
+import Statoblast.Core
 import Statoblast.Register
 import Statoblast.Strategy
 import Statoblast.Sequential
@@ -6,6 +7,7 @@ import Statoblast.GenesisSupply
 import Statoblast.Invariants.Accounting
 import Statoblast.Invariants.Auction
 import Statoblast.Invariants.Capital
+import Statoblast.Invariants.Outcomes
 import Statoblast.Invariants.Records
 import Statoblast.Invariants.Trading
 import Statoblast.Invariants.Zoltar

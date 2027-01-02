@@ -18,15 +18,10 @@ structure Pair where
   no : Nat
   supply : Nat
 
-def «I-PAIR-CUSTODY» (p : Pair) (actual : Shares) : Prop :=
-  actual.invalid = 0 ∧ p.yes = actual.yes ∧ p.no = actual.no
-
-/-- Distinct LP holders. In a self-transfer the single balance is unchanged. -/
-def «I-LP-TRANSFER» (p q : Pair) (sent held received held' received' : Nat)
-    (same : Bool) : Prop :=
-  p.yes = q.yes ∧ p.no = q.no ∧ p.supply = q.supply ∧ sent ≤ held ∧
-  if same then held' = held ∧ received = held ∧ received' = held
-  else held' + sent = held ∧ received' = received + sent
+/-- `early` is the Invalid balance sent to the address before deployment. It
+stays there and never counts as a reserve. -/
+def «I-PAIR-CUSTODY» (p : Pair) (actual : Shares) (early : Nat) : Prop :=
+  actual.invalid = early ∧ p.yes = actual.yes ∧ p.no = actual.no
 
 def ceilQuot (n d : Nat) := (n + d - 1) / d
 
@@ -338,15 +333,17 @@ def «I-EXIT-SHARES» (x y fee m invalid supplied spent refund : Nat) : Prop :=
   0 < m ∧ m < y ∧ invalid = m ∧ spent = m + backward x y fee m ∧
   spent + refund = supplied
 
-def «I-INITIAL-SUPPLY» (prefunded sentToSink : Shares)
-    (yesIn noIn returned locked supply : Nat) (sameRecipient : Bool) : Prop :=
+/-- `gift` holds the Yes and No shares sent to the pair before its first
+liquidity. They join the reserves and mint nothing. -/
+def «I-INITIAL-SUPPLY» (gift : Shares) (p : Pair)
+    (yesIn noIn returned locked : Nat) (sameRecipient : Bool) : Prop :=
   let scale := min yesIn noIn
-  prefunded = sentToSink ∧ 1000 < scale ∧ returned + 1000 = scale ∧
-  locked = (if sameRecipient then scale else 1000) ∧ supply = scale
+  p.yes = gift.yes + yesIn ∧ p.no = gift.no + noIn ∧ 1000 < scale ∧ returned + 1000 = scale ∧
+  locked = (if sameRecipient then scale else 1000) ∧ p.supply = scale
 
-theorem initial_lock {pre sink : Shares} {y n returned locked supply : Nat} {same : Bool}
-    (h : «I-INITIAL-SUPPLY» pre sink y n returned locked supply same) :
-    «I-LOCKED-LIQUIDITY» ⟨y, n, supply⟩ locked := by
+theorem initial_lock {gift : Shares} {p : Pair} {y n returned locked : Nat} {same : Bool}
+    (h : «I-INITIAL-SUPPLY» gift p y n returned locked same) :
+    «I-LOCKED-LIQUIDITY» p locked := by
   unfold «I-INITIAL-SUPPLY» at h
   unfold «I-LOCKED-LIQUIDITY»
   dsimp at *

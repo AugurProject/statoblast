@@ -241,10 +241,10 @@ test('invariant filters mark page-outline links whose sections they hide', async
 })
 
 test('invariant fragment navigation clears sticky explorer controls', async () => {
-	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html#i-pool-custody')
+	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html#i-solvency')
 	try {
 		const explorer = document.querySelector<HTMLElement>('#invariant-explorer')
-		const target = document.querySelector<HTMLDetailsElement>('#i-pool-custody')
+		const target = document.querySelector<HTMLDetailsElement>('#i-solvency')
 		if (explorer === null || target === null) throw new Error('Invariant fragment fixture is incomplete')
 		const scrollBy = installStickyExplorerLayout(explorer, target)
 
