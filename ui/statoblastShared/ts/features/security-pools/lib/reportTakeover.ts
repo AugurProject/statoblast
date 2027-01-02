@@ -1,7 +1,6 @@
 import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
 import { sameAddress } from '@zoltar/ui-core-shared/lib/address.js'
-import { buildSecurityPoolCapitalTakeOverWithBoundsRequest, securityPoolReportedRewardFloor, securityPoolTakeoverFill, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
-import type { Address } from '@zoltar/core-shared/evm/ethereum'
+import { securityPoolReportedRewardFloor, securityPoolTakeoverFill, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import type { SecurityPoolReportTakeover } from '../../../protocol/securityPoolReportTakeover.js'
 import * as copy from '../../../copy/securityPoolReportTakeover.js'
 import * as takeoverCopy from '../../../copy/securityPoolTakeover.js'
@@ -53,17 +52,15 @@ export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested
 }
 export type ReportTakeoverPreview = NonNullable<ReturnType<typeof quoteReportTakeover>['preview']>
 
-export function reportTakeoverData(owner: Address, underwriterLedger: Address, preview: ReportTakeoverPreview) {
-	return buildSecurityPoolCapitalTakeOverWithBoundsRequest({
-		owner,
-		underwriterLedger,
+export function reportTakeoverLeg(preview: ReportTakeoverPreview) {
+	return {
 		positionId: preview.positionId,
 		commitment: preview.commitment,
 		minimumTakeoverReward: preview.minimumReward,
 		maximumOwnAttoRep: preview.maximumOwnAttoRep,
 		// Zero accepts the epoch that this report creates. The report's price range bounds the price instead.
 		bounds: { maximumOwnerPrincipal: preview.maximumOwnerPrincipal, maximumOwnerCommitment: preview.resultingCommitment, expectedTargetHealthFactorBps: preview.targetHealthFactorBps, expectedAcceptedPriceEpoch: 0n },
-	}).data
+	}
 }
 
 /** The signed limits still hold for a newer quote. */

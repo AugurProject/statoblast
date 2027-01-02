@@ -1,6 +1,6 @@
 import { decodeEventLog, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { describe, expect, test } from 'bun:test'
-import { SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
@@ -240,7 +240,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const used = (await buyer.waitForTransactionReceipt({ hash })).gasUsed
 				expect(estimate).toBeGreaterThan(used)
 				// A mature full fill closes the source and inserts a funded receiver.
-				expect(estimate).toBeLessThan(SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS - 100_000n)
+				expect(estimate).toBeLessThan(SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS - 100_000n)
 				expect((await fixture.position(id)).rep).toBe(0n)
 				expect((await fixture.position(id)).commitment).toBe(0n)
 				const receiver = await fixture.owner(1)

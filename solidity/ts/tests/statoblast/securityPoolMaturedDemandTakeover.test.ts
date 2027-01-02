@@ -21,9 +21,9 @@ import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { createE2E, YES } from '../forkLifecycleHarness'
 import { backedAsk, prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { reportTakeovers } from '../../testSupport/simulator/utils/contracts/takeover'
 import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
-const requestAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 const removedDonationAbi = parseAbi(['function topUp(uint256 universeId,uint256 maximumCash) returns (uint256)'])
 
 // Spare commitment is total commitment minus demand. Accepting a price fixes how much unbacked commitment is
@@ -233,7 +233,7 @@ describe('Statoblast: demand excludes matured claims', () => {
 
 	// The fork question is final from activation, so its inherited claims are the matured demand.
 	for (const funded of [true, false])
-		for (const path of ['position', 'auction bid', 'reported position', 'reported auction bid'] as const)
+		for (const path of ['position', 'auction bid', 'reported position'] as const)
 			test(`#2078 a ${path} takeover in ${funded ? 'a funded' : 'an underfunded'} child is rejected because acceptance reserved the fork question`, async () => {
 				const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 				const { owner, other } = context
@@ -254,8 +254,8 @@ describe('Statoblast: demand excludes matured claims', () => {
 				const price = 4n * unit
 				await withdrawSettledReportFunding(owner, await context.report(price))
 				await context.mock.advanceTime(3_601n)
-				const reported = path.startsWith('reported')
-				const byBid = path.endsWith('auction bid')
+				const reported = path === 'reported position'
+				const byBid = path === 'auction bid'
 				if (!byBid) await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
 				const { positionId } = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [other.account.address] })
 				const unclaimed = await owner.readContract({ ...capital, functionName: 'unclaimedAuctionPosition' })
@@ -265,10 +265,6 @@ describe('Statoblast: demand excludes matured claims', () => {
 				await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'transfer', args: [keeper.account.address, 150n * unit] }))
 				await approveToken(keeper, context.token, context.capital)
 				await writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'deposit', args: [60n * unit] }))
-				const epoch = reported ? 0n : await readLedgerPrice(owner, capital.address, 'epoch')
-				const data = byBid
-					? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, 3n * unit, 0n, MAX_UINT256, bounds(epoch)] })
-					: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [positionId, 3n * unit, 0n, MAX_UINT256, bounds(epoch)] })
 				if (reported) {
 					const feed = { abi: feedArtifact.abi, address: context.feed }
 					await approveToken(keeper, context.token, context.feed)
@@ -276,13 +272,17 @@ describe('Statoblast: demand excludes matured claims', () => {
 					await approveToken(keeper, await keeper.readContract({ ...feed, functionName: 'weth' }), context.feed)
 					const bounty = 3n * (await keeper.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 					const deadline = (await keeper.getBlock()).timestamp + 1_000n
-					await writeContractAndWait(keeper, () =>
-						keeper.writeContract({ abi: requestAbi, address: context.feed, functionName: 'requestSecurityPoolPriceWithOperations', args: [price, 10n * unit, bounty, MAX_UINT256, { gasLimit: 3_100_000n, minimumPrice: price, maximumPrice: price, deadline, operations: [{ gasLimit: 3_000_000n, data }] }], value: bounty }),
-					)
+					await writeContractAndWait(keeper, () => keeper.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeovers', args: [price, 10n * unit, bounty, MAX_UINT256, reportTakeovers({ positionId, commitment: 3n * unit, minimumPrice: price, maximumPrice: price, deadline })], value: bounty }))
 					const reportId = await keeper.readContract({ ...feed, functionName: 'pendingReportId' })
 					await context.mock.advanceTime(481n)
 					await openOracleSettle(other, reportId)
-				} else await expect(writeContractAndWait(keeper, () => keeper.sendTransaction({ to: context.capital, data }))).rejects.toThrow('Backing already covers demand')
+				} else {
+					const epoch = await readLedgerPrice(owner, capital.address, 'epoch')
+					const data = byBid
+						? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, 3n * unit, 0n, MAX_UINT256, bounds(epoch)] })
+						: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [positionId, 3n * unit, 0n, MAX_UINT256, bounds(epoch)] })
+					await expect(writeContractAndWait(keeper, () => keeper.sendTransaction({ to: context.capital, data }))).rejects.toThrow('Backing already covers demand')
+				}
 
 				if (byBid) await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
 				const kept = await principalOf(capital, other)

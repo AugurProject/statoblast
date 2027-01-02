@@ -25,8 +25,8 @@
 			</section>
 			<section id="example">
 				<h2>One request, dispute, and settlement</h2>
-				<p>Alice wants to increase her commitment while the shared REP/collateral price is stale. No report is pending, so she funds one. Bob can trade against an inaccurate report before it settles, restarting its settlement clock. Once a valid report is accepted, Alice can submit her capital change with explicit bounds.</p>
-				<p>The security pool shares one accepted price across its questions, and only one report can be pending at a time. Nobody else can copy Alice’s report or settle ahead of it, and no other reporter’s funds are at stake while it is disputed. Alice can attach her capital change to the report. See <a href="../reference/open-oracle.html#shared-report-coverage">shared report coverage</a> for funding and callback rules.</p>
+				<p>Alice wants to increase her commitment while the shared REP/collateral price is stale. No report is pending, so she funds one. Bob can trade against an inaccurate report before it settles, restarting its settlement clock. Once a valid report is accepted, Alice raises her commitment in a second transaction, because only <a href="../reference/open-oracle.html#sponsor-takeover">takeovers</a> can be attached to a report.</p>
+				<p>The security pool shares one accepted price across its questions, and only one report can be pending at a time. Nobody else can copy Alice’s report or settle ahead of it, and no other reporter’s funds are at stake while it is disputed. See <a href="../reference/open-oracle.html#shared-report-coverage">shared report coverage</a> for funding and callback rules.</p>
 			</section>
 			<section id="limitations">
 				<h2>Security limitations</h2>

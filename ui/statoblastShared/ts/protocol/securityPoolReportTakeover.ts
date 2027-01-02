@@ -81,8 +81,8 @@ const operationAttemptedEvent = {
 } as const
 const operationAttemptedTopic = toEventSelector(operationAttemptedEvent)
 
-/** Whether every operation attached to this report ran, or `undefined` when this receipt attempted none. */
-export function reportOperationsSucceeded(receipt: Pick<TransactionReceipt, 'logs'>, feed: Address, reportId: bigint) {
+/** Whether every takeover attached to this report succeeded, or `undefined` when this receipt attempted none. */
+export function reportTakeoverSucceeded(receipt: Pick<TransactionReceipt, 'logs'>, feed: Address, reportId: bigint) {
 	let succeeded: boolean | undefined
 	for (const log of receipt.logs) {
 		if (log.removed || getAddress(log.address) !== getAddress(feed) || log.topics[0] !== operationAttemptedTopic) continue

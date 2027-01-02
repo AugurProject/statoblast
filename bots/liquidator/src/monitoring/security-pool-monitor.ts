@@ -66,7 +66,7 @@ export type SecurityPoolPosition = {
 export type SecurityPoolObservation = {
 	selection: SecurityPoolSelection
 	pendingOperationReport?: Awaited<ReturnType<typeof loadSponsoredOperationReport>>
-	/** Read once the signer has sponsored an operations report. */
+	/** Read once the signer has sponsored a report with a takeover. */
 	reportAccount?: Awaited<ReturnType<typeof loadReportAccount>>
 	selected: boolean
 	managedPrincipalAttoRep?: bigint

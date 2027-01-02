@@ -190,7 +190,7 @@ export const createOperationsRouteView = (deps: OperationsRouteViewDeps) => {
 			return row
 		})
 
-	// Take-overs, removals of unbacked commitment and report operations carry the owners the API resolved; other capital events are shown as decoded.
+	// Take-overs, removals of unbacked commitment and report take-overs carry the owners the API resolved; other capital events are shown as decoded.
 	const capitalEvidenceRows = (items: readonly JsonRecord[]) =>
 		items.map(item => {
 			const owned = capitalEventPresentation(item)

@@ -544,9 +544,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 	const calls = async (op: Exclude<Operation, { c: 'time' }>): Promise<Call[]> => {
 		const adminAddress = adminClient().account.address
 		const asAdmin = (data: `0x${string}`, value?: bigint): Call => ({ from: adminAddress, to: harness, data, ...(value === undefined ? {} : { value }) })
-		// A sponsored operation enters through the canonical feed (the harness) as a report operation.
-		const sponsored = 'sponsored' in op && op.sponsored === true
-		const asOwner = (o: number, data: `0x${string}`): Call => (sponsored ? { from: harness, to: ledger, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'executeReportOperation', args: [ownerAddress(o), data] }) } : { from: ownerAddress(o), to: ledger, data })
+		const asOwner = (o: number, data: `0x${string}`): Call => ({ from: ownerAddress(o), to: ledger, data })
 		const harnessAbi = harnessArtifact.abi
 		const capitalAbi = capitalArtifact.abi
 		switch (op.c) {
@@ -580,6 +578,11 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			case 'claim':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'claimEarnings', args: [ownerAddress(op.o)] }))]
 			case 'takeover':
+				if (op.sponsored === true && op.bounds !== undefined) {
+					// A sponsored takeover enters through the canonical feed, which is the harness.
+					const request = { commitment: op.k, minimumReward: op.minimumTakeoverReward, maximumOwnAttoRep: op.maxOwn, bounds: op.bounds }
+					return [{ from: harness, to: ledger, data: encodeFunctionData({ abi: capitalAbi, functionName: 'executeReportTakeover', args: [ownerAddress(op.o), op.id, request] }) }]
+				}
 				if (op.bounds === undefined) return [asOwner(op.o, (await takeoverRequest(ownerClient(op.o), ledger, op.id, op.k, op.minimumTakeoverReward, op.maxOwn)).data)]
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'takeOverWithBounds', args: [op.id, op.k, op.minimumTakeoverReward, op.maxOwn, op.bounds] }))]
 			case 'takeoverBid':
@@ -1212,9 +1215,9 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 				plan.next = undefined
 			} else if (m.leftover !== 0n && phaseOf(m) === 'open' && leftoverRandom.chance(0.2)) op = generateTakeover(m, leftoverRandom, owners)
 			else op = generate(m, random, owners, plan)
-			if (fixed === undefined && 'sponsored' in op === false && (op.c === 'deposit' || op.c === 'withdraw' || op.c === 'target' || op.c === 'commit' || op.c === 'tryExecuteReduction' || op.c === 'claim' || op.c === 'takeover') && random.chance(0.06)) {
-				op = { ...op, sponsored: true }
-				if (op.c === 'takeover' && op.bounds !== undefined && random.chance(0.5)) op = { ...op, bounds: { ...op.bounds, expectedAcceptedPriceEpoch: 0n } }
+			if (fixed === undefined && op.c === 'takeover' && op.bounds !== undefined && random.chance(0.2)) {
+				const bounds = random.chance(0.5) ? { ...op.bounds, expectedAcceptedPriceEpoch: 0n } : op.bounds
+				op = { ...op, sponsored: true, bounds }
 			}
 			trace.push(op)
 			let exportIssue: string | undefined

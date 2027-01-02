@@ -12,7 +12,7 @@ const rejectedTopic = keccak256(toHex('PriceReportRejected(uint256,uint8,uint256
 export function reportOperationOutcomes(intent: Pick<PendingTransactionIntent, 'reportOperations' | 'sender' | 'label'>, receipt: TransactionReceipt) {
 	const report = intent.reportOperations
 	if (report === undefined) return undefined
-	const operations = new Map<bigint, boolean>()
+	const takeovers = new Map<bigint, boolean>()
 	let deferred = false
 	let rejection: string | undefined
 	for (const log of receipt.logs) {
@@ -21,14 +21,14 @@ export function reportOperationOutcomes(intent: Pick<PendingTransactionIntent, '
 		const event = decodeEventLog({ abi: sharedPoolPriceFeedAbi, data: log.data, topics: log.topics })
 		if (event.eventName === 'PriceReportDeferred' && event.args.reportId === report.reportId) deferred = true
 		if (event.eventName === 'PriceReportRejected' && event.args.reportId === report.reportId) rejection = priceReportRejectionReason(event.args.reason)
-		if (event.eventName === 'ReportOperationAttempted' && event.args.reportId === report.reportId && sameAddress(event.args.sponsor, intent.sender)) operations.set(event.args.operationIndex, event.args.success)
+		if (event.eventName === 'ReportOperationAttempted' && event.args.reportId === report.reportId && sameAddress(event.args.sponsor, intent.sender)) takeovers.set(event.args.operationIndex, event.args.success)
 	}
 	// A settlement above the report's base-fee ceiling keeps it pending; the
 	// pending-report pass recovers it once the base fee is back under the ceiling.
-	if (deferred && operations.size === 0) return { succeeded: 0, message: `${intent.label}: settled above the report base-fee ceiling; the report stays pending until recovery at or below the ceiling`, status: 'info' as const }
-	if (rejection !== undefined && operations.size === 0) return { succeeded: 0, message: `${intent.label}: report rejected (${rejection})`, status: 'confirmed' as const }
-	if (operations.size === 0) return { succeeded: 0, message: `${intent.label}: no operation outcomes reported; inspect report status before recovery`, status: 'failed' as const }
-	const ordered = [...operations].sort(([left], [right]) => {
+	if (deferred && takeovers.size === 0) return { succeeded: 0, message: `${intent.label}: settled above the report base-fee ceiling; the report stays pending until recovery at or below the ceiling`, status: 'info' as const }
+	if (rejection !== undefined && takeovers.size === 0) return { succeeded: 0, message: `${intent.label}: report rejected (${rejection})`, status: 'confirmed' as const }
+	if (takeovers.size === 0) return { succeeded: 0, message: `${intent.label}: no takeover outcomes reported; inspect report status before recovery`, status: 'failed' as const }
+	const ordered = [...takeovers].sort(([left], [right]) => {
 		if (left === right) return 0
 		return left < right ? -1 : 1
 	})

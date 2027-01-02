@@ -423,10 +423,6 @@ describe('state projections', () => {
 			domain: 'escalation',
 			entityIdentity: pool.toLowerCase(),
 		})
-		expect(projectionsFrom(log('PredeploymentSharesQuarantined', { invalidAmount: '1' })).at(-1)).toMatchObject({
-			domain: 'trading',
-			entityType: 'amm',
-		})
 		expect(projectionsFrom(log('BranchActivated', { universeId: '7' })).at(-1)).toMatchObject({
 			domain: 'fork',
 			entityType: 'security-pool-branch',

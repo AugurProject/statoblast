@@ -4,7 +4,7 @@ import { createPriceReports, ReportOutcome } from './priceReports'
 
 // Renewals cover live exposure. Concurrent growth can reject an exact-minimum report;
 // explicit funding headroom can cover that growth without freezing other users.
-describe('settlement checks live exposure before accepting a report or its operations', () => {
+describe('settlement checks live exposure before accepting a report or its takeover', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	// At this proposed price, pledged REP is funded and collateral exposure remains the binding budget.
 	const reports = createPriceReports(fixture, 10n * unit)
@@ -18,27 +18,25 @@ describe('settlement checks live exposure before accepting a report or its opera
 		return report
 	}
 
-	test('#1341 a commitment above the funded exposure rejects an exact-minimum report and voids its operations', async () => {
-		const { sponsor, feed, settle, sponsorFreeRep } = await openExactReport(3n)
+	test('#1341 a commitment above the funded exposure rejects an exact-minimum report and voids its takeover', async () => {
+		const { sponsor, feed, settle } = await openExactReport(3n)
 		const lastSettlement = () => sponsor.readContract({ ...feed, functionName: 'lastSettlementTimestamp' })
 		const lastSettlementBefore = await lastSettlement()
 		await growExposure()
-		// Rejection preserves the accepted price, and no operation runs against it.
+		// Rejection preserves the accepted price, and no takeover runs against it.
 		expect(await settle()).toMatchObject({ rejections: ['Report uneconomic'], attempts: [], outcome: ReportOutcome.Rejected })
 		expect(await lastSettlement()).toBe(lastSettlementBefore)
-		expect(await sponsorFreeRep()).toBe(3_000n * unit)
 	})
 
-	test('an underfunded report retires above its fee cap without running operations at the earlier accepted price', async () => {
-		// The bounty funds the additional 600,000 callback gas as well as ordinary settlement.
-		const { settleAboveFeeCap, sponsorFreeRep } = await openExactReport(2n)
+	test('an underfunded report retires above its fee cap without running the takeover at the earlier accepted price', async () => {
+		// The bounty funds the takeover's 3,100,000 additional callback gas as well as ordinary settlement.
+		const { settleAboveFeeCap } = await openExactReport(2n)
 		await growExposure()
-		expect(await settleAboveFeeCap()).toBe(ReportOutcome.Rejected)
-		expect(await sponsorFreeRep()).toBe(3_000n * unit)
+		expect(await settleAboveFeeCap()).toMatchObject({ outcome: ReportOutcome.Rejected, attempts: [] })
 	})
 
 	test('control: one attoETH of extra report funding survives the same bump', async () => {
-		const { settle } = await reports.open({ headroom: 1n, withOperation: false })
+		const { settle } = await reports.open({ headroom: 1n, withTakeover: false })
 		await growExposure()
 		const { outcome, gasUsed } = await settle()
 		expect(outcome).toBe(ReportOutcome.Accepted)

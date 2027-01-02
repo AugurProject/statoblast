@@ -2,7 +2,7 @@ import { readRepairAuctionPositions, readOwnerCollateral } from '../../testSuppo
 import { liquidationProgress, takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { collateralBalance } from './burnEvidence'
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { decodeEventLog, encodeDeployData, encodeFunctionData, keccak256, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, encodeDeployData, keccak256, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
@@ -871,16 +871,6 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 			await claimAs(first, [1n, 3n])
 			const { result } = await caller.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'exportChoice', args: [first.account.address], account: harness })
 			expect(result[0]).toMatchObject({ rep: 3n * REP, commitment: 3n * LOT })
-		})
-
-		test('an operation attached to a price report claims as its sponsor', async () => {
-			await activateWithTwoBids()
-			await deposit(first, FREE)
-			const operation = (id: bigint) => encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimRepairAuctionBids', args: [[id]] })
-			// The harness is the canonical price feed.
-			const execute = (sponsor: Address) => caller.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'executeReportOperation', args: [sponsor, operation(1n)], account: harness })
-			await expect(execute(second.account.address)).rejects.toThrow(REFUSAL)
-			await execute(first.account.address)
 		})
 
 		test('a queued full exit stays a full exit', async () => {
