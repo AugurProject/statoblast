@@ -610,7 +610,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-branch-auction",
     "heading": "I-BRANCH-AUCTION Whose REP is sold",
     "path": "reference/invariants.html",
-    "text": "Only REP of owners who did not choose a child can be sold in it. What is unsold goes to those who did, by commitment, and is burned only if nobody did. Failure example — Winning bidders join before the unsold REP is shared and take part of it. Type Transition Enforcement status Reviewed preservation Tests securityPoolCapitalAuction.test.ts forkLeftoverRep.test.ts Lean models I-BRANCH-AUCTION · I-LEFTOVER-REP"
+    "text": "Only REP of owners who did not choose that child can be sold in it, even if they chose another one. What is unsold goes to those who did, by commitment, and is burned only if nobody did. Failure example — Winning bidders join before the unsold REP is shared and take part of it. Type Transition Enforcement status Reviewed preservation Tests securityPoolCapitalAuction.test.ts forkLeftoverRep.test.ts Lean models I-BRANCH-AUCTION · I-LEFTOVER-REP"
   },
   {
     "fragment": "i-winning-lots",
@@ -766,7 +766,7 @@ window.statoblastDocsSearch = [
     "fragment": "a6",
     "heading": "A6 One clear answer, in time",
     "path": "reference/security-model.html",
-    "text": "Those who will stake on the truth reach the same one of Yes, No or Invalid independently, from facts public within 3 days of the end time, less their own reaction time. Without it, P2 breaks. Honest stake split 250,000 and 249,999 REP loses to 251,000 REP on the false answer. Tested; timing reasoned. Lean definition"
+    "text": "Those who will stake on the truth reach the same one of Yes, No or Invalid independently, from facts public within 3 days of the end time, less their own reaction time. Without it, P2 breaks. With a supply of 11 million REP, honest stake split 250,000 and 249,999 REP loses to 251,000 REP on the false answer. Tested; timing reasoned. Lean definition"
   },
   {
     "fragment": "a7",

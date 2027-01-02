@@ -400,12 +400,18 @@ body.doc-openoracle .invariant-property {
 body.doc-openoracle .invariant-property + p {
 	margin-top: 0.55rem;
 }
+body.doc-openoracle section > dl > dd + dt {
+	margin-top: 0.75rem;
+}
 body.doc-openoracle section > dl > dd:has(> p) + dt {
 	margin-top: 1.25rem;
 }
+body.invariants-catalog #implementation-notes :is(th, td):last-child {
+	width: 40%;
+}
 body.doc-openoracle .invariant-metadata {
 	display: grid;
-	grid-template-columns: minmax(8rem, 0.7fr) minmax(11rem, 1fr) minmax(14rem, 1.5fr);
+	grid-template-columns: minmax(8rem, 1fr) minmax(11rem, 1fr);
 	gap: 0.65rem;
 	margin: 0.85rem 0 0;
 }
@@ -2966,7 +2972,7 @@ body.paper-zoltar .anchor-link {
 
 /* While the explorer sticks above the catalog, keep it to two rows: the controls, then the match count beside the actions. */
 @media screen and (min-width: 641px) {
-	body.invariants-catalog.docs-shell-page #test-evidence {
+	body.invariants-catalog.docs-shell-page #implementation-notes {
 		scroll-margin-top: calc(var(--docs-shell-header-height) + 9rem);
 	}
 
@@ -3005,6 +3011,7 @@ body.paper-zoltar .anchor-link {
 
 	body.doc-openoracle.docs-shell-page .invariant-explorer .tool-outcome-strip .invariant-result-count {
 		margin: 0;
+		font-size: 1rem;
 	}
 
 	body.doc-openoracle.docs-shell-page .invariant-explorer-actions {

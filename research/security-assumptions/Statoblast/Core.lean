@@ -238,7 +238,9 @@ theorem full_pool_share :
     1000000 ≤ carryLimit 555556 30000 ∧ carryLimit 555555 30000 < 1000000 ∧
     carryLimit 1000000 13000 < 1000000 := by decide
 
-/-- Stake split over two honest answers loses although it is larger together. -/
-theorem split_truth : 250000 < 251000 ∧ 249999 < 251000 ∧ 251000 < 250000 + 249999 := by decide
+/-- Stake split over two honest answers loses although it is larger together.
+With 11,000,000 REP all three stay below the limit of 275,000. -/
+theorem split_truth : 250000 < 251000 ∧ 249999 < 251000 ∧ 251000 < 250000 + 249999 ∧
+    251000 < limitStake 11000000 := by decide
 
 end Statoblast.Core
