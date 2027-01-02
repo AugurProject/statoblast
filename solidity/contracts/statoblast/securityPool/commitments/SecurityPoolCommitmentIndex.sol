@@ -17,20 +17,16 @@ interface IUnderwriterDemand {
 /// @dev The controller settles time and prices before mutations and owns token
 /// custody. Keys are exact uint256 health thresholds followed by unique uint96
 /// position IDs. Balanced paths depend on live positions, never price-key entropy.
-/// One tree holds every live position. A queued position also has a place in the
-/// reduction order and a reservation for the reduction it requested.
+/// One tree holds every live position. A queued position waits to lower its commitment.
+/// One total reserves what all queued positions still want to give up.
 contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPoolCapitalModule {
-	// The same position has two independent orderings:
-	// - The price tree routes fees and measures capacity across all live positions.
-	// - Queue order reserves requested reductions, even after a price rekey.
-	// Detach before changing a leaf. _reinsert reconciles its queue reservation.
+	// The price tree routes fees and measures capacity across all live positions.
+	// Detach before changing a leaf. _reinsert reconciles its reservation.
 
-	uint256 private constant REDUCTION_TREE_ROOT = uint256(1) << 64;
-
-	uint64 private lastReductionOrder;
-	mapping(uint96 => uint64) public reductionOrder;
+	/// @dev What each position still wants to give up: its commitment minus its target while it is queued, otherwise zero.
 	mapping(uint96 positionId => uint256 reduction) private reservedReduction;
-	mapping(uint256 order => uint256 total) private reservedByOrderTree;
+	/// @dev The sum of reservedReduction over all positions. New sales leave this much room.
+	uint256 private totalReservedReduction;
 	uint64 public latestObservationEpoch;
 	uint64 private shortageStart;
 	/// @dev The price feed's fixed targetPriceErrorForDispute, of OPEN_ORACLE_PERCENTAGE_PRECISION. Both bounds of every report follow from it.
@@ -74,7 +70,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	enum ReductionStatus {
 		NoRequest,
 		DemandExceedsHealthy,
-		EarlierRequests,
 		InsufficientSpare,
 		Ready
 	}
@@ -83,7 +78,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		ReductionStatus status;
 		uint256 healthyCommitment;
 		uint256 spareCommitment;
-		uint256 queuedAheadCommitment;
 		uint256 commitmentReduction;
 		uint256 releasedRep;
 	}
@@ -104,10 +98,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev The ledger imports positions only while its own `importing` flag is set, and refuses new exposure meanwhile.
 	/// The fork coordinator accepts no price before the branch is active.
-	/// A nonzero order queues the position at its place in the source's reduction order.
-	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice, uint256 targetCommitment, uint64 order) external onlyUnderwriterLedger returns (uint96) {
-		require(targetCommitment < commitment && (order != 0 || targetCommitment == 0), 'Invalid imported reduction target');
-		return _create(owner, order != 0, rep, commitment, maxHealthyPrice, targetCommitment, order);
+	/// A target below the commitment queues the position. An active position's target equals its commitment.
+	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice, uint256 targetCommitment) external onlyUnderwriterLedger returns (uint96) {
+		require(targetCommitment <= commitment, 'Invalid imported reduction target');
+		return _create(owner, rep, commitment, maxHealthyPrice, targetCommitment);
 	}
 
 	/// @notice Share the fork's leftover REP among the imported positions by commitment, once, before auction winners join them.
@@ -126,10 +120,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev New commitments always start active. The controller limits the live
 	/// slots per owner and checks collateral and desired health.
 	function create(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) external onlyUnderwriterLedger returns (uint96) {
-		return _create({ owner: owner, queued: false, rep: rep, commitment: commitment, price: maxHealthyPrice, targetCommitment: 0, order: 0 });
+		return _create({ owner: owner, rep: rep, commitment: commitment, price: maxHealthyPrice, targetCommitment: commitment });
 	}
 
-	/// @dev A queued position may shrink or gain collateral, never gain commitment, preserving reduction priority.
+	/// @dev A queued position may shrink or gain collateral, never gain commitment.
 	/// The ledger moves the REP and supplies the health price of the new amounts.
 	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) public onlyUnderwriterLedger {
 		_touch(id);
@@ -164,7 +158,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		from.commitment -= commitment;
 		_reinsert(id, from.lowestMaxHealthyPrice);
 		if (receiverId == 0) {
-			receiverId = _create({ owner: owner, queued: false, rep: rep, commitment: commitment, price: from.lowestMaxHealthyPrice, targetCommitment: 0, order: 0 });
+			receiverId = _create({ owner: owner, rep: rep, commitment: commitment, price: from.lowestMaxHealthyPrice, targetCommitment: commitment });
 			// Short lots keep the liquidation that the unclaimed position is in.
 			if (isShort(receiverId)) positions[receiverId].lastResolvedEpoch = source.lastResolvedEpoch;
 		} else {
@@ -210,7 +204,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @notice Remove a cut from the source and move commitment to the receiver in one step.
 	/// @dev Only the bound ledger can commit its immediately preceding repair quote. Fees stay with their old owners.
-	/// The receiver's commitment is active. A queued source keeps its place and whatever reduction is still outstanding.
+	/// The receiver's commitment is active. A queued source keeps its target and whatever reduction is still outstanding.
 	function takeOver(Takeover calldata fill) external onlyUnderwriterLedger returns (uint96 receiverId) {
 		receiverId = fill.receiverId;
 		require(fill.sourceId != receiverId, 'Same commitment position');
@@ -230,7 +224,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		source.pinnedEpoch = fill.epoch;
 		_reinsert(fill.sourceId, previousPrice);
 		_recordPayout(fill);
-		if (receiverId == 0) return _create({ owner: fill.receiver, queued: false, rep: fill.receiverPrincipalAttoRep, commitment: fill.commitment, price: fill.receiverMaxPrice, targetCommitment: 0, order: 0 });
+		if (receiverId == 0) return _create({ owner: fill.receiver, rep: fill.receiverPrincipalAttoRep, commitment: fill.commitment, price: fill.receiverMaxPrice, targetCommitment: fill.commitment });
 		require(!positions[receiverId].queued, 'Receiver reduction pending');
 		updatePosition(receiverId, fill.receiverPrincipalAttoRep, nodes[receiverId].commitment + fill.commitment, fill.receiverMaxPrice);
 	}
@@ -462,24 +456,23 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	// Reduction requests and execution
 
+	/// @notice Set what a position wants to keep, in place of any earlier request. Keeping the whole commitment ends the request.
 	/// @dev The ledger has checked that the target is zero or at least the minimum.
 	function requestReduction(uint96 id, uint256 targetCommitment) external onlyUnderwriterLedger {
-		Position storage position = positions[id];
 		Node storage leaf = nodes[id];
-		require(!position.queued && leaf.commitment != 0, 'Position is not active');
-		require(targetCommitment < leaf.commitment, 'Reduction must lower commitment');
-		position.queued = true;
-		_assignReductionOrder(id);
-		leaf.targetCommitment = targetCommitment;
-		_syncReservation(id, leaf.commitment - targetCommitment);
+		uint256 commitment = leaf.commitment;
+		require(commitment != 0, 'Position is not live');
+		require(targetCommitment <= commitment, 'Reduction cannot raise commitment');
+		bool queued = targetCommitment < commitment;
+		positions[id].queued = queued;
+		leaf.targetCommitment = queued ? targetCommitment : 0;
+		_syncReservation(id, commitment - targetCommitment);
 	}
 
 	/// @notice Reduces only the requested position when ready. A position without
 	/// a pending request, including zero, is left unchanged.
-	/// @dev A requested position may finish without processing earlier owners,
-	/// provided their queued reductions remain fully reserved. Targeted
-	/// execution is all-or-nothing: partial rekeying could otherwise jump the same
-	/// earlier requests on a subsequent call without adding any collateral. Liquidation does not
+	/// @dev Execution is all-or-nothing. Requests have no order: any of them may finish first,
+	/// and each is checked against what the previous ones left. Liquidation does not
 	/// block it, because a ready reduction leaves the pool covering demand and its safety buffer.
 	function tryExecuteReduction(uint256 demand, uint96 id, uint256 reducedMaxPrice) external onlyUnderwriterLedger returns (Reduction memory result) {
 		ReductionPreview memory preview = previewReduction(id, demand);
@@ -511,9 +504,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 bufferedPrice = CapitalMath.bufferedPrice(repairPrice);
 		result.healthyCommitment = healthyCommitment(bufferedPrice);
 		result.spareCommitment = Math.saturatingSub(result.healthyCommitment, demand);
-		result.queuedAheadCommitment = _queuedAhead(id);
-		// Earlier requests keep their full nominal priority. An underbacked
-		// position costs only the backing that its target no longer retains.
+		// An underbacked position costs only the backing that its target no longer retains.
 		result.status = _reductionStatus(result, demand, _reductionLoss(id, account, bufferedPrice));
 	}
 
@@ -527,66 +518,22 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	function _reductionStatus(ReductionPreview memory preview, uint256 demand, uint256 loss) private pure returns (ReductionStatus) {
 		if (preview.healthyCommitment < demand) return ReductionStatus.DemandExceedsHealthy;
-		if (preview.spareCommitment < preview.queuedAheadCommitment) return ReductionStatus.EarlierRequests;
 		// The nominal reduction needs no check of its own: commitment beyond `loss` is unbacked, so it never covered demand.
-		if (preview.spareCommitment - preview.queuedAheadCommitment < loss) return ReductionStatus.InsufficientSpare;
+		if (preview.spareCommitment < loss) return ReductionStatus.InsufficientSpare;
 		return ReductionStatus.Ready;
-	}
-
-	// Reduction priority is global. Keep the reservation
-	// at the original order until the position exits or explicitly requeues.
-	/// @dev Imports preserve the source order. Fresh requests follow every
-	/// imported order, even when imports arrive out of sequence.
-	function _registerReduction(uint96 id, uint64 order, uint256 reduction) private {
-		if (order == 0) {
-			_assignReductionOrder(id);
-		} else {
-			reductionOrder[id] = order;
-			if (lastReductionOrder < order) lastReductionOrder = order;
-		}
-		_syncReservation(id, reduction);
-	}
-
-	/// @dev A uint64 Fenwick tree bounds both updates and reads to 65 slots,
-	/// independent of queue length, health rekeys, and the number of earlier owners.
-	/// Reserve every earlier requested reduction conservatively, even if unhealthy.
-	function _queuedAhead(uint96 id) private view returns (uint256 ahead) {
-		uint256 cursor = reductionOrder[id];
-		if (cursor == 0) return 0;
-		// Query the strict prefix, excluding this position’s own reduction.
-		--cursor;
-		while (cursor != 0) {
-			ahead += reservedByOrderTree[cursor];
-			cursor &= cursor - 1;
-		}
-	}
-
-	function _assignReductionOrder(uint96 id) private {
-		require(lastReductionOrder != type(uint64).max, 'Reduction order exhausted');
-		reductionOrder[id] = ++lastReductionOrder;
 	}
 
 	/// @notice Limit demand to backing that survives queued reductions at this price.
 	/// @dev Each reduction costs at most its nominal amount, so this never overstates what remains.
-	/// The top slot of the order tree holds the sum of all reservations.
 	function healthyCommitmentForNewDemand(uint256 bufferedPrice) external view returns (uint256) {
-		return Math.saturatingSub(healthyCommitment(bufferedPrice), reservedByOrderTree[REDUCTION_TREE_ROOT]);
+		return Math.saturatingSub(healthyCommitment(bufferedPrice), totalReservedReduction);
 	}
 
 	function _syncReservation(uint96 id, uint256 newReduction) private {
 		uint256 previousReduction = reservedReduction[id];
 		if (previousReduction == newReduction) return;
-		uint256 cursor = reductionOrder[id];
-		require(cursor != 0, 'Reduction order missing');
 		reservedReduction[id] = newReduction;
-		while (cursor <= REDUCTION_TREE_ROOT) {
-			if (newReduction > previousReduction) {
-				reservedByOrderTree[cursor] += newReduction - previousReduction;
-			} else {
-				reservedByOrderTree[cursor] -= previousReduction - newReduction;
-			}
-			cursor += cursor & (~cursor + 1);
-		}
+		totalReservedReduction = totalReservedReduction - previousReduction + newReduction;
 	}
 
 	// Claims and position updates
@@ -596,9 +543,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return _claim(id);
 	}
 
-	/// @dev A position queued for reduction takes `order` when it is nonzero, which keeps an imported
-	/// position's place in the reduction queue, and the next order otherwise.
-	function _create(address owner, bool queued, uint256 rep, uint256 commitment, uint256 price, uint256 targetCommitment, uint64 order) private returns (uint96 id) {
+	/// @dev A target below the commitment queues the new position for reduction. Any other position keeps its whole commitment.
+	function _create(address owner, uint256 rep, uint256 commitment, uint256 price, uint256 targetCommitment) private returns (uint96 id) {
 		require(owner != address(0) && commitment != 0, 'Invalid commitment position');
 		require(lastPositionId != type(uint96).max, 'Commitment IDs exhausted');
 		id = ++lastPositionId;
@@ -606,11 +552,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		leaf.rep = rep;
 		leaf.commitment = commitment;
 		leaf.lowestMaxHealthyPrice = price;
-		leaf.targetCommitment = targetCommitment;
+		bool queued = targetCommitment < commitment;
+		if (queued) {
+			leaf.targetCommitment = targetCommitment;
+			_syncReservation(id, commitment - targetCommitment);
+		}
 		_refreshBacking(leaf);
 		positions[id] = Position({ owner: owner, queued: queued, lastResolvedEpoch: latestObservationEpoch, pinnedEpoch: 0, lastChangeEpoch: 0, startThreshold: 0 });
 		_insert(id);
-		if (queued) _registerReduction(id, order, commitment - targetCommitment);
 	}
 
 	/// @dev The leaf must be detached before changing its health key or amounts. Every change to a live position ends here:

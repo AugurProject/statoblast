@@ -26,7 +26,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		// Migration runs in the ledger itself. Every entry must authenticate the fork authority.
 		for (const data of [
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'beginForkImport' }),
-			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [sender.account.address, { rep: 2n * E, commitment: E, queued: false, targetCommitment: 0n, reductionOrder: 0n }, 10_000n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [sender.account.address, { rep: 2n * E, commitment: E, targetCommitment: E }, 10_000n] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'exportChoice', args: [sender.account.address] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'shareLeftoverRep', args: [1n] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'finishForkImport', args: [0n] }),
@@ -249,6 +249,30 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 				},
 			)
 			await action(
+				'carol requests partial reduction',
+				() => fixture.setCommitment(3, 50n * U),
+				() => {
+					carol.queued = true
+					carol.remaining = 50n * U
+				},
+			)
+			await action(
+				'carol cancels her request',
+				() => fixture.setCommitment(3, carol.commitment),
+				() => {
+					carol.queued = false
+					carol.remaining = 0n
+				},
+			)
+			await action(
+				'carol asks again',
+				() => fixture.setCommitment(3, 50n * U),
+				() => {
+					carol.queued = true
+					carol.remaining = 50n * U
+				},
+			)
+			await action(
 				'price recovery',
 				() => fixture.price(E),
 				() => {
@@ -257,21 +281,12 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			)
 			await action('demand release leaves requests for their owners', () => fixture.demand(150n * U))
 			await action(
-				'later keeper completes only its own reduction while reserving bob’s earlier full exit',
+				'keeper completes only its own reduction while bob’s full exit waits',
 				() => fixture.setCommitment(2, 10n * U),
 				() => {
 					keeper.commitment = 10n * U
 				},
 			)
-			await action(
-				'carol requests partial reduction',
-				() => fixture.setCommitment(3, 50n * U),
-				() => {
-					carol.queued = true
-					carol.remaining = 50n * U
-				},
-			)
-			await expect(fixture.setCommitment(3, carol.commitment)).rejects.toThrow('Reduction pending')
 			await ethereum.advanceTime(86_401n)
 			await action('flush quarantined collateral', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'flushBurn' })))
 			await action('checkpoint all mature income', () => fixture.checkpoint(0))
@@ -284,14 +299,13 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			for (let i = 0; i < expected.length; i++) {
 				const owner = await fixture.owner(i)
 				const position = await fixture.position(owner.positionId)
-				const reductionOrder = await sender.readContract({ ...fixture.commitments, functionName: 'reductionOrder', args: [owner.positionId] })
 				await action(`export choice owner ${i}`, () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'exportChoice', args: [fixture.client(i).account.address] })))
 				await expect(writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'exportChoice', args: [fixture.client(i).account.address] }))).rejects.toThrow('Fork choice unavailable')
 				await writeContractAndWait(sender, () =>
 					sender.writeContract({
 						...childHarness,
 						functionName: 'importChoice',
-						args: [fixture.client(i).account.address, { rep: position.rep, commitment: position.commitment, targetCommitment: position.targetCommitment, reductionOrder: position.queued ? reductionOrder : 0n }, owner.targetHealthFactorBps || 10_000n],
+						args: [fixture.client(i).account.address, { rep: position.rep, commitment: position.commitment, targetCommitment: position.queued ? position.targetCommitment : position.commitment }, owner.targetHealthFactorBps || 10_000n],
 					}),
 				)
 			}

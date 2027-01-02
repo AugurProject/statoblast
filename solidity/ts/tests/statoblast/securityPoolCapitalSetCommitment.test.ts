@@ -10,9 +10,8 @@ const MINIMUM = 10n ** 15n
 
 describe('Statoblast: owner-set capital commitment', () => {
 	const f = useCapitalTestFixture((3n * E) / 5n, { priceDurationSeconds: 100_000n, funded: true })
-	const { getAnvilWindowEthereum, client, price, demand, position, liquidationStarted, totals, deposit, setCommitment, authorize, setHealthTarget, tryExecuteReduction } = f
+	const { getAnvilWindowEthereum, price, demand, position, liquidationStarted, totals, deposit, setCommitment, authorize, setHealthTarget, tryExecuteReduction } = f
 	const healthy = async () => (await totals()).healthy
-	const reductionOrder = (id: bigint) => client().readContract({ ...f.commitments, functionName: 'reductionOrder', args: [id] })
 	const commit = async (provider: number, rep: bigint, commitment: bigint) => {
 		await deposit(provider, rep)
 		return authorize(provider, commitment)
@@ -47,7 +46,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(reduced.commitment).toBe(50n * E)
 		expect(reduced.queued).toBe(false)
 		expect(reduced.rep).toBe(105n * E)
-		// Settlement neither adds backing nor gives Bob priority.
+		// Settlement neither adds backing nor completes Bob's exit.
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		expect(await healthy()).toBe(healthyBefore)
 		await demand(125n * E)
@@ -107,18 +106,71 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(account.queued).toBe(true)
 	})
 
-	test('a pending request is locked: repeating it keeps its place and any other value reverts', async () => {
+	const capacity = () => f.readLedger('remainingActiveCapacity')
+
+	test('an owner can lower, raise or cancel what a waiting request gives up', async () => {
 		const id = await commit(alice, 210n * E, 100n * E)
 		await demand(100n * E)
-		await setCommitment(alice, 50n * E)
-		// The owner can recheck the request without changing its place or processing others.
-		await tryExecuteReduction(alice, id)
-		const order = await reductionOrder(id)
+		for (const target of [50n * E, 50n * E, 0n, 40n * E, 60n * E]) {
+			await setCommitment(alice, target)
+			expect(await position(id)).toMatchObject({ queued: true, rep: 210n * E, commitment: 100n * E, targetCommitment: target })
+		}
+		await expect(setCommitment(alice, MINIMUM - 1n)).rejects.toThrow('Commitment below minimum')
+		await setCommitment(alice, 100n * E)
+		expect(await position(id)).toMatchObject({ queued: false, rep: 210n * E, commitment: 100n * E, targetCommitment: 0n })
+	})
+
+	test('cancelling a waiting request frees its room for new sales again', async () => {
+		await commit(alice, 210n * E, 100n * E)
+		await commit(bob, 210n * E, 100n * E)
+		await demand(150n * E)
+		expect(await capacity()).toBe(50n * E)
+		await setCommitment(alice, 0n)
+		expect(await capacity()).toBe(0n)
+		await expect(demand(151n * E)).rejects.toThrow('Healthy commitment insufficient')
+		// Giving up less frees the difference.
+		await setCommitment(alice, 30n * E)
+		expect(await capacity()).toBe(0n)
+		await setCommitment(alice, 100n * E)
+		expect(await capacity()).toBe(50n * E)
+		await demand(200n * E)
+	})
+
+	test('a waiting request can be changed and cancelled at a stale price and while underwater, but not raised', async () => {
+		const id = await commit(alice, 105n * E, 100n * E)
+		await demand(100n * E)
+		await price(2n * E, 100n)
+		await setCommitment(alice, 0n)
 		expect((await position(id)).queued).toBe(true)
-		await setCommitment(alice, 50n * E)
-		expect(await reductionOrder(id)).toBe(order)
-		for (const other of [0n, 40n * E, 60n * E, 100n * E, 120n * E]) await expect(setCommitment(alice, other)).rejects.toThrow('Reduction pending')
-		expect(await position(id)).toMatchObject({ queued: true, commitment: 100n * E, targetCommitment: 50n * E })
+		await expect(setCommitment(alice, 101n * E)).rejects.toThrow('Chosen health target unmet')
+		await getAnvilWindowEthereum().advanceTime(101n)
+		await expect(setCommitment(alice, 101n * E)).rejects.toThrow('Capital price stale')
+		const started = await liquidationStarted(id)
+		await setCommitment(alice, 60n * E)
+		expect(await position(id)).toMatchObject({ queued: true, commitment: 100n * E, targetCommitment: 60n * E })
+		await setCommitment(alice, 100n * E)
+		expect(await position(id)).toMatchObject({ queued: false, rep: 105n * E, commitment: 100n * E, targetCommitment: 0n })
+		// Cancelling adds no backing, so liquidation goes on.
+		expect(started).toBeGreaterThan(0n)
+		expect(await liquidationStarted(id)).toBe(started)
+		// Keeping the commitment of a position without a request still needs the usual checks.
+		await expect(setCommitment(alice, 100n * E)).rejects.toThrow('Capital price stale')
+	})
+
+	test('#2165 a request that is too large to run does not hold up a smaller one', async () => {
+		const aliceId = await commit(alice, 400n * E, 180n * E)
+		const bobId = await commit(bob, 100n * E, 20n * E)
+		await demand(100n * E)
+		await setCommitment(alice, 0n)
+		expect((await position(aliceId)).commitment).toBe(180n * E)
+		await setCommitment(bob, 0n)
+		expect((await position(bobId)).commitment).toBe(0n)
+		// Bob took 20 of the 100 that were spare. Alice lowers her request to the other 80 and gets it at once.
+		await setCommitment(alice, 99n * E)
+		expect(await position(aliceId)).toMatchObject({ queued: true, commitment: 180n * E, targetCommitment: 99n * E })
+		await setCommitment(alice, 100n * E)
+		expect(await position(aliceId)).toMatchObject({ queued: false, commitment: 100n * E, targetCommitment: 0n })
+		expect(await healthy()).toBe(100n * E)
 	})
 
 	// Healthy capacity (carol's 100 ETH) stays below demand, so no queued reduction can execute and only the owner's own removal can act.
@@ -144,15 +196,13 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(await liquidationStarted(id)).toBe(0n)
 	})
 
-	test('repeating a pending value while underwater removes unbacked commitment in place and keeps the rest in its place in the queue', async () => {
+	test('repeating a pending value while underwater removes unbacked commitment in place and keeps the rest waiting', async () => {
 		const id = await queueUnderwaterRequest(45n * E)
-		const order = await reductionOrder(id)
 		expect((await position(id)).queued).toBe(true)
 		await setCommitment(alice, 45n * E)
 		const account = await position(id)
 		expect(account.commitment).toBe(50n * E)
 		expect(account.queued).toBe(true)
-		expect(await reductionOrder(id)).toBe(order)
 		expect(account.targetCommitment).toBe(45n * E)
 	})
 

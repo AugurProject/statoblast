@@ -34,7 +34,7 @@ const INDEX_MINIMUM = 1n
 const INDEX_MULTIPLIER = 10_500n
 // Tolerated base units of tree rounding per credit event a position takes part in.
 const DUST_PER_CREDIT = 24n
-const STATUS = ['NoRequest', 'DemandExceedsHealthy', 'EarlierRequests', 'InsufficientSpare', 'Ready'] as const
+const STATUS = ['NoRequest', 'DemandExceedsHealthy', 'InsufficientSpare', 'Ready'] as const
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const max = (a: bigint, b: bigint) => (a > b ? a : b)
@@ -49,10 +49,9 @@ const requireModel = (condition: boolean, reason: string) => {
 	if (!condition) throw new ModelRevert(reason)
 }
 
-type Position = { id: bigint; order: bigint; queued: boolean; rep: bigint; k: bigint; price: bigint; remaining: bigint; boundary: number; pinned: number; startThreshold: bigint; changed: number; feesRawCollateral: bigint; dust: bigint }
+type Position = { id: bigint; queued: boolean; rep: bigint; k: bigint; price: bigint; remaining: bigint; boundary: number; pinned: number; startThreshold: bigint; changed: number; feesRawCollateral: bigint; dust: bigint }
 type Model = {
 	now: bigint
-	lastOrder: bigint
 	positions: Position[]
 	history: { price: bigint; time: bigint }[]
 	/** Only the generator reads this: the ledger, not the index, keeps other operations out while imports are open. */
@@ -139,12 +138,12 @@ const reinsert = (m: Model, p: Position, previousPrice: bigint, conservativePric
 		if (p.pinned < 0 && p.startThreshold === 0n && p.price > previousPrice && m.history.some((report, index) => index >= Math.max(p.boundary, dropped(m)) && report.price > previousPrice)) p.startThreshold = previousPrice === 0n ? 1n : previousPrice
 	}
 }
-const create = (m: Model, queued: boolean, rep: bigint, k: bigint, price: bigint, remaining: bigint, importedOrder = 0n) => {
+/** A `remaining` below `k` queues the new position. */
+const create = (m: Model, rep: bigint, k: bigint, price: bigint, remaining = k) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
-	const order = queued ? importedOrder || m.lastOrder + 1n : 0n
-	if (order > m.lastOrder) m.lastOrder = order
-	m.positions.push({ id, order, queued, rep, k, price, remaining, boundary: m.history.length, pinned: -1, startThreshold: 0n, changed: 0, feesRawCollateral: 0n, dust: 0n })
+	const queued = remaining < k
+	m.positions.push({ id, queued, rep, k, price, remaining: queued ? remaining : 0n, boundary: m.history.length, pinned: -1, startThreshold: 0n, changed: 0, feesRawCollateral: 0n, dust: 0n })
 	return id
 }
 const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) => {
@@ -175,7 +174,7 @@ const takeOver = (m: Model, op: { from: bigint; to: bigint; rep: bigint; k: bigi
 	reinsert(m, source, previousPrice)
 	if (op.to === 0n) {
 		requireModel(owned, 'Invalid commitment position')
-		create(m, false, op.rep, op.k, op.newPrice, 0n)
+		create(m, op.rep, op.k, op.newPrice)
 		return
 	}
 	requireModel(find(m, op.to)?.queued !== true, 'Receiver reduction pending')
@@ -188,22 +187,18 @@ const bufferedPrice = (price: bigint) => (price * 5n + 3n) / 4n
 const exitPrice = (random: Random, wide: boolean) => min(randomPrice(random, wide), MAX_UINT / 2n)
 const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 	const p = find(m, id)
-	if (p === undefined || !inTree(p) || !p.queued) return { status: 'NoRequest' as const, reduction: 0n, ahead: 0n }
+	if (p === undefined || !inTree(p) || !p.queued) return { status: 'NoRequest' as const, reduction: 0n }
 	const reduction = p.k - p.remaining
 	const buffered = bufferedPrice(price)
 	const healthy = eligible(m, buffered)
 	const spare = max(0n, healthy - demand)
-	const ahead = live(m)
-		.filter(q => q.queued && q.order < p.order)
-		.reduce((sum, q) => sum + q.k - q.remaining, 0n)
 	const statusOf = (): (typeof STATUS)[number] => {
 		if (healthy < demand) return 'DemandExceedsHealthy'
-		if (spare < ahead) return 'EarlierRequests'
 		const total = live(m).reduce((sum, p) => sum + p.k, 0n)
-		return spare - ahead < max(0n, supportAt(p, buffered) - p.remaining) || total - demand < ahead + reduction ? 'InsufficientSpare' : 'Ready'
+		return spare < max(0n, supportAt(p, buffered) - p.remaining) || total - demand < reduction ? 'InsufficientSpare' : 'Ready'
 	}
 	const status = statusOf()
-	return { status, reduction, ahead }
+	return { status, reduction }
 }
 const tryExecuteReduction = (m: Model, price: bigint, demand: bigint, id: bigint) => {
 	const result = preview(m, id, price, demand)
@@ -252,13 +247,13 @@ type Operation =
 	| { c: 'observe'; first: bigint; second: bigint | undefined }
 	| { c: 'credit'; eth: bigint }
 	| { c: 'claim'; id: bigint }
-	| { c: 'import'; order: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint }
+	| { c: 'import'; rep: bigint; k: bigint; price: bigint; remaining: bigint }
 	| { c: 'seal' }
 
 const apply = (m: Model, op: Operation) => {
 	switch (op.c) {
 		case 'create':
-			create(m, false, op.rep, op.k, op.price, 0n)
+			create(m, op.rep, op.k, op.price)
 			return
 		case 'updatePosition':
 			replace(m, op.id, op.rep, op.k, op.price)
@@ -266,11 +261,10 @@ const apply = (m: Model, op: Operation) => {
 			return
 		case 'request': {
 			const p = find(m, op.id)
-			if (p === undefined || p.queued || !inTree(p)) throw new ModelRevert('Position is not active')
-			requireModel(op.remaining < p.k, 'Reduction must lower commitment')
-			p.queued = true
-			p.order = ++m.lastOrder
-			p.remaining = op.remaining
+			if (p === undefined || !inTree(p)) throw new ModelRevert('Position is not live')
+			requireModel(op.remaining <= p.k, 'Reduction cannot raise commitment')
+			p.queued = op.remaining < p.k
+			p.remaining = p.queued ? op.remaining : 0n
 			return
 		}
 		case 'tryExecuteReduction':
@@ -303,8 +297,8 @@ const apply = (m: Model, op: Operation) => {
 			// Paid fees are read back from the chain; the model keeps the lifetime total.
 			return
 		case 'import':
-			requireModel(op.remaining < op.k && (op.order !== 0n || op.remaining === 0n), 'Invalid imported reduction target')
-			create(m, op.order !== 0n, op.rep, op.k, op.price, op.remaining, op.order)
+			requireModel(op.remaining <= op.k, 'Invalid imported reduction target')
+			create(m, op.rep, op.k, op.price, op.remaining)
 			return
 		case 'seal':
 			m.importing = false
@@ -320,8 +314,7 @@ const REVERTS = [
 	'Queued commitment cannot increase',
 	'Uncommitted REP must leave index',
 	'Invalid commitment position',
-	'Position is not active',
-	'Reduction must lower commitment',
+	'Reduction cannot raise commitment',
 	'Invalid commitment transfer',
 	'Residual REP has no commitment',
 	'Same commitment position',
@@ -380,10 +373,7 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 	if (m.importing) {
 		if (random.chance(0.04)) return { c: 'seal' }
 		const k = randomCommitment(random)
-		const strayRemaining = () => (random.chance(0.05) ? 1n : 0n)
-		// Disjoint ranges preserve uniqueness even when a failing trace is shrunk.
-		const order = random.chance(0.25) ? 0n : BigInt(m.positions.length + 1) + (random.chance(0.5) ? 1n << 48n : 0n)
-		return { c: 'import', order, rep: k * BigInt(random.int(9)), k, price: price(), remaining: order !== 0n && random.chance(0.5) ? (k * BigInt(random.int(1001))) / 1000n : strayRemaining() }
+		return { c: 'import', rep: k * BigInt(random.int(9)), k, price: price(), remaining: random.pick([0n, 0n, 0n, (k * BigInt(random.int(1001))) / 1000n, (k * BigInt(random.int(1001))) / 1000n, k, k, random.chance(0.2) ? k + 1n : k]) }
 	}
 	const roll = random.int(100)
 	const createBelow = () => {
@@ -401,8 +391,12 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		return { c: 'updatePosition', id: p === undefined ? anyId() : p.id, rep: k === 0n && random.chance(0.9) ? 0n : k * BigInt(random.int(9)), k, price: price(), recover: random.chance(0.3) }
 	}
 	if (roll < 50) {
-		const p = active.length === 0 || random.chance(0.08) ? find(m, liveId()) : random.pick(active)
+		const waiting = queued.length !== 0 && random.chance(0.4)
+		const pool = waiting ? queued : active
+		const p = pool.length === 0 || random.chance(0.08) ? find(m, liveId()) : random.pick(pool)
 		if (p === undefined) return { c: 'request', id: anyId(), remaining: 0n }
+		// The current commitment cancels a request. Nothing above it is accepted.
+		if (random.chance(waiting ? 0.3 : 0.05)) return { c: 'request', id: p.id, remaining: random.chance(0.9) ? p.k : p.k + 1n }
 		const partial = random.chance(0.5)
 		return { c: 'request', id: p.id, remaining: partial ? (p.k * BigInt(random.int(1001))) / 1000n : 0n }
 	}
@@ -519,7 +513,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				case 'claim':
 					return encodeFunctionData({ abi, functionName: 'claim', args: [op.id] })
 				case 'import':
-					return encodeFunctionData({ abi, functionName: 'importPartial', args: [owner, op.rep, op.k, op.price, op.remaining, op.order] })
+					return encodeFunctionData({ abi, functionName: 'importPosition', args: [owner, op.rep, op.k, op.price, op.remaining] })
 				case 'seal':
 					return encodeFunctionData({ abi, functionName: 'sealImports' })
 				default:
@@ -567,7 +561,6 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		)
 		const eligibleAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitment', args: [price] })))
 		const activeAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [price] })))
-		const orders = probes.map(probe => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'reductionOrder', args: [probe.id] })))
 		const previews = probes.map(probe => add(harness, encodeFunctionData({ abi: harnessAbi, functionName: 'previewReductionAt', args: [probe.id, probe.price, probe.demand] })))
 		const [returned, snapshots] = await Promise.all([client().readContract({ abi: multicallArtifact.abi, address: multicall, functionName: 'aggregate3', args: [batch] }), client().readContract({ abi: harnessAbi, address: harness, functionName: 'positionSnapshots', args: [BigInt(positions)] })])
 		const data = (offset: number) => {
@@ -586,10 +579,9 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 			eligible: eligibleAt.map(first),
 			active: activeAt.map(first),
 			snapshots,
-			orders: orders.map(first),
 			previews: previews.map(offset => {
 				const bytes = data(offset).returnData
-				return { status: STATUS[Number(word(bytes, 0))], ahead: word(bytes, 3), reduction: word(bytes, 4) }
+				return { status: STATUS[Number(word(bytes, 0))], reduction: word(bytes, 3) }
 			}),
 			timestamp: first(clock),
 		}
@@ -603,7 +595,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const wide = random.chance(0.5)
 		const capacity = random.pick([6, 20, 60, 150, 300])
 		const imports = random.chance(0.25)
-		let m: Model = { now: genesis, lastOrder: 0n, positions: [], history: [], importing: fixed === undefined && imports, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedRawCollateral: 0n }
+		let m: Model = { now: genesis, positions: [], history: [], importing: fixed === undefined && imports, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedRawCollateral: 0n }
 		const trace: Operation[] = []
 		const total = fixed === undefined ? steps : fixed.length
 		for (let step = 0; step < total; step++) {
@@ -649,7 +641,6 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 			}
 			if (issues.length === 0) {
 				check('CLOCK', a.timestamp, m.now)
-				for (const [i, probe] of probes.entries()) check('ORDER', a.orders[i], known(m, probe.id).order)
 				check('STRUCTURE', a.structure, true)
 				check(
 					'TOTALS.rep',
@@ -675,6 +666,12 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 					check(`ELIGIBLE[${price}]`, a.eligible[offset], eligible(m, price))
 					check(`ELIGIBLE.active[${price}]`, a.active[offset], eligibleActive(m, price))
 				})
+				// At price zero everything is backed, so new demand is limited by nothing but the stored total of waiting reductions.
+				check(
+					'RESERVED.total',
+					(a.eligible[0] ?? 0n) - (a.active[0] ?? 0n),
+					a.snapshots.reduce((sum, { account }) => sum + (account.queued ? account.commitment - account.targetCommitment : 0n), 0n),
+				)
 				let feesEth = 0n
 				for (const p of m.positions) {
 					const snapshot = a.snapshots[Number(p.id) - 1]
@@ -696,7 +693,6 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 					const actualPreview = a.previews[offset]
 					const expectedPreview = preview(m, probe.id, probe.price, probe.demand)
 					check(`PREVIEW[${probe.id}].status`, actualPreview?.status, expectedPreview.status)
-					check(`PREVIEW[${probe.id}].ahead`, actualPreview?.ahead, expectedPreview.ahead)
 					check(`PREVIEW[${probe.id}].reduction`, actualPreview?.reduction, expectedPreview.reduction)
 				})
 			}

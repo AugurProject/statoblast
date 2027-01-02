@@ -32,16 +32,15 @@ test('partial reduction keeps at least the minimum and may be of any size', () =
 })
 test('authorizations cannot cut obligations, bypass personal collateral or consume unfunded commitments', () => {
 	const snapshot = capitalSnapshot()
-	expect(capitalAuthorizationReason(snapshot, 9n * unit)).toContain('Queue a reduction')
+	expect(capitalAuthorizationReason(snapshot, 9n * unit)).toContain('use Reduce commitment')
 	expect(capitalAuthorizationReason({ ...snapshot, ownerPrincipalAttoRep: unit }, 10n * unit)).toContain('health')
 	expect(capitalAuthorizationReason({ ...snapshot, priceValid: false }, 10n * unit)).toContain('price')
 	expect(capitalAuthorizationReason({ ...snapshot, forkTime: 1n }, 10n * unit)).toContain('closed')
 	expect(capitalAuthorizationReason({ ...snapshot, positions: [] }, unit - 1n)).toContain('minimum')
 })
-test('all owner principal backs authorization and a pending reduction locks the commitment', () => {
+test('all owner principal backs authorization', () => {
 	const snapshot = capitalSnapshot({ withdrawableAttoRep: 0n })
 	expect(capitalAuthorizationReason(snapshot, 10n * unit)).toBeUndefined()
-	expect(capitalAuthorizationReason({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true })) }, 10n * unit)).toContain('locked until its reduction clears')
 })
 
 test('growth beyond the accepted report needs a new price report', () => {
@@ -59,9 +58,11 @@ test('collateral-backed authorization needs no separate ETH execution budget', (
 	expect(capitalAuthorizationReason(snapshot, 11n * unit)).toBeUndefined()
 })
 
-test('a pending reduction can repeat only its saved target', () => {
+test('a waiting reduction can be changed or cancelled', () => {
 	const snapshot = capitalSnapshot()
 	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit })) }
-	expect(capitalReductionReason(pending, 1n, 5n * unit)).toBeUndefined()
-	expect(capitalReductionReason(pending, 1n, 4n * unit)).toBe('A commitment reduction is already in queue.')
+	for (const kept of [0n, 4n * unit, 8n * unit, 10n * unit]) expect(capitalReductionReason(pending, 1n, kept)).toBeUndefined()
+	expect(capitalReductionReason(pending, 1n, 5n * unit)).toBe('This reduction is already waiting.')
+	expect(capitalReductionReason(pending, 1n, 11n * unit)).toContain('smaller')
+	expect(capitalAuthorizationReason(pending, 11n * unit)).toBeUndefined()
 })

@@ -67,7 +67,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @dev The ledger checkpointed fees, settled the owner and required an open universe with a fresh price.
-	/// Only nondecreasing commitments reach here; an outstanding reduction fixes a smaller target and cannot enter this branch.
+	/// Only nondecreasing commitments reach here, and the ledger has ended any outstanding reduction.
 	function authorize(address ownerAddress, uint256 commitment, uint256 oldRep, uint256 oldCommitment) external onlyDelegateCall returns (uint96 id) {
 		Owner storage owner = owners[ownerAddress].account;
 		uint256 health = _target(owner);

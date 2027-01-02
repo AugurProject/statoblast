@@ -281,7 +281,7 @@ end Statoblast.Forks.Examples
 #check Statoblast.Invariants.Capital.«I-HEALTHY-PRICE»
 #check Statoblast.Invariants.Capital.«I-REP-PER-LOT»
 #check Statoblast.Invariants.Capital.«I-KEPT-COMMITMENT»
-#print axioms Statoblast.Invariants.Capital.queue_reduces_room
+#print axioms Statoblast.Invariants.Capital.waiting_reduces_room
 #check Statoblast.Invariants.Capital.«I-DISTRESS-AGE»
 #check Statoblast.Invariants.Capital.«I-REDUCTION-MERGE»
 #print axioms Statoblast.Invariants.Capital.reduction_fixed

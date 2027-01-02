@@ -91,7 +91,7 @@ test('the current mint quote blocks an amount above free pool capacity', async (
 	source.setRead('availableMintCapacity', 1_999_999n)
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(hook.state().mintQuote?.capacity).toBe(1_999_999n))
-	expect(hook.state().reason).toBe('Not enough capacity at the last accepted REP price after queued exits.')
+	expect(hook.state().reason).toBe('Not enough capacity at the last accepted REP price after waiting exits.')
 })
 
 test('Max finds the largest affordable amount with room for the fresh rounded fee cap without refreshing or changing the draft', async () => {

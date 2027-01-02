@@ -45,7 +45,7 @@ theorem activate_preserves {c : Custody} (h : «I-SOLVENCY» c) {parent : Nat}
 theorem duplicate_source : ¬ «I-SOLVENCY» ⟨10, 7, 0, 0, 0, 10⟩ := by simp [«I-SOLVENCY», liabilities]
 
 /-- Positive purchase reservation BEFORE minting. `active` is the commitment
-still healthy at the buffered price, less every queued reduction. -/
+still healthy at the buffered price, less every waiting reduction. -/
 def «I-CAPACITY» (active demand cash reserved : Nat) : Prop :=
   0 < cash ∧ reserved = demand + cash ∧ reserved ≤ active
 
@@ -223,13 +223,13 @@ def «I-REP-PER-LOT» (rep commitment multiplier lots : Nat) : Prop :=
   0 < commitment ∧ 0 < multiplier ∧ 0 < lots ∧ (rep * bps) % multiplier = 0 ∧
   maximumPrice (lots * rep) (lots * commitment) multiplier = maximumPrice rep commitment multiplier
 
-/-- `healthy` is the commitment fully backed at the buffered price and `queued`
+/-- `healthy` is the commitment fully backed at the buffered price and `waiting`
 the sum of all requested reductions, healthy or not. -/
-def «I-KEPT-COMMITMENT» (healthy queued demand increase : Nat) : Prop :=
-  0 < increase → demand + increase + queued ≤ healthy
+def «I-KEPT-COMMITMENT» (healthy waiting demand increase : Nat) : Prop :=
+  0 < increase → demand + increase + waiting ≤ healthy
 
-theorem queue_reduces_room {healthy queued demand increase : Nat} (pos : 0 < increase)
-    (h : «I-KEPT-COMMITMENT» healthy queued demand increase) : increase ≤ healthy - queued - demand := by
+theorem waiting_reduces_room {healthy waiting demand increase : Nat} (pos : 0 < increase)
+    (h : «I-KEPT-COMMITMENT» healthy waiting demand increase) : increase ≤ healthy - waiting - demand := by
   have := h pos
   omega
 

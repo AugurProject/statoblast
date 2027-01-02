@@ -189,12 +189,10 @@ describe('Statoblast: safety buffer', () => {
 		expect(started).toBeGreaterThan(0n)
 		await sell(0n)
 		await execute(waiting)
-		expect((await f.position(waiting)).commitment).toBe(unit)
+		expect((await f.position(waiting)).commitment).toBe(0n)
 		await execute(stuck)
 		// The owner gets the reduction they asked for. The rest stays in the same liquidation.
 		expect(await f.position(stuck)).toMatchObject({ commitment: unit, queued: false, targetCommitment: 0n, rep: (210n * unit) / 100n })
 		expect(await clock(stuck)).toBe(started)
-		await execute(waiting)
-		expect((await f.position(waiting)).commitment).toBe(0n)
 	})
 })

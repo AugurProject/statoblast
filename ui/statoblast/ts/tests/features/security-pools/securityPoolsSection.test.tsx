@@ -12,7 +12,7 @@ import { createMulticallStub, getContractFunctionName, mockTransactionHash } fro
 import { getOpenOracleGameTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { installStatoblastRouting } from '@zoltar/ui-statoblast-shared/lib/routing.js'
 import { resetRoutingForTesting } from '@zoltar/ui-core-shared/navigation/routing.js'
-import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
+import { fireEvent, waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { getWrongNetworkReason } from '@zoltar/ui-core-shared/wallet/network.js'
 import { invalidateAppData } from '@zoltar/ui-core-shared/lib/dataRefresh.js'
 import { localEntityScopeForNetwork } from '@zoltar/ui-core-shared/lib/localEntityStore.js'
@@ -280,16 +280,35 @@ test('authenticated refresh preserves position controls while disabling transact
 	expect(position.isConnected).toBe(true)
 })
 
-test('a pending reduction shows its locked request without an editable form', async () => {
+test('the commitment form shows a waiting request and offers to change, cancel or replace it', async () => {
 	const snapshot = capitalSnapshot()
 	const source = capitalClient({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true, targetCommitment: 0n })) })
 	source.install()
 	const view = await renderSecurityPools()
-	await waitFor(() => expect(view.container.querySelector('.statoblast-queue-totals')).not.toBeNull())
+	await waitFor(() => expect(view.container.querySelector('.statoblast-reduction-totals')).not.toBeNull())
 	const position = reduction(view.container)
-	expect([...position.querySelectorAll('input')].some(input => input.labels?.[0]?.textContent === copy.newCommitment)).toBe(false)
-	expect([...position.querySelectorAll('button')].map(button => button.textContent?.trim())).not.toContain(copy.reduceCommitment)
-	expect(position.textContent).toContain(copy.queueCommitment)
+	const input = [...position.querySelectorAll('input')].find(field => field.labels?.[0]?.textContent === copy.newCommitment)
+	if (input === undefined) throw new Error('New commitment field not found')
+	const actions = () => [...position.querySelectorAll('button')].map(button => button.textContent?.trim()).filter(label => [copy.reduceCommitment, copy.changeReduction, copy.cancelReduction, copy.increaseCommitment].some(action => action === label))
+	expect(position.textContent).toContain(copy.waitingCommitment)
+	// The saved request is already on record, so the form offers nothing until the owner enters another amount.
+	expect(input.value).toBe('0')
+	expect(actions()).toEqual([])
+	expect(position.querySelector('.statoblast-capital-preview')).toBeNull()
+	for (const [amount, action, text] of [
+		['4', copy.changeReduction, copy.completedReductionCommitment],
+		['10', copy.cancelReduction, copy.noReduction],
+		['11', copy.increaseCommitment, copy.raiseEndsReduction],
+	] as const) {
+		await act(() => fireEvent.input(input, { target: { value: amount } }))
+		expect(actions()).toEqual([action])
+		expect(position.textContent).toContain(text)
+		expect(position.textContent?.split(copy.reductionLiquidationRisk)).toHaveLength(2)
+		const raising = action === copy.increaseCommitment
+		expect(position.querySelector('.statoblast-capital-preview thead')?.textContent).toContain(raising ? copy.previewBefore : copy.previewWaiting)
+		// A raise carries the same liquidation warning as it does without a waiting reduction.
+		expect(position.textContent?.includes('A severe shortage can still cost your entire pledge.')).toBe(raising)
+	}
 })
 
 test('a forked origin is announced on its field and stated once beside the deploy actions', async () => {

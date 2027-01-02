@@ -101,6 +101,7 @@ describe('repair claim ordering', () => {
 		await context.report(unit)
 		const ledger = { abi: capitalArtifact.abi, address: context.capital }
 		const position = async () => (await readOwnerCollateral(bidder, context.capital, bidder.account.address))[1]
+		const queued = async () => (await readOwnerCollateral(bidder, context.capital, bidder.account.address)).queued
 		const setCommitment = (value: bigint) => writeContractAndWait(bidder, () => bidder.writeContract({ ...ledger, functionName: 'setCommitment', args: [value], gas: BRANCH_GAS }))
 		const claimAs = (client: WriteClient) => writeContractAndWait(client, () => client.writeContract({ ...ledger, functionName: 'claimRepairAuctionBids', args: [[bid.id]], gas: BRANCH_GAS }))
 
@@ -112,9 +113,12 @@ describe('repair claim ordering', () => {
 		expect(await position()).toBeGreaterThan(250n * unit)
 		expect(before).toBe(200n * unit)
 		const claimed = await position()
-		// Demand leaves no spare capacity, so the reduction waits and the owner cannot replace it.
+		// Demand leaves no spare capacity, so the reduction waits until the owner cancels it.
 		await setCommitment(250n * unit)
 		expect(await position()).toBe(claimed)
-		await expect(setCommitment(claimed)).rejects.toThrow('pending')
+		expect(await queued()).toBe(true)
+		await setCommitment(claimed)
+		expect(await queued()).toBe(false)
+		expect(await position()).toBe(claimed)
 	})
 })

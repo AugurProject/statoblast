@@ -77,14 +77,14 @@ describe('Statoblast: owner health policy', () => {
 		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 100n * E })
 	})
 
-	test('a pending reduction cannot be cancelled or reopened, even with abundant collateral', async () => {
+	test('an owner can cancel a pending reduction by setting the current commitment', async () => {
 		await deposit(alice, 200n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
 		await setCommitment(alice, 0n)
-		await expect(authorize(alice, 100n * E)).rejects.toThrow('Reduction pending')
-		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 0n })
 		expect((await position(id)).queued).toBe(true)
+		await setCommitment(alice, 100n * E)
+		expect(await position(id)).toMatchObject({ rep: 200n * E, commitment: 100n * E, targetCommitment: 0n, queued: false })
 	})
 
 	test('breaching the chosen buffer alone does not permit liquidation or keeper rewards', async () => {
@@ -192,7 +192,7 @@ describe('Statoblast: owner health policy', () => {
 		expect((await position(id)).targetCommitment).toBe(100n * E - 1n)
 	})
 
-	test('an owner completes their own reduction without processing older requests or spending their reserved capacity', async () => {
+	test('an owner completes their own reduction while another request keeps waiting', async () => {
 		await deposit(alice, 126n * E)
 		await deposit(bob, 126n * E)
 		const first = await authorize(alice, 100n * E)
@@ -210,7 +210,7 @@ describe('Statoblast: owner health policy', () => {
 		expect(await position(first)).toMatchObject({ commitment: 80n * E, targetCommitment: 0n, queued: false })
 	})
 
-	test('targeted completion makes no partial progress when an earlier request needs the spare backing', async () => {
+	test('a reduction makes no partial progress when the spare backing is too small', async () => {
 		await deposit(alice, 126n * E)
 		await deposit(bob, 126n * E)
 		const first = await authorize(alice, 100n * E)
@@ -219,7 +219,7 @@ describe('Statoblast: owner health policy', () => {
 		await demand(200n * E)
 		for (const provider of [alice, bob]) await setCommitment(provider, 80n * E)
 		await deposit(keeper, 21n * E)
-		await authorize(keeper, 20n * E)
+		await authorize(keeper, 19n * E)
 		await tryExecuteReduction(bob, second)
 		expect(await position(first)).toMatchObject({ commitment: 100n * E, targetCommitment: 80n * E })
 		expect(await position(second)).toMatchObject({ commitment: 100n * E, targetCommitment: 80n * E })

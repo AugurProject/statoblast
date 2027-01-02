@@ -162,9 +162,9 @@
 							</tr>
 							<tr>
 								<th scope="row">Request a commitment reduction</th>
-								<td>Queue only</td>
-								<td>Remove unbacked commitment or release spare commitment if possible, queue the rest</td>
-								<td>Remove unbacked commitment if backing covers demand, queue the rest</td>
+								<td>Record the request only</td>
+								<td>Remove unbacked commitment if possible; release the rest if the pool can spare all of it, otherwise it waits</td>
+								<td>Remove unbacked commitment if backing covers demand; the rest waits</td>
 							</tr>
 							<tr>
 								<th scope="row">During liquidation, execute a takeover, deposit REP to reduce or cover the shortfall, or remove your own unbacked commitment</th>
@@ -173,7 +173,7 @@
 								<td>Allowed at the last accepted price</td>
 							</tr>
 							<tr>
-								<th scope="row">Process queued reductions</th>
+								<th scope="row">Complete waiting reductions</th>
 								<td>Blocked</td>
 								<td>Allowed</td>
 								<td>Blocked</td>
@@ -181,7 +181,7 @@
 						</tbody>
 					</table>
 				</div>
-				<p>New purchases can use <a href="../reference/contracts/securitypoolfactory.html#purchase-capacity">backing left after existing demand and queued reductions</a> at the last accepted conservative REP price. That price can be out of date, and purchases then <a href="./liquidations.html#demand-before-price">add demand before a new report</a>. A provider can pledge more REP than the minimum to absorb a price drop. The pool also holds back a <a href="./liquidations.html#safety-buffer">safety buffer</a>, so it stops selling before a 20% fall in REP could leave demand short. Extra REP does not increase the position’s contribution beyond its commitment. Returning complete sets reduces demand.</p>
+				<p>New purchases can use <a href="../reference/contracts/securitypoolfactory.html#purchase-capacity">backing left after existing demand and waiting reductions</a> at the last accepted conservative REP price. That price can be out of date, and purchases then <a href="./liquidations.html#demand-before-price">add demand before a new report</a>. A provider can pledge more REP than the minimum to absorb a price drop. The pool also holds back a <a href="./liquidations.html#safety-buffer">safety buffer</a>, so it stops selling before a 20% fall in REP could leave demand short. Extra REP does not increase the position’s contribution beyond its commitment. Returning complete sets reduces demand.</p>
 			</section>
 			<section class="paper-section" id="question-security-pools">
 				<div class="section-heading">
@@ -194,7 +194,7 @@
 				<p id="minimum-rep-supply">Statoblast assumes that every universe, including each fork child, maintains at least <strong>100 REP</strong> in <a href="../reference/glossary.html#theoretical-rep-supply">theoretical supply</a> for new purchases and registrations. Below that level, nobody can deploy a security pool, register a new question in a pool or mint complete sets. Reporting, fork recovery, redemption and withdrawals for existing positions follow their usual rules.</p>
 				<p id="question-admission-after-fork">When the origin universe forks, admissions close permanently. Children inherit registered questions. Adding a new question in an unforked child requires a new pool.</p>
 				<p id="security-pool-residual-rep">Reporters stake their own REP separately. The game burns <a href="./escalation-game.html#ordinary-surplus">ordinary dispute surplus</a> as it accrues.</p>
-				<p id="security-pool-withdrawal">With a fresh price and enough backing for demand, owners can withdraw pledged surplus REP if the rest meets their target. The rest must also keep their own position covered through the <a href="./liquidations.html#safety-buffer">safety buffer</a>. A commitment reduction that cannot finish immediately joins the <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">reduction queue</a>. An exit must leave enough backing for demand and the buffer, and respect earlier requests.</p>
+				<p id="security-pool-withdrawal">With a fresh price and enough backing for demand, owners can withdraw pledged surplus REP if the rest meets their target. The rest must also keep their own position covered through the <a href="./liquidations.html#safety-buffer">safety buffer</a>. A <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">commitment reduction</a> that cannot finish immediately waits, and its owner can change or cancel it. An exit must leave enough backing for demand and the buffer. Requests have no order, so a small exit can complete while a larger, older one still waits.</p>
 				<p id="security-pool-shared-forks">Each owner can make <a href="../reference/contracts/questionforker.html#branch-choices">one irreversible branch choice</a> for the whole commitment and deposit. Settlement collateral follows the pledged REP that chose each branch, <a href="./collateral-repair-auctions.html#carried-collateral">up to a limit</a>. The rest stays locked in the parent.</p>
 				<p>A child that is short of collateral offers unchosen backing in a <a href="./collateral-repair-auctions.html#security-pool-auctions">repair auction</a>. Unchosen REP that is not sold goes to <a href="./collateral-repair-auctions.html#leftover-rep">the owners who chose that child</a>. If an owner misses the <a href="../reference/glossary.html#branch-choice-cutoff">cutoff</a>, every child treats that owner’s committed REP as unchosen. Claims share any remaining shortfall proportionally. Already finalized questions still redeem in the parent.</p>
 			</section>
