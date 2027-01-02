@@ -287,6 +287,7 @@ export function SecurityPoolTakeover({
 		// The ledger pledges idle REP only up to the signed limit.
 		const idle = snapshot.ownerAccount.freeAttoRep < maximumOwnAttoRep ? snapshot.ownerAccount.freeAttoRep : maximumOwnAttoRep
 		const principal = (receiver?.rep ?? 0n) + idle + takeoverReward
+		const available = principal - idle + snapshot.ownerAccount.freeAttoRep
 		const totalCommitment = (receiver?.commitment ?? 0n) + transferred
 		const required = requiredSecurityPoolCollateral(snapshot, totalCommitment, minimumHealthBps)
 		if (transferred === 0n) reason = copy.wholeCommitmentRequired
@@ -294,7 +295,9 @@ export function SecurityPoolTakeover({
 		else if (rewardInput.value.trim() !== '' && (rewardFloor === undefined || rewardFloor === 0n || rewardFloor > takeoverReward)) reason = copy.rewardFloorError
 		else if (snapshot.ownerAccount.positionId !== 0n && receiver === undefined) reason = copy.receiverMissing
 		else if (receiver?.queued === true) reason = copy.receiverBatch
-		else if (principal < required) reason = principal - idle + snapshot.ownerAccount.freeAttoRep < required ? copy.receiverCollateral : copy.receiverOwnRepLimit
+		else if (available < requiredSecurityPoolCollateral(snapshot, totalCommitment)) reason = copy.receiverCollateral
+		else if (available < required) reason = copy.receiverHealth
+		else if (principal < required) reason = copy.receiverOwnRepLimit
 		else if (totalCommitment < snapshot.economics.minimumCommitmentRawCollateral) reason = copy.receiverMinimum
 		else if (principal > maximumOwnerPrincipal) reason = copy.receiverPrincipalBound
 		else if (totalCommitment > maximumOwnerCommitment) reason = copy.receiverCommitmentBound
@@ -443,12 +446,13 @@ export function SecurityPoolTakeover({
 				{ label: copy.maximumPrincipal, input: principalInput, units: common.rep },
 				{ label: copy.maximumCommitment, input: totalCommitmentInput, units: pool?.collateral.symbol },
 				{ label: copy.minimumReward, input: rewardInput, units: common.rep },
-				{ label: copy.minimumHealth, input: healthInput, units: copy.minimumHealthHint },
+				{ label: copy.minimumHealth, input: healthInput, units: copy.minimumHealthHint, error: minimumHealthBps === undefined ? copy.minimumHealthError : undefined },
 			].map(field => (
 				<SecurityPoolInput
 					key={field.label}
 					label={field.label}
 					hint={field.units}
+					error={field.error}
 					value={field.input.value}
 					onChange={value => {
 						field.input.value = value
@@ -550,7 +554,7 @@ export function SecurityPoolTakeover({
 						</div>
 					))}
 				</dl>
-				{pledgedAfter !== undefined && repNeededAfter !== undefined && pledgedAfter >= repNeededAfter && <p className='detail'>{copy.noDepositNeeded}</p>}
+				{minimumHealthBps !== undefined && pledgedAfter !== undefined && repNeededAfter !== undefined && pledgedAfter >= repNeededAfter && <p className='detail'>{copy.noDepositNeeded}</p>}
 			</SectionBlock>
 		</aside>
 	)

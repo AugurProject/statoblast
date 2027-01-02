@@ -14,8 +14,8 @@ export const maximumPrincipal = 'Most pledged REP you’ll end with'
 export const maximumCommitment = 'Most commitment you’ll end with'
 /** The least health the security pool itself accepts. */
 export const defaultMinimumHealthPercent = formatUnits(minimumSecurityPoolHealthFactorBps, 2)
-export const minimumHealth = 'Minimum health after (%)'
-export const minimumHealthHint = `Your position’s health after the takeover. At least ${defaultMinimumHealthPercent}%.`
+export const minimumHealth = 'Your minimum health after (%)'
+export const minimumHealthHint = `At least ${defaultMinimumHealthPercent}%.`
 export const minimumHealthError = `Enter a minimum health of at least ${defaultMinimumHealthPercent}%.`
 export const targetCommitment = 'Target commitment'
 export const started = 'Reward clock start'
@@ -49,6 +49,7 @@ export const receiverMissing = 'Your position state is unavailable. Refresh the 
 export const receiverBatch = 'Your position has a waiting reduction. It must complete, or you must cancel it, before you can take over another position.'
 export const receiverOwnRepLimit = 'Your own REP limit is too low. Raise it, or take over less.'
 export const receiverCollateral = 'Deposit more REP before taking over this commitment.'
+export const receiverHealth = 'Your position would end below your minimum health. Lower the minimum or deposit more REP.'
 export const receiverPrincipalBound = 'The resulting pledged REP exceeds your limit.'
 export const receiverCommitmentBound = 'Your resulting commitment exceeds the maximum total commitment.'
 
@@ -85,7 +86,7 @@ export const formatDataAge = (age: string) => `as of ${age} ago`
 export const formatUtcTime = (time: string) => `${time} UTC`
 export const takeoverOnly = 'Takeover only'
 export const limits = 'Your limits'
-export const limitsHint = (tolerancePercent: string) => `The takeover is cancelled if it falls outside these limits. Leave the minimum blank to accept ${tolerancePercent}% less than the quoted reward. Fees or an owner deposit can lower it before confirmation.`
+export const limitsHint = (tolerancePercent: string) => `The takeover is cancelled if it falls outside these limits. Leave the minimum reward blank to accept ${tolerancePercent}% less than quoted. Fees or an owner deposit can lower the reward before confirmation.`
 export const fillHint = 'Taking on half the quoted amount halves both the reward and the reduction in unbacked commitment.'
 export const afterTakeover = 'Your position after takeover'
 export const formatTargetPosition = (id: string) => `Take over position #${id}`
