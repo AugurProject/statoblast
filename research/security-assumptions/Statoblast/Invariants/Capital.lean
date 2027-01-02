@@ -323,9 +323,15 @@ def sameTarget (x y : Target) : Prop :=
   0 < x.denominator ∧ 0 < y.denominator ∧
   x.numerator * y.denominator = y.numerator * x.denominator
 
-/-- `reserveRate` is the cash per unit that claims finalized in runoff keep. -/
-def «I-RUNOFF-TARGET» (parent child activeRate reserveRate : Target) : Prop :=
-  sameTarget parent child ∧ sameTarget activeRate reserveRate
+/-- Claims of `units` finalized in runoff keep `cash`: the active rate, rounded down by under one raw unit. -/
+def «I-RUNOFF-TARGET» (parent child activeRate : Target) (units cash : Nat) : Prop :=
+  sameTarget parent child ∧ 0 < activeRate.denominator ∧
+  cash * scale * activeRate.denominator ≤ units * activeRate.numerator ∧
+  units * activeRate.numerator < (cash + 1) * scale * activeRate.denominator
+
+/-- One of three equal claims on 10 raw units keeps 3. -/
+theorem runoff_rounds : «I-RUNOFF-TARGET» ⟨1, 1⟩ ⟨1, 1⟩ ⟨10 * scale, 3⟩ 1 3 := by
+  simp [«I-RUNOFF-TARGET», sameTarget, scale]
 
 def «I-PURCHASE-FEE» (cash principal annualBps seconds minimum fee : Nat) : Prop :=
   fee = max minimum (ceilDiv (min cash principal * annualBps * seconds) (bps * 365 * 86400))
