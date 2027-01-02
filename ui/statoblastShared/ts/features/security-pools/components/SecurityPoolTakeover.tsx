@@ -446,7 +446,7 @@ export function SecurityPoolTakeover({
 				{ label: copy.maximumPrincipal, input: principalInput, units: common.rep },
 				{ label: copy.maximumCommitment, input: totalCommitmentInput, units: pool?.collateral.symbol },
 				{ label: copy.minimumReward, input: rewardInput, units: common.rep },
-				{ label: copy.minimumHealth, input: healthInput, units: copy.minimumHealthHint, error: minimumHealthBps === undefined ? copy.minimumHealthError : undefined },
+				{ label: copy.minimumHealth, input: healthInput, units: minimumHealthBps === undefined ? undefined : copy.minimumHealthHint, error: minimumHealthBps === undefined ? copy.minimumHealthError : undefined },
 			].map(field => (
 				<SecurityPoolInput
 					key={field.label}

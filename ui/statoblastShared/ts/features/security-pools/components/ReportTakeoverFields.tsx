@@ -33,7 +33,7 @@ export function ReportTakeoverFields({ takeover, collateral, disabled }: { takeo
 						<SecurityPoolInput label={copy.position} error={fieldErrors.position} value={takeover.positionInput} onChange={takeover.setPosition} disabled={disabled} numeric />
 						<SecurityPoolInput label={copy.commitment(collateral.symbol)} error={fieldErrors.commitment} hint={copy.commitmentHint} value={takeover.commitmentInput} onChange={takeover.setCommitment} disabled={disabled} numeric />
 						<SecurityPoolInput label={copy.minimumReward} error={fieldErrors.reward} hint={copy.minimumRewardHint(formatUnits(SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS, 2))} value={takeover.rewardInput} onChange={takeover.setReward} disabled={disabled} numeric />
-						<SecurityPoolInput label={minimumHealth} error={fieldErrors.health} hint={minimumHealthHint} value={takeover.healthInput} onChange={takeover.setHealth} disabled={disabled} numeric />
+						<SecurityPoolInput label={minimumHealth} error={fieldErrors.health} hint={fieldErrors.health === undefined ? minimumHealthHint : undefined} value={takeover.healthInput} onChange={takeover.setHealth} disabled={disabled} numeric />
 					</div>
 					{preview !== undefined && (
 						<div className='statoblast-liquidation-comparison' aria-busy={loading}>
