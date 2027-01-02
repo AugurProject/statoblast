@@ -42,6 +42,9 @@ def «A4» (t : Token) :=
   t.debited = t.requested ∧ t.credited = t.requested ∧ t.idleBefore ≤ t.idleAfter ∧
   t.refuses = false ∧ t.callsOut = false ∧ t.acceptsZeroApproval = true
 
+/-- For the router, WETH gives one unit for one unit of ETH and back. -/
+def «A4-WETH» (wrap unwrap : Nat → Nat) := ∀ x, wrap x = x ∧ unwrap x = x
+
 /-- Known REP supply of the first universe. `free` is REP somebody gets without
 paying and `late` is REP that appears after the first fork. -/
 def «A5» (reported actual free late negligible : Nat) :=
@@ -70,7 +73,8 @@ def «A8» (supply unpledgedRep : Nat) (attacks : List Nat) (answered closes : N
 /-- The reported price is within 5% of the market. -/
 def near (price market : Nat) := 95 * market ≤ 100 * price ∧ 100 * price ≤ 105 * market
 
-/-- Somebody checks the price. `disputed` is when the dispute was sent. -/
+/-- Somebody checks the price. `market r` is the market price when that
+somebody looks, at most 4 minutes after the report. `disputed` is when the dispute was sent. -/
 def «A9» {Report : Type} (price market opened : Report → Nat)
     (disputed : Report → Option Nat) (funds needed : Report → Nat) :=
   ∀ r, ¬ near (price r) (market r) →
@@ -173,7 +177,8 @@ theorem other_fork_paid {f : Fork} {owed : Nat} {cs : List Child}
     omega
   · omega
 
-/-- With A3 and A9, a report nobody disputed for 8 minutes was near the market. -/
+/-- With A3 and A9, a report nobody disputed for 8 minutes was near the market
+price at the moment of the check. -/
 theorem accepted_price_near {Report : Type} {price market opened included : Report → Nat}
     {disputed : Report → Option Nat} {funds needed : Report → Nat}
     (check : «A9» price market opened disputed funds needed)

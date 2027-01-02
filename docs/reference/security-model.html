@@ -52,7 +52,7 @@
 					<li id="a2">
 						<h3><span class="assumption-id">A2</span> Working chain</h3>
 						<p>The chain keeps today’s rules and gas costs, final records stay final, and block time follows real time.</p>
-						<p class="assumption-failure"><strong>Without it, every promise breaks.</strong> Every deadline is a timestamp. A report callback has a fixed 4 million gas. Read. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L19">Lean definition</a></p>
+						<p class="assumption-failure"><strong>Without it, every promise breaks.</strong> Every deadline is a timestamp. A report callback gets a fixed 4 million gas, and up to 10 million when it carries takeovers. Read. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L19">Lean definition</a></p>
 					</li>
 					<li id="a3">
 						<h3><span class="assumption-id">A3</span> Urgent transactions land</h3>
@@ -62,12 +62,12 @@
 					<li id="a4">
 						<h3><span class="assumption-id">A4</span> Plain collateral token</h3>
 						<p>While claims, auctions or reports are open: exact transfers, balances never shrink, our contracts are never blocked or paused, an approval of zero works, and no outside code is called. For the router, WETH converts 1:1.</p>
-						<p class="assumption-failure"><strong>Without it, P1, P3, P6, P8 and P9 break.</strong> Balance shrinks 10%: three equal holders get 100, 100 and 0. A token that refuses an approval of zero locked 799 of 799 in a child with a shortfall and no bids. A pause over the whole repair week left holders 50 of 100. A false price reported just before a pause could not be disputed, and the whole pledge could then be taken. A token that calls the sender before it pays let one person open two price reports at once, with the false one hidden from the feed. Tested, except the WETH rate. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L41">Lean definition</a></p>
+						<p class="assumption-failure"><strong>Without it, P1, P3, P6, P8 and P9 break.</strong> Balance shrinks 10%: three equal holders get 100, 100 and 0. A token that refuses an approval of zero locked 799 of 799 in a child with a shortfall and no bids. A pause over the whole repair week left holders 50 of 100. A false price reported just before a pause could not be disputed, and the whole pledge could then be taken. A token that calls the sender before it pays let one person open two price reports at once, with the false one hidden from the feed. Tested, except the WETH rate. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L41">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L46">Lean definition for WETH</a></p>
 					</li>
 					<li id="a5">
 						<h3><span class="assumption-id">A5</span> Known REP supply</h3>
 						<p>The REP of the first universe reports its true supply, at most 11 million. Nobody gets a meaningful amount for free, and no meaningful amount appears after the first fork.</p>
-						<p class="assumption-failure"><strong>Without it, P2, P4 and P6 break.</strong> At 11,000,001 REP no question can take its first report. With 10,000 new REP after a fork and everybody migrating first, the pool can no longer be frozen and all 319 stays stuck. One early freeze call by anyone prevents that. Tested; permanence read. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L47">Lean definition</a></p>
+						<p class="assumption-failure"><strong>Without it, P2, P4 and P6 break.</strong> At 11,000,001 REP no question can take its first report. With 10,000 new REP after a fork and everybody migrating first, the pool can no longer be frozen and all 319 stays stuck. One early freeze call by anyone prevents that. Tested; permanence read. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L50">Lean definition</a></p>
 					</li>
 				</ul>
 				<h3 id="assumptions-forks">When a question ends</h3>
@@ -75,17 +75,17 @@
 					<li id="a6">
 						<h3><span class="assumption-id">A6</span> One clear answer, in time</h3>
 						<p>Those who will stake on the truth reach the same one of Yes, No or Invalid independently, from facts public within 3 days of the end time, less their own reaction time.</p>
-						<p class="assumption-failure"><strong>Without it, P2 breaks.</strong> Honest stake split 250,000 and 249,999 loses to 251,000 on the false answer. Tested; timing reasoned. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L51">Lean definition</a></p>
+						<p class="assumption-failure"><strong>Without it, P2 breaks.</strong> Honest stake split 250,000 and 249,999 REP loses to 251,000 REP on the false answer. Tested; timing reasoned. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L54">Lean definition</a></p>
 					</li>
 					<li id="a7">
 						<h3><span class="assumption-id">A7</span> Somebody files</h3>
 						<p>Somebody makes the first report (1.3 REP at today’s REP Yes supply, returned if it wins) and sends the other unpaid calls: trigger a due fork, open the child, open the question there.</p>
-						<p class="assumption-failure"><strong>Without it, P4 breaks.</strong> A question stayed unpaid for 10 years without a first report. The contracts have no last date for one. Tested. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L56">Lean definition</a></p>
+						<p class="assumption-failure"><strong>Without it, P4 breaks.</strong> A question stayed unpaid for 10 years without a first report. The contracts have no last date for one. Tested. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L59">Lean definition</a></p>
 					</li>
 					<li id="a8">
 						<h3><span class="assumption-id">A8</span> Somebody defends the truth</h3>
 						<p>For every question with claims, in every pool and every child that holds money, somebody answers a false lead before deposits close. They can bring more unpledged REP of that universe than the false side, or 2.5% of the supply if that is less, for all attacked questions at once.</p>
-						<p class="assumption-failure"><strong>Without it, P2 breaks.</strong> An unanswered lie wins after 3 days and costs only gas, because the stake comes back. Tested. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L66">Lean definition</a></p>
+						<p class="assumption-failure"><strong>Without it, P2 breaks.</strong> An unanswered lie wins after 3 days and costs only gas, because the stake comes back. Tested. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L69">Lean definition</a></p>
 					</li>
 				</ul>
 				<h3 id="assumptions-oracle">When a price is needed</h3>
@@ -93,12 +93,12 @@
 					<li id="a9">
 						<h3><span class="assumption-id">A9</span> Somebody checks the price</h3>
 						<p>In every universe where a pool holds money, a party with enough of both tokens knows REP’s price from more than one thin market. It looks within 4 minutes of each report or dispute, and disputes if the price is more than 5% off, even at a loss. It needs about 2.2 times the current report, and repeated disputes can raise that report to 10 times its first size.</p>
-						<p class="assumption-failure"><strong>Without it, P8 breaks.</strong> The tested false report valued REP four times too high, and 330 of 400 REP could then leave the pool. The limits in P5 and the backing behind P6 follow a false price. Tested; funding calculated. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L74">Lean definition</a></p>
+						<p class="assumption-failure"><strong>Without it, P8 breaks.</strong> The tested false report valued REP four times too high, and 330 of 400 REP could then leave the pool. The limits in P5 and the backing behind P6 follow a false price. Tested; funding calculated. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L78">Lean definition</a></p>
 					</li>
 					<li id="a10">
 						<h3><span class="assumption-id">A10</span> A fresh price can be had</h3>
 						<p>When one is needed, somebody can lock about 1% of commitment or pledged REP value in each of the two tokens, plus the pool’s minimum report. The base fee falls below the limit within a few tries, and nobody keeps paying to hold reports back.</p>
-						<p class="assumption-failure"><strong>Without it, P4 breaks.</strong> Holding a report back for 24 hours cost 31 per 100 of commitment. An exit cannot finish meanwhile. Tested. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L80">Lean definition</a></p>
+						<p class="assumption-failure"><strong>Without it, P4 breaks.</strong> Holding a report back for 24 hours cost 31 per 100 of commitment. An exit cannot finish meanwhile. Tested. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L84">Lean definition</a></p>
 					</li>
 				</ul>
 				<h3 id="assumptions-fork-funding">When a universe forks</h3>
@@ -106,19 +106,19 @@
 					<li id="a11">
 						<h3><span class="assumption-id">A11</span> Forks do not keep coming</h3>
 						<p>Few forks follow each other. Each costs about 1% of the supply and delays everyone by about 63 days. They can be bought in advance.</p>
-						<p class="assumption-failure"><strong>Without it, P4 breaks.</strong> Three forks bought on one day opened their children on days 63, 126 and 189. Tested. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L84">Lean definition</a></p>
+						<p class="assumption-failure"><strong>Without it, P4 breaks.</strong> Three forks bought on one day opened their children on days 63, 126 and 189. Tested. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L88">Lean definition</a></p>
 					</li>
 					<li id="a12">
 						<h3><span class="assumption-id">A12</span> The true child is funded</h3>
 						<p>Either enough commitment chooses the child, or bidders fill what is missing. The <a href="#a12-exact">exact conditions</a> differ by kind of fork.</p>
-						<p class="assumption-failure"><strong>Without it, P6 breaks.</strong> 10% chose a false child and nobody bid: holders got 90%. Half the owners absent: 600 of 799. Tested. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L107">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L122">Lean proof that it suffices</a></p>
+						<p class="assumption-failure"><strong>Without it, P6 breaks.</strong> 10% chose a false child and nobody bid: holders got 90%. Half the owners absent: 600 of 799. Tested. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L111">Lean definition</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L126">Lean proof that it suffices</a></p>
 					</li>
 				</ul>
 				<h3 id="a12-exact">A12 in exact terms</h3>
 				<p><strong>Fork on the holder’s question.</strong> One of these holds for the true child:</p>
 				<ul>
-					<li>No pledged REP chose a false child, no older shortfall remains, and the <a href="./glossary.html#underwriting-commitment">commitment</a> that chose the true child is at least <code>collateral / (0.6 × multiplier)</code>. If nobody was absent either, no minimum applies. In a full pool the minimum is everybody at 1.3x, 84% at 2x and 56% at 3x.</li>
-					<li>Or somebody starts the child in the last 7 of the 63 days, and bidders then pay the whole shortfall in its <a href="./glossary.html#collateral-repair-auction">Collateral Repair Auction</a>. They need unchosen REP to buy, and it must be worth more to them than the collateral. With exact pledges in a full pool and a 10% margin, <code>(1 − REP price fall) × (chance this child is true)</code> is at least <code>1.045 / multiplier</code>. That is 80% at 1.3x, 52% at 2x and 35% at 3x.</li>
+					<li>No pledged REP chose a false child, no older shortfall remains, and the <a href="./glossary.html#underwriting-commitment">commitment</a> that chose the true child is at least <code>collateral / (0.6 × multiplier)</code>. If nobody was absent either, no minimum applies. In a full pool, where collateral equals commitment, the minimum is everybody at 1.3x, 84% at 2x and 56% at 3x.</li>
+					<li>Or somebody starts the child in the last 7 of the 63 days, and bidders then pay the whole shortfall in its <a href="./glossary.html#collateral-repair-auction">Collateral Repair Auction</a>. They need unchosen REP to buy, and it must be worth more to them than the collateral. If a full pool pledges only the REP it must, bidders get a 10% margin once <code>(1 − REP price fall) × (chance this child is true)</code> is at least <code>1.045 / multiplier</code>. That is 80% at 1.3x, 52% at 2x and 35% at 3x.</li>
 				</ul>
 				<p><strong>Fork on another question.</strong> No older shortfall remains, and either nobody was absent, or for each child the commitment that chose it is at least <code>collateral × its share of the chosen REP / (0.6 × multiplier)</code>. Otherwise bidders must fill what is missing. Much commitment choosing some child is not enough. With 90% of it choosing but badly spread, holders got 291 of 319.</p>
 				<h3 id="weakest">Which ones matter most</h3>
@@ -212,7 +212,7 @@
 					<li id="excluded-guarantee-eg12"><strong>EG12.</strong> An unopposed lie costs only gas, because its stake comes back.</li>
 					<li id="excluded-guarantee-eg13"><strong>EG13.</strong> The contracts set no last date for a first report, so a question and the exits that wait for it stay open as long as nobody files one.</li>
 					<li id="excluded-guarantee-eg14"><strong>EG14.</strong> A true price dip that later reverses can cost a provider its pledge, because takeovers use the last accepted price even after it expires.</li>
-					<li id="excluded-guarantee-eg15"><strong>EG15.</strong> With the default 30-day horizon no existing question can trade or mint again after a fork. It ends before any child opens.</li>
+					<li id="excluded-guarantee-eg15"><strong>EG15.</strong> By default a pool only admits questions that end within 30 days. A child opens about 63 days after the fork, so no question that was open at the fork trades or mints again.</li>
 					<li id="excluded-guarantee-eg16"><strong>EG16.</strong> A crash of the first universe’s REP weakens A8 to A12 together.</li>
 				</ul>
 			</section>

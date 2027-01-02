@@ -2,7 +2,7 @@
 
 The [security model](../../docs/reference/security-model.html) lists 12 assumptions, A1 to A12. This directory states them in Lean and proves what follows from them.
 
-- [`Core.lean`](Statoblast/Core.lean) defines each assumption. A12 has two forms, `A12-OWN` for a fork on the holder’s own question and `A12-OTHER` for any other fork.
+- [`Core.lean`](Statoblast/Core.lean) defines each assumption. `A4-WETH` covers the router’s wrapped ETH. A12 has two forms, `A12-OWN` for a fork on the holder’s own question and `A12-OTHER` for any other fork.
 - [`Invariants/`](Statoblast/Invariants) states what the contracts themselves keep true.
 - [`Register.lean`](Statoblast/Register.lean) holds the inputs of the older, more detailed research models.
 
@@ -14,7 +14,7 @@ From this directory, run `lake build` and then `lake env lean Audit.lean` to che
 |---|---|
 | `own_fork_paid` | A12-OWN means the true child holds enough to pay its holders in full. Where bidders fill the gap, A12 states this directly. |
 | `other_fork_paid` | A12-OTHER means the children together hold enough, less at most one raw unit per child. |
-| `accepted_price_near` | A3 and A9 mean an accepted price was within 5% of the market when its dispute window opened. |
+| `accepted_price_near` | A3 and A9 mean an accepted price was within 5% of the market at the moment of the check, at most 4 minutes into its 8-minute window. In the theorem, `market r` is the price at that moment. |
 | `lie_cannot_win` | With the stake that A8 asks for, the true answer leads, or both sides reach the limit and the question forks. |
 | `question_ends` | A11 gives a last end time, counted from the first report: 52 days plus 63 days for each fork. |
 

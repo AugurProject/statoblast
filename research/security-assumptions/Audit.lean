@@ -6,6 +6,7 @@ import Statoblast
 #check Statoblast.Core.«A2»
 #check Statoblast.Core.«A3»
 #check Statoblast.Core.«A4»
+#check Statoblast.Core.«A4-WETH»
 #check Statoblast.Core.«A5»
 #check Statoblast.Core.«A6»
 #check Statoblast.Core.«A7»

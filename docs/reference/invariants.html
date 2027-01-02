@@ -13,10 +13,6 @@
 				<h1>Statoblast and Zoltar invariants</h1>
 				<p>An invariant is something the contracts must keep true. These 35 say what people get. They hold given assumptions <a href="./security-model.html#a1">A1</a>, <a href="./security-model.html#a2">A2</a>, <a href="./security-model.html#a4">A4</a> and <a href="./security-model.html#a5">A5</a> of the <a href="./security-model.html">security model</a>.</p>
 				<p>Full payment after a fork is not an invariant. It depends on <a href="./security-model.html#a12">A12</a>.</p>
-				<figure class="diagram diagram-wide" id="fig-invariant-layers">
-					<div class="plot-chart" data-plot-chart="fig-invariant-layers" data-plot-width="920" data-plot-height="786" role="img" aria-label="Protocol invariant layers"><span class="plot-chart-fallback">Four connected layers run from local authority guards through cross-contract conservation and lifecycle liveness to economic security. A failure in an earlier layer invalidates the safety claims built above it.</span></div>
-					<p class="diagram-caption"><span class="figure-label">Invariant Dependency</span>Correct callers are necessary but insufficient. Their actions must conserve assets, every mandatory state transition must remain reachable, and the named participation and inclusion assumptions must hold where the protocol deliberately relies on economic incentives.</p>
-				</figure>
 			</header>
 
 			<section class="invariant-explorer" id="invariant-explorer" aria-label="Invariant explorer" data-docs-sticky>
@@ -1029,7 +1025,7 @@
 					<details class="invariant-entry" id="i-fork-choice">
 						<summary><code>I-FORK-CHOICE</code><span class="invariant-title">One choice within 8 weeks</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">After claiming its bids, an owner can move its pledge to one child, once, within 8 weeks of the fork or of that universe’s own opening if later. That child credits at least the same REP, and the same commitment and pending exit. Nobody can move the deadline.</div>
+							<div class="invariant-property">After claiming its bids, an owner can move its pledge to one child, once, within 8 weeks of the fork or of that universe’s own opening if later. That child credits at least the same REP, and the same commitment and pending exit. Once the universe has opened and forked, nobody can move the deadline.</div>
 							<p class="invariant-example"><strong>Failure example</strong> — Preparing a child a day late gives owners an extra day.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1432,7 +1428,7 @@
 			</section>
 			<section id="implementation-notes">
 				<h2>Implementation notes</h2>
-				<p>These rules on rounding, data structures and helpers support the invariants above. Code comments and tests use their identifiers.</p>
+				<p>These rules on rounding, data structures and helpers support the invariants above. Some code comments and tests name these identifiers or the Lean models linked above.</p>
 				<div class="table-scroll">
 					<table aria-label="Implementation notes">
 						<thead>
