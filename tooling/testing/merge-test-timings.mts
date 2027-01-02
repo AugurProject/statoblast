@@ -32,6 +32,7 @@ function isTestTimingObservation(value: unknown): value is TestTimingObservation
 		if (!Object.entries(value.fileWallSecondsByFile).every(([file, seconds]) => Array.isArray(value.testFiles) && value.testFiles.includes(file) && typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0)) return false
 	}
 	if ('skippedOnlyTestFiles' in value && (!Array.isArray(value.skippedOnlyTestFiles) || !value.skippedOnlyTestFiles.every(file => typeof file === 'string' && Array.isArray(value.testFiles) && value.testFiles.includes(file)))) return false
+	if ('reseededTestFiles' in value && (!Array.isArray(value.reseededTestFiles) || !value.reseededTestFiles.every(file => typeof file === 'string' && Array.isArray(value.testFiles) && value.testFiles.includes(file)))) return false
 	if ('runnerOverheadSeconds' in value && (typeof value.runnerOverheadSeconds !== 'number' || !Number.isFinite(value.runnerOverheadSeconds) || value.runnerOverheadSeconds < 0)) return false
 	return Object.values(value.testCaseSecondsByFile).every(seconds => typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0)
 }

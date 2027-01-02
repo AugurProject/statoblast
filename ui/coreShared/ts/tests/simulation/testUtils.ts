@@ -4,7 +4,7 @@ import { getUiAppPaths } from '../../../../../tooling/ui/appPaths.mts'
 import { createSimulationBackend } from '../../simulation/tevmBackend.js'
 import { setRuntimeNetworkProfile } from '../../wallet/networkProfile.js'
 import type { SimulationScenario } from '../../simulation/scenarios.js'
-import { readSeededScenario, SEEDED_SCENARIO_CACHE_DIRECTORY, writeSeededScenario } from './seededScenarioCache.js'
+import { readSeededScenario, recordReseededTestFile, SEEDED_SCENARIO_CACHE_DIRECTORY, writeSeededScenario } from './seededScenarioCache.js'
 
 export type SimulationBackend = Awaited<ReturnType<typeof createSimulationBackend>>
 
@@ -58,6 +58,7 @@ export async function createBootstrappedSimulationBackendWithRetry(scenario: Sim
 			continue
 		}
 		if (seeded !== undefined && scenarioSnapshot === undefined) {
+			await recordReseededTestFile()
 			const serialized = await backend.exportState(scenario)
 			// The seeded chain is already usable, so a full disk or read-only checkout only costs the next test its head start.
 			await writeSeededScenario(seeded, serialized).catch((error: unknown) => console.warn(`Could not save the seeded ${scenario} scenario: ${error instanceof Error ? error.message : String(error)}`))

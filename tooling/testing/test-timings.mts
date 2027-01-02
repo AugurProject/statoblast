@@ -20,6 +20,8 @@ export type TestTimingObservation = {
 	testCaseSecondsByFile: Record<string, number>
 	fileWallSecondsByFile?: Record<string, number>
 	skippedOnlyTestFiles?: string[]
+	/** Files that seeded a simulation scenario live, which takes many times longer than restoring a saved one. */
+	reseededTestFiles?: string[]
 	testFiles: string[]
 	domain?: string
 	shardIndex?: number
@@ -45,6 +47,7 @@ type TestTimingRegression = {
 export type TestTimingReport = {
 	currentSecondsByFile: Map<string, number>
 	skippedOnlyTestFiles?: string[]
+	reseededFiles: { filePath: string; seconds: number }[]
 	selectedFileCount?: number
 	executedFileCount?: number
 	runnerOverheadSeconds?: number
@@ -86,6 +89,20 @@ export function filterTestTimingHistory(history: TestTimingHistory, currentFinge
 	const samplesByFile = Object.fromEntries(Object.entries(history.samplesByFile).filter(([filePath]) => history.fingerprintsByFile?.[filePath] !== undefined && history.fingerprintsByFile[filePath] === currentFingerprints[filePath]))
 	return timingHistoryWithFingerprints(samplesByFile, filePath => currentFingerprints[filePath])
 }
+
+/** One path per line. A file that seeds several scenarios is listed once. */
+export function parseReseededTestFiles(text: string) {
+	return [
+		...new Set(
+			text
+				.split('\n')
+				.filter(line => line !== '')
+				.map(normalizeTestPath),
+		),
+	].sort((left, right) => left.localeCompare(right))
+}
+
+const getReseededTestFiles = (observations: readonly TestTimingObservation[]) => new Set(observations.flatMap(observation => observation.reseededTestFiles ?? []))
 
 function decodeXmlAttribute(value: string) {
 	return value.replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
@@ -258,13 +275,14 @@ export function mergeTestTimingHistory(previous: TestTimingHistory | undefined, 
 		for (const [filePath, seconds] of estimateObservationFileSeconds(observation)) observedSeconds.set(filePath, (observedSeconds.get(filePath) ?? 0) + seconds)
 	}
 
+	const reseededTestFiles = getReseededTestFiles(observations)
 	const samplesByFile: Record<string, number[]> = {}
 	for (const filePath of [...new Set(currentTestFiles.map(normalizeTestPath))].sort((left, right) => left.localeCompare(right))) {
 		const observedFingerprint = observations.map(observation => observation.fingerprintsByFile?.[filePath]).find(fingerprint => fingerprint !== undefined)
 		const priorFingerprint = previous?.fingerprintsByFile?.[filePath]
 		const priorSamples = observedFingerprint !== undefined && priorFingerprint !== observedFingerprint ? [] : (previous?.samplesByFile[filePath] ?? [])
 		const observed = observedSeconds.get(filePath)
-		const samples = observed === undefined ? priorSamples : [...priorSamples, observed]
+		const samples = observed === undefined || reseededTestFiles.has(filePath) ? priorSamples : [...priorSamples, observed]
 		if (samples.length > 0) samplesByFile[filePath] = samples.slice(-MAXIMUM_TIMING_SAMPLES)
 	}
 	return timingHistoryWithFingerprints(samplesByFile, filePath => observations.map(observation => observation.fingerprintsByFile?.[filePath]).find(fingerprint => fingerprint !== undefined) ?? previous?.fingerprintsByFile?.[filePath])
@@ -307,9 +325,12 @@ export function createTestTimingReport(history: TestTimingHistory | undefined, o
 		.map(([filePath, seconds]) => ({ filePath, seconds }))
 		.sort((left, right) => right.seconds - left.seconds || left.filePath.localeCompare(right.filePath))
 		.slice(0, maximumSlowFiles)
+	const reseededTestFiles = getReseededTestFiles(observations)
+	const reseededFiles = [...reseededTestFiles].sort((left, right) => left.localeCompare(right)).map(filePath => ({ filePath, seconds: currentSecondsByFile.get(filePath) ?? 0 }))
 	const regressions: TestTimingRegression[] = []
 	const timingWarnings: TestTimingReport['timingWarnings'] = []
 	for (const [filePath, currentSeconds] of currentSecondsByFile) {
+		if (reseededTestFiles.has(filePath)) continue
 		const samples = currentHistory?.samplesByFile[filePath] ?? []
 		if (samples.length < minimumHistorySamples) continue
 		const baselineSeconds = median(samples)
@@ -351,7 +372,7 @@ export function createTestTimingReport(history: TestTimingHistory | undefined, o
 	const selectedFileCount = new Set(observations.flatMap(observation => observation.testFiles)).size
 	const executedFileCount = new Set(observations.flatMap(observation => observation.executedTestFiles ?? observation.testFiles)).size
 	const runnerOverheadSeconds = observations.every(observation => observation.runnerOverheadSeconds !== undefined) ? observations.reduce((total, observation) => total + (observation.runnerOverheadSeconds ?? 0), 0) : undefined
-	return { currentSecondsByFile, skippedOnlyTestFiles, selectedFileCount, executedFileCount, ...(runnerOverheadSeconds === undefined ? {} : { runnerOverheadSeconds }), regressions, timingWarnings, ...(shardBalance === undefined ? {} : { shardBalance }), slowestFiles, unstableFiles }
+	return { currentSecondsByFile, skippedOnlyTestFiles, reseededFiles, selectedFileCount, executedFileCount, ...(runnerOverheadSeconds === undefined ? {} : { runnerOverheadSeconds }), regressions, timingWarnings, ...(shardBalance === undefined ? {} : { shardBalance }), slowestFiles, unstableFiles }
 }
 
 const formatSeconds = (seconds: number) => `${seconds.toFixed(1)}s`
@@ -361,6 +382,7 @@ export function renderTestTimingMarkdown(report: TestTimingReport) {
 	if (report.selectedFileCount !== undefined) lines.push('', `Selected files: ${report.selectedFileCount}, with executed cases: ${report.executedFileCount ?? 0}`)
 	if (report.runnerOverheadSeconds !== undefined) lines.push('', `Shard runner overhead: ${formatSeconds(report.runnerOverheadSeconds)} across shards`)
 	if (report.skippedOnlyTestFiles?.length) lines.push('', '## Skipped-only test files', '', ...report.skippedOnlyTestFiles.map(file => `- \`${file}\``))
+	if (report.reseededFiles.length > 0) lines.push('', '## Seeded live, not compared with earlier runs', '', ...report.reseededFiles.map(file => `- \`${file.filePath}\`: ${formatSeconds(file.seconds)}`))
 	if (report.shardBalance !== undefined) lines.push('', `Shard balance: ${formatSeconds(report.shardBalance.fastestSeconds)} fastest, ${formatSeconds(report.shardBalance.slowestSeconds)} slowest (${report.shardBalance.imbalanceRatio.toFixed(2)}x)`)
 	if (report.unstableFiles.length > 0) lines.push('', '## Unstable test durations', '', ...report.unstableFiles.map(file => `- \`${file.filePath}\`: ${formatSeconds(file.minimumSeconds)}–${formatSeconds(file.maximumSeconds)} (${file.spreadRatio.toFixed(2)}x spread)`))
 	if (report.timingWarnings.length > 0) {

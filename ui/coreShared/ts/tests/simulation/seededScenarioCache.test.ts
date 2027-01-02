@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { readSeededScenario, writeSeededScenario } from './seededScenarioCache.js'
+import { readSeededScenario, recordReseededTestFile, writeSeededScenario } from './seededScenarioCache.js'
 
 const temporaryDirectories: string[] = []
 
@@ -36,5 +36,12 @@ describe('seeded scenario cache', () => {
 		await Promise.all([writeSeededScenario({ ...current, scenario: 'baseline' }, 'first'), writeSeededScenario({ ...current, scenario: 'deployed' }, 'second')])
 		expect(await fs.readdir(directory)).toEqual(['sources-2'])
 		expect((await fs.readdir(path.join(directory, 'sources-2'))).sort()).toEqual(['baseline.json', 'deployed.json'])
+	})
+
+	test('records the running test file for the shard runner, and nothing outside one', async () => {
+		const recordPath = path.join(await createDirectory(), 'reseeded.txt')
+		await recordReseededTestFile(recordPath)
+		expect(await fs.readFile(recordPath, 'utf8')).toBe('ui/coreShared/ts/tests/simulation/seededScenarioCache.test.ts\n')
+		await recordReseededTestFile('')
 	})
 })

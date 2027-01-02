@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { runBunTestProcess } from './run-bun-test-process.mts'
 import { createBalancedTestShards, discoverBalancedTestFiles, isTestDomain, toBunTestPath, type TestDomain, type WeightedTestFile } from './test-discovery.mts'
-import { createTestFingerprints, filterTestTimingHistory, getHistoricalTestWeights, readTestTimingHistory, writeTestTimingObservation } from './test-timings.mts'
+import { createTestFingerprints, filterTestTimingHistory, getHistoricalTestWeights, parseReseededTestFiles, readTestTimingHistory, writeTestTimingObservation } from './test-timings.mts'
 
 const repositoryRoot = process.cwd()
 
@@ -156,16 +156,22 @@ if (import.meta.main) {
 	const junitPath = timingOutputPath === undefined ? undefined : `${timingOutputPath}.junit.xml`
 	const reporterArguments = junitPath === undefined ? ['--reporter=dots'] : ['--reporter=junit', `--reporter-outfile=${junitPath}`]
 	if (junitPath !== undefined) await fs.mkdir(path.dirname(junitPath), { recursive: true })
+	// Test files that had to seed a simulation scenario live add their path here.
+	const reseededPath = timingOutputPath === undefined ? undefined : path.resolve(`${timingOutputPath}.reseeded.txt`)
+	if (reseededPath !== undefined) {
+		await fs.writeFile(reseededPath, '')
+		process.env['ZOLTAR_RESEEDED_TEST_FILES'] = reseededPath
+	}
 	const startedAt = performance.now()
 	const preloadPath = domain === 'solidity' ? './bun-test-setup.ts' : './bun-test-setup-ui.ts'
 	const exitCode = await runBunTestProcess({
 		cmd: [process.execPath, 'test', '--preload', preloadPath, ...reporterArguments, ...passthroughArgs, ...selectedShard.files.map(toBunTestPath)],
 	})
 	const elapsedSeconds = (performance.now() - startedAt) / 1000
-	if (exitCode === 0 && timingOutputPath !== undefined && junitPath !== undefined) {
+	if (exitCode === 0 && timingOutputPath !== undefined && junitPath !== undefined && reseededPath !== undefined) {
 		await writeTestTimingObservation(timingOutputPath, junitPath, elapsedSeconds, selectedShard.files, getTimingContextPaths(domain))
 		const observation = JSON.parse(await fs.readFile(timingOutputPath, 'utf8')) as Record<string, unknown>
-		Object.assign(observation, { domain, shardCount, shardIndex })
+		Object.assign(observation, { domain, reseededTestFiles: parseReseededTestFiles(await fs.readFile(reseededPath, 'utf8')), shardCount, shardIndex })
 		await fs.writeFile(timingOutputPath, `${JSON.stringify(observation, undefined, 2)}\n`)
 		console.log(`Recorded ${elapsedSeconds.toFixed(1)}s timing observation in ${timingOutputPath}`)
 	}
