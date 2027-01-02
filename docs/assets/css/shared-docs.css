@@ -525,7 +525,7 @@ body.doc-openoracle .invariant-metadata > div {
 	border-radius: 0.35rem;
 	background: var(--soft);
 }
-body.doc-openoracle .invariant-metadata > div:nth-child(4) {
+body.doc-openoracle .invariant-metadata > div:nth-child(n + 3) {
 	grid-column: 1 / -1;
 }
 

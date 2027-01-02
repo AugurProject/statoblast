@@ -11,12 +11,12 @@
 		<main>
 			<header>
 				<h1>Statoblast security model</h1>
-				<p class="security-model-lede">What the contracts promise, and the 12 assumptions about people, markets, tokens and the chain that the promises need.</p>
+				<p class="security-model-lede">An assumption is listed only if a promise breaks without it.</p>
 				<nav class="assumption-nav" aria-label="Security model sections"><a href="#promises">Promises</a><a href="#assumptions">Assumptions</a><a href="#duties">Duties</a><a href="#checks">Price checks</a><a href="#deterrence">Deterrence</a><a href="#excluded-guarantees">Limits</a></nav>
 			</header>
 			<section id="promises">
 				<h2>What the system promises</h2>
-				<p>An assumption is listed only if a promise breaks without it. Numbers are for mainnet.</p>
+				<p>Numbers are for mainnet.</p>
 				<dl>
 					<dt id="p1"><strong>P1 Books</strong></dt>
 					<dd>Nobody is paid more than their share of the money recorded for their universe, and the contracts hold all of that money. After a fork that can be less than the full claim (P6).</dd>
@@ -25,7 +25,7 @@
 					<dt id="p3"><strong>P3 Payout</strong></dt>
 					<dd>Without a fork, winning <a href="./glossary.html#outcome-share">shares</a> redeem for their full collateral less disclosed fees, whatever REP is worth.</dd>
 					<dt id="p4"><strong>P4 Time</strong></dt>
-					<dd>Once its time is over, every question ends within a known time: 3 to 52 days after its first report, plus about 63 days for each fork. The first report must come, and only a few forks may follow each other. A provider’s exit waits at most for the questions open in its pool, also ones sold after the request, and for one fresh price.</dd>
+					<dd>Once its time is over, every question ends within a known time: 3 to 52 days after its first report, plus about 63 days for each fork. The first report must come, and only a few forks may follow each other. A provider’s exit waits at most for the questions open in its pool, also ones sold after the request, and for one fresh price. Each fork stops it until the child opens, about 63 days later.</dd>
 					<dt id="p5"><strong>P5 Providers</strong></dt>
 					<dd>A provider is the owner of a <a href="./glossary.html#vault">vault</a> that pledges <a href="./glossary.html#rep">REP</a> to cover its <a href="./glossary.html#underwriting-commitment">commitment</a>, an amount of collateral it vouches for. Outside forks it loses pledged REP only by a takeover (<a href="./glossary.html#liquidation">liquidation</a>), where another provider takes over part of the commitment and some of the REP. That needs both the provider and the whole pool to be short, with less REP than the <a href="./glossary.html#security-multiplier">multiplier</a> asks for, at the last accepted price, within its 5% margin, even if that price has expired. Counted from the moment both are short, takeovers can take at most 1/120 of the pledge per minute in total, plus at most 2% at once. Depositing enough REP to be fully backed ends it.</dd>
 					<dt id="p6"><strong>P6 Fork</strong></dt>
@@ -33,7 +33,7 @@
 					<dt id="p7"><strong>P7 Reporters</strong></dt>
 					<dd>In each universe a reporter on the winning answer gets its stake back in that universe’s REP. The earliest winning stakes also share 60% of the second-largest stake.</dd>
 					<dt id="p8"><strong>P8 Price</strong></dt>
-					<dd>Each accepted REP price was within 5% of the market about 4 minutes before its dispute window closed. This says nothing about later.</dd>
+					<dd>Each accepted REP price was within 5% of the market when it was checked, in the first 4 minutes of its 8-minute dispute window. This says nothing about later.</dd>
 					<dt id="p9"><strong>P9 Trading</strong></dt>
 					<dd>Traders and liquidity providers get at least what they signed. A liquidity token never stands for less in the pair (Yes × No per token squared), which is not the same as money.</dd>
 				</dl>
@@ -67,7 +67,7 @@
 					<li id="a5">
 						<h3><span class="assumption-id">A5</span> Known REP supply</h3>
 						<p>The REP of the first universe reports its true supply, at most 11 million. Nobody gets a meaningful amount for free, and no meaningful amount appears after the first fork.</p>
-						<p class="assumption-failure"><strong>Without it, P2, P4 and P6 break.</strong> At 11,000,001 REP no question can take its first report. With 10,000 new REP after a fork and everybody migrating first, the pool can no longer be frozen and all 319 stays stuck. One early freeze call by anyone prevents that. Tested; permanence read. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L50">Lean definition</a></p>
+						<p class="assumption-failure"><strong>Without it, P2, P4 and P6 break.</strong> At 11,000,001 REP no question can take its first report. With 10,000 new REP after a fork and everybody migrating first, nobody can move the pool’s pledged REP into the fork any more and all 319 stays stuck. One early call by anyone to move it prevents that. Tested; permanence read. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L50">Lean definition</a></p>
 					</li>
 				</ul>
 				<h3 id="assumptions-forks">When a question ends</h3>
@@ -79,7 +79,7 @@
 					</li>
 					<li id="a7">
 						<h3><span class="assumption-id">A7</span> Somebody files</h3>
-						<p>Somebody makes the first report (1.3 REP at today’s REP Yes supply, returned if it wins) and sends the other unpaid calls: trigger a due fork, open the child, open the question there.</p>
+						<p>Somebody makes the first report (1.3 REP at today’s supply of <a href="../explanation/zoltar.html#mainnet-genesis-tokens">REP Yes</a>, the larger of two planned first REP tokens, returned if it wins) and sends the other unpaid calls: trigger a due fork, open the child, open the question there.</p>
 						<p class="assumption-failure"><strong>Without it, P4 breaks.</strong> A question stayed unpaid for 10 years without a first report. The contracts have no last date for one. Tested. <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Core.lean#L59">Lean definition</a></p>
 					</li>
 					<li id="a8">
@@ -115,6 +115,7 @@
 					</li>
 				</ul>
 				<h3 id="a12-exact">A12 in exact terms</h3>
+				<p>An absent owner pledged REP but chose no child in time. An older shortfall is one left by an earlier fork.</p>
 				<p><strong>Fork on the holder’s question.</strong> One of these holds for the true child:</p>
 				<ul>
 					<li>No pledged REP chose a false child, no older shortfall remains, and the <a href="./glossary.html#underwriting-commitment">commitment</a> that chose the true child is at least <code>collateral / (0.6 × multiplier)</code>. If nobody was absent either, no minimum applies. In a full pool, where collateral equals commitment, the minimum is everybody at 1.3x, 84% at 2x and 56% at 3x.</li>
@@ -122,7 +123,7 @@
 				</ul>
 				<p><strong>Fork on another question.</strong> No older shortfall remains, and either nobody was absent, or for each child the commitment that chose it is at least <code>collateral × its share of the chosen REP / (0.6 × multiplier)</code>. Otherwise bidders must fill what is missing. Much commitment choosing some child is not enough. With 90% of it choosing but badly spread, holders got 291 of 319.</p>
 				<h3 id="weakest">Which ones matter most</h3>
-				<p>A6, A8, A9 and A12 are about people acting with money, and the contracts cannot enforce them. A8 and A12 are the weakest, because nobody is paid in advance to defend a question or to fund a child. Whether A8 to A12 hold on today’s market has not been measured.</p>
+				<p>A6 is about the question itself. A8, A9 and A12 are about people acting with money. The contracts cannot enforce any of them. A8 and A12 are the weakest, because nobody is paid in advance to defend a question or to fund a child. Whether A8 to A12 hold on today’s market has not been measured.</p>
 				<h3 id="fork-selection">Does the truthful universe need a majority?</h3>
 				<p>No. <a href="../explanation/zoltar.html#migration-turnout">Zoltar migration</a> lets the same credit mint REP in several children, so those balances are not votes. A lying universe can stay active and keep value. Holders are paid in the true child if A12 holds for it.</p>
 				<p id="configuration-check">A child can fork again only once enough REP has migrated to it to meet the <a href="./glossary.html#fork-threshold">fork threshold</a>.</p>

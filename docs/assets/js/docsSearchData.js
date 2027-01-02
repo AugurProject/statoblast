@@ -442,13 +442,13 @@ window.statoblastDocsSearch = [
     "fragment": "i-solvency",
     "heading": "I-SOLVENCY Custody covers every claim",
     "path": "reference/invariants.html",
-    "text": "Collateral custody holds at least everything it owes: cash behind live shares, cash set aside for final claims, fees owed to providers and fork cash not yet assigned to a child. No claim is paid from another claim’s money. Failure example — A parent still counts 10 as unassigned after 7 of them funded a child. Claims are then 17 against 10 held. Type State Enforcement status Reviewed preservation Tests securityPoolCollateralCustody.test.ts , statoblastInvariant.test.ts , auditClaimLedgerFuzz.test.ts Lean models I-SOLVENCY · I-POOL-CUSTODY · I-DEFERRED-FEES · I-NET-PROCEEDS"
+    "text": "Collateral custody holds at least everything it owes: cash behind live shares, cash set aside for final claims, fees owed to providers and fork cash not yet assigned to a child. No claim is paid from another claim’s money. Failure example — A parent still counts 10 as unassigned after 7 of them funded a child. Claims are then 17 against 10 held. Type State Enforcement status Reviewed preservation Tests securityPoolCollateralCustody.test.ts statoblastInvariant.test.ts auditClaimLedgerFuzz.test.ts Lean models I-SOLVENCY · I-POOL-CUSTODY · I-DEFERRED-FEES · I-NET-PROCEEDS"
   },
   {
     "fragment": "i-fee-backing",
     "heading": "I-FEE-BACKING Every charged fee can be claimed",
     "path": "reference/invariants.html",
-    "text": "The fees custody owes in a universe equal what providers and winning bidders can claim, plus fees still being earned out, plus fees waiting to be burned. A few raw units may stay over. Winning lots earn equal fees until they are claimed. Failure example — A redemption charges 4.96 in holding fees but reports none of them to the providers. The money stays in custody for good. Type State Enforcement status Tested property Tests securityPoolSettlementSnapshot.test.ts , auditUnclaimedAuctionPositionFuzz.test.ts , securityPoolCollateralDisputeLiveness.test.ts Lean models I-FEE-BACKING · I-PENDING-BURN · I-FEES-PER-LOT · I-CLAIM-ORDER"
+    "text": "The fees custody owes in a universe equal what providers and winning bidders can claim, plus fees still being earned out, plus fees waiting to be burned. A few raw units may stay over. Winning lots earn equal fees until they are claimed. Failure example — A redemption charges 4.96 in holding fees but reports none of them to the providers. The money stays in custody for good. Type State Enforcement status Tested property Tests securityPoolSettlementSnapshot.test.ts auditUnclaimedAuctionPositionFuzz.test.ts securityPoolCollateralDisputeLiveness.test.ts Lean models I-FEE-BACKING · I-PENDING-BURN · I-FEES-PER-LOT · I-CLAIM-ORDER"
   },
   {
     "fragment": "i-rep-custody",
@@ -460,13 +460,13 @@ window.statoblastDocsSearch = [
     "fragment": "i-claim-uniqueness",
     "heading": "I-CLAIM-UNIQUENESS Each claim pays once",
     "path": "reference/invariants.html",
-    "text": "Each share, report deposit, bid, refund and fee credit pays at most once in each universe where it is valid. Failure example — A carried deposit pays twice because the first payment did not mark it spent. Type State Enforcement status Reviewed preservation Tests forkMigrationClaims.test.ts , securityPoolCollateralRepairAuction.test.ts Lean models I-CLAIM-UNIQUENESS"
+    "text": "Each share, report deposit, bid, refund and fee credit pays at most once in each universe where it is valid. Failure example — A carried deposit pays twice because the first payment did not mark it spent. Type State Enforcement status Reviewed preservation Tests forkMigrationClaims.test.ts securityPoolCollateralRepairAuction.test.ts Lean models I-CLAIM-UNIQUENESS"
   },
   {
     "fragment": "i-share-supply",
     "heading": "I-SHARE-SUPPLY Shares match the divisor",
     "path": "reference/invariants.html",
-    "text": "For every outcome that can still be paid, the shares in wallets plus the shares in earlier universes not yet moved here equal the share count the cash is divided by. Failure example — A holder migrates 90 shares, receives 10 more and migrates again and again. 100 shares become 190. Type State Enforcement status Tested property Tests shareTokenForkMigration.test.ts , fixedChildSecondForkShares.test.ts Lean models I-SHARE-SUPPLY"
+    "text": "For every outcome that can still be paid, the shares in wallets plus the shares in earlier universes not yet moved here equal the share count the cash is divided by. Failure example — A holder migrates 90 shares, receives 10 more and migrates again and again. 100 shares become 190. Type State Enforcement status Tested property Tests shareTokenForkMigration.test.ts fixedChildSecondForkShares.test.ts Lean models I-SHARE-SUPPLY"
   },
   {
     "fragment": "shares-invariants",
@@ -478,25 +478,25 @@ window.statoblastDocsSearch = [
     "fragment": "i-holder-value",
     "heading": "I-HOLDER-VALUE Others cannot lower a share’s value",
     "path": "reference/invariants.html",
-    "text": "No purchase, redemption or finalization by others lowers what a holder’s share pays by more than one raw unit, apart from the fees in I-HOLDER-FEES . Buying complete sets and returning them never gains. Failure example — A purchase rounds its new shares up, so earlier holders own less of the cash. Type Transition Enforcement status Tested property Tests questionShareInflation.test.ts , completeSetRoundTrip.test.ts , invariantMath.test.ts Lean models I-HOLDER-VALUE · I-INCUMBENT-VALUE · I-BACKING-FLOOR · I-SHARE-ROUNDING · I-SET-ROUND-TRIP"
+    "text": "No purchase, redemption or finalization by others lowers what a holder’s share pays by more than one raw unit, apart from the fees in I-HOLDER-FEES . Buying complete sets and returning them never gains. Failure example — A purchase rounds its new shares up, so earlier holders own less of the cash. Type Transition Enforcement status Tested property Tests questionShareInflation.test.ts completeSetRoundTrip.test.ts invariantMath.test.ts Lean models I-HOLDER-VALUE · I-INCUMBENT-VALUE · I-BACKING-FLOOR · I-SHARE-ROUNDING · I-SET-ROUND-TRIP"
   },
   {
     "fragment": "i-holder-fees",
     "heading": "I-HOLDER-FEES Fees are limited",
     "path": "reference/invariants.html",
-    "text": "Without a fork a share loses value only to the annual fee until the first report and to one resolution fee. Within one raw unit it never falls below the pool’s minimum rate. A buyer never pays more than it accepted. Failure example — A tie schedules a second resolution fee for the same question. Type Transition Enforcement status Tested property Tests securityPoolResolutionEconomics.test.ts , securityPoolClaimLedger.test.ts , securityPoolLinearFees.test.ts Lean models I-HOLDER-FEES · I-SHARE-BACKING · I-FEE-UNIT-LIMIT · I-RESOLUTION-FEE"
+    "text": "Without a fork a share loses value only to the annual fee until the first report and to one resolution fee. Within one raw unit it never falls below the pool’s minimum rate. A buyer never pays more than it accepted. Failure example — A tie schedules a second resolution fee for the same question. Type Transition Enforcement status Tested property Tests securityPoolResolutionEconomics.test.ts securityPoolClaimLedger.test.ts securityPoolLinearFees.test.ts Lean models I-HOLDER-FEES · I-SHARE-BACKING · I-FEE-UNIT-LIMIT · I-RESOLUTION-FEE"
   },
   {
     "fragment": "i-equal-payout",
     "heading": "I-EQUAL-PAYOUT Every winner pays the same",
     "path": "reference/invariants.html",
-    "text": "Inside one universe a winning share pays what a complete set would pay at that moment, whichever outcome won. One outcome alone pays nothing before the answer is final. A shortage cuts everyone by the same fraction. Failure example — In a short child the first holder is paid in full and the last one gets nothing. Type Transition Enforcement status Tested property Tests securityPoolRedemption.test.ts , auditClaimLedgerFuzz.test.ts Lean models I-EQUAL-PAYOUT"
+    "text": "Inside one universe a winning share pays what a complete set would pay at that moment, whichever outcome won. One outcome alone pays nothing before the answer is final. A shortage cuts everyone by the same fraction. Failure example — In a short child the first holder is paid in full and the last one gets nothing. Type Transition Enforcement status Tested property Tests securityPoolRedemption.test.ts auditClaimLedgerFuzz.test.ts Lean models I-EQUAL-PAYOUT"
   },
   {
     "fragment": "i-redeemable",
     "heading": "I-REDEEMABLE Final shares stay redeemable",
     "path": "reference/invariants.html",
-    "text": "Once an answer is final in a universe, its winning shares can be redeemed there at any later time, without a price, a healthy provider or another question. Later forks do not stop it. Failure example — A final question cannot pay because the pool’s price has expired. Type Liveness Enforcement status Tested property Tests securityPoolRedemption.test.ts , ordinarySettlementRecovery.test.ts Lean models I-REDEEMABLE · I-DEMAND-SYNC"
+    "text": "Once an answer is final in a universe, its winning shares can be redeemed there at any later time, without a price, a healthy provider or another question. Later forks do not stop it. Failure example — A final question cannot pay because the pool’s price has expired. Type Liveness Enforcement status Tested property Tests securityPoolRedemption.test.ts ordinarySettlementRecovery.test.ts Lean models I-REDEEMABLE · I-DEMAND-SYNC"
   },
   {
     "fragment": "providers-invariants",
@@ -508,25 +508,25 @@ window.statoblastDocsSearch = [
     "fragment": "i-capacity",
     "heading": "I-CAPACITY Sales stay backed",
     "path": "reference/invariants.html",
-    "text": "A purchase succeeds only if all live claims of the pool in that universe stay fully backed after REP falls another 20% from the last accepted price. Commitment asked to leave does not count. Failure example — Two questions each use the same last unit of capacity. Type Transition Enforcement status Contract guard Tests statoblastInvariant.test.ts , securityPoolSafetyBuffer.test.ts Lean models I-CAPACITY · I-KEPT-COMMITMENT"
+    "text": "A purchase succeeds only if all live claims of the pool in that universe stay fully backed after REP falls another 20% from the last accepted price. Commitment asked to leave does not count. Failure example — Two questions each use the same last unit of capacity. Type Transition Enforcement status Contract guard Tests statoblastInvariant.test.ts securityPoolSafetyBuffer.test.ts Lean models I-CAPACITY · I-KEPT-COMMITMENT"
   },
   {
     "fragment": "i-capital-exit",
     "heading": "I-CAPITAL-EXIT When REP can leave",
     "path": "reference/invariants.html",
-    "text": "Free REP can always be withdrawn. Pledged REP leaves by its owner’s wish only at a fresh price in an unforked universe. To withdraw a surplus, the pool must cover all live claims now and the owner’s own position must survive another 20% fall. To leave or to lower backed commitment, the rest of the pool must survive that fall. Failure example — An owner takes out its surplus while the pool does not cover its live claims. Type Transition Enforcement status Reviewed preservation Tests securityPoolSafetyBuffer.test.ts , securityPoolUnderwriterLedger.test.ts Lean models I-CAPITAL-EXIT"
+    "text": "Free REP can always be withdrawn. Pledged REP leaves by its owner’s wish only at a fresh price in an unforked universe. To withdraw a surplus, the pool must cover all live claims now and the owner’s own position must survive another 20% fall. To leave or to lower backed commitment, the rest of the pool must survive that fall. Failure example — An owner takes out its surplus while the pool does not cover its live claims. Type Transition Enforcement status Reviewed preservation Tests securityPoolSafetyBuffer.test.ts securityPoolUnderwriterLedger.test.ts Lean models I-CAPITAL-EXIT"
   },
   {
     "fragment": "i-owner-consent",
     "heading": "I-OWNER-CONSENT Only the owner decides",
     "path": "reference/invariants.html",
-    "text": "Outside forks only an owner can withdraw its REP, pledge its free REP or raise its commitment, by its own call or by a takeover attached to a report it funded. Others can only carry out its exit request, claim its winning lots that are not fully backed without touching its free REP, or take over within I-TAKEOVER-LIMIT . At a fork anyone can start the fixed steps of I-FORK-CHOICE , I-BRANCH-AUCTION and I-WINNING-LOTS . Failure example — Whoever settles a report can use the free REP of the account that funded it for a takeover of their own. Type Transition Enforcement status Contract guard Tests privilegedAuthorization.test.ts , securityPoolReportOperations.test.ts , securityPoolCapitalTakeoverBounds.test.ts Lean models I-CAPITAL-HEALTH · I-SPONSOR-ORDER"
+    "text": "Outside forks only an owner can withdraw its REP, pledge its free REP or raise its commitment, by its own call or by a takeover attached to a report it funded. Others can only carry out its exit request, claim its winning lots that are not fully backed without touching its free REP, or take over within I-TAKEOVER-LIMIT . At a fork anyone can start the fixed steps of I-FORK-CHOICE , I-BRANCH-AUCTION and I-WINNING-LOTS . Failure example — Whoever settles a report can use the free REP of the account that funded it for a takeover of their own. Type Transition Enforcement status Contract guard Tests privilegedAuthorization.test.ts securityPoolReportOperations.test.ts securityPoolCapitalTakeoverBounds.test.ts Lean models I-CAPITAL-HEALTH · I-SPONSOR-ORDER"
   },
   {
     "fragment": "i-takeover-limit",
     "heading": "I-TAKEOVER-LIMIT How fast a pledge can be taken",
     "path": "reference/invariants.html",
-    "text": "Outside forks pledged REP leaves without its owner only by a takeover. That works only while the position is short with REP valued 5% below the last accepted price, after a report left it short even with REP valued 5% above it, and while the pool is short too. Since both were short, all payments total at most min(1, minutes / 120 + 2%) of the current pledge plus what was already paid. Each payment is also at most that share of twice the missing REP. The 2% is due only if somebody else funded the report. A deposit that fully backs the position ends it. Failure example — An owner one unit short loses half its pledge in the block after the report. Type Transition Enforcement status Tested property Tests securityPoolPartialRepair.test.ts , securityPoolShortageClock.test.ts , securityPoolAuctionPositionSplit.test.ts , auditUnderwriterLedgerFuzz.test.ts Lean models I-TAKEOVER-LIMIT · I-LIQUIDATION-LOCK · I-DISTRESS-AGE"
+    "text": "Outside forks pledged REP leaves without its owner only by a takeover. That works only while the position is short with REP valued 5% below the last accepted price, after a report left it short even with REP valued 5% above it, and while the pool is short too. Since both were short, all payments total at most min(1, minutes / 120 + 2%) of the current pledge plus what was already paid. Each payment is also at most that share of twice the missing REP. The 2% is due only if somebody else funded the report. A deposit that fully backs the position ends it. Failure example — An owner one unit short loses half its pledge in the block after the report. Type Transition Enforcement status Tested property Tests securityPoolPartialRepair.test.ts securityPoolShortageClock.test.ts securityPoolAuctionPositionSplit.test.ts auditUnderwriterLedgerFuzz.test.ts Lean models I-TAKEOVER-LIMIT · I-LIQUIDATION-LOCK · I-DISTRESS-AGE"
   },
   {
     "fragment": "price-invariants",
@@ -538,13 +538,13 @@ window.statoblastDocsSearch = [
     "fragment": "i-price-acceptance",
     "heading": "I-PRICE-ACCEPTANCE How a price is accepted",
     "path": "reference/invariants.html",
-    "text": "Every accepted price stood undisputed for the full 8 minutes, with at least the pool’s minimum report plus 1% of exposure behind it. One report is open at a time. A rejected or expired report changes neither the price nor its expiry. Commitment cannot grow beyond 100 times the report’s collateral above the minimum. Failure example — A rejected report extends the life of an expired price. Type Transition Enforcement status Reviewed preservation Tests securityPoolSharedFeed.test.ts , securityPoolSinglePendingReport.test.ts Lean models I-PRICE-ACCEPTANCE · I-PRICE-UPDATES · I-REPORT-RECOVERY · I-REPORT-FUNDING"
+    "text": "Every accepted price stood undisputed for the full 8 minutes, with at least the pool’s minimum report plus 1% of exposure behind it. One report is open at a time. A rejected or expired report changes neither the price nor its expiry. Commitment cannot grow beyond 100 times the report’s collateral above the minimum. Failure example — A rejected report extends the life of an expired price. Type Transition Enforcement status Reviewed preservation Tests securityPoolSharedFeed.test.ts securityPoolSinglePendingReport.test.ts Lean models I-PRICE-ACCEPTANCE · I-PRICE-UPDATES · I-REPORT-RECOVERY · I-REPORT-FUNDING"
   },
   {
     "fragment": "i-price-age",
     "heading": "I-PRICE-AGE When an old price still counts",
     "path": "reference/invariants.html",
-    "text": "Raising commitment, withdrawing pledged REP and finishing an exit need a price whose dispute window ended less than 13 minutes ago on mainnet. Selling shares and takeovers use the last accepted price however old it is. Failure example — An owner withdraws pledged REP at a price from last week. Type Transition Enforcement status Contract guard Tests securityPoolSharedFeed.test.ts , securityPoolUnderwriterLedger.test.ts Lean models I-PRICE-AGE"
+    "text": "Raising commitment, withdrawing pledged REP and finishing an exit need a price whose dispute window ended less than 13 minutes ago on mainnet. Selling shares and takeovers use the last accepted price however old it is. Failure example — An owner withdraws pledged REP at a price from last week. Type Transition Enforcement status Contract guard Tests securityPoolSharedFeed.test.ts securityPoolUnderwriterLedger.test.ts Lean models I-PRICE-AGE"
   },
   {
     "fragment": "truth-invariants",
@@ -556,19 +556,19 @@ window.statoblastDocsSearch = [
     "fragment": "i-game-result",
     "heading": "I-GAME-RESULT Who wins a reporting game",
     "path": "reference/invariants.html",
-    "text": "Without a fork a question ends on the strictly largest stake, after the cost curve has passed the second-largest stake, 3 to 52 days after the first report. If two answers reach 2.5% of the REP supply the game cannot end, and anyone may fork on the question. Failure example — Stakes of 2, 5 and 8 end the game while the curve is still at 5. Type Transition Enforcement status Tested property Tests reportingArithmetic.test.ts , escalationCurveCache.test.ts , forkTimeFinality.test.ts Lean models I-BINDING-CAPITAL · I-CURVE-CLOSE"
+    "text": "Without a fork a question ends on the strictly largest stake, after the cost curve has passed the second-largest stake, 3 to 52 days after the first report. If two answers reach 2.5% of the REP supply the game cannot end, and anyone may fork on the question. Failure example — Stakes of 2, 5 and 8 end the game while the curve is still at 5. Type Transition Enforcement status Tested property Tests reportingArithmetic.test.ts escalationCurveCache.test.ts forkTimeFinality.test.ts Lean models I-BINDING-CAPITAL · I-CURVE-CLOSE"
   },
   {
     "fragment": "i-one-answer",
     "heading": "I-ONE-ANSWER An answer never changes",
     "path": "reference/invariants.html",
-    "text": "The answer, its cash and its reporters’ stakes become final at the same second. After that nothing changes them in that universe. A fork on a question still open fixes one answer per child, for that child and everything below it. Failure example — A later fork replaces a fixed Invalid with Yes because Invalid is read as no answer. Type Transition Enforcement status Tested property Tests fixedOutcomeEncoding.test.ts , forkTimeFinality.test.ts , nestedChildFork.test.ts Lean models I-FIRST-FIXING"
+    "text": "The answer, its cash and its reporters’ stakes become final at the same second. After that nothing changes them in that universe. A fork on a question still open fixes one answer per child, for that child and everything below it. Failure example — A later fork replaces a fixed Invalid with Yes because Invalid is read as no answer. Type Transition Enforcement status Tested property Tests fixedOutcomeEncoding.test.ts forkTimeFinality.test.ts nestedChildFork.test.ts Lean models I-FIRST-FIXING"
   },
   {
     "fragment": "i-reporter-claims",
     "heading": "I-REPORTER-CLAIMS Winning reporters are paid",
     "path": "reference/invariants.html",
-    "text": "Each deposit on the winning answer gets at least its stake back. The earliest winning stakes also share 60% of the second-largest stake. Everything paid fits the REP held for that question. When two answers reach the limit, their stakes also cover the fork, unless the first universe’s REP supply grew meanwhile. Failure example — A child accepts a deposit from an unrelated game that has the same index. Type Transition Enforcement status Reviewed preservation Tests forkMigrationClaims.test.ts , ownForkAdmissionShortfall.test.ts , reportingArithmetic.test.ts Lean models I-REPORTER-CLAIMS · I-FORK-SHORTFALL · I-PAYOUT-SPLIT"
+    "text": "Each deposit on the winning answer gets at least its stake back. The earliest winning stakes also share 60% of the second-largest stake. Everything paid fits the REP held for that question. When two answers reach the limit, their stakes also cover the fork, unless the first universe’s REP supply grew meanwhile. Failure example — A child accepts a deposit from an unrelated game that has the same index. Type Transition Enforcement status Reviewed preservation Tests forkMigrationClaims.test.ts ownForkAdmissionShortfall.test.ts reportingArithmetic.test.ts Lean models I-REPORTER-CLAIMS · I-FORK-SHORTFALL · I-PAYOUT-SPLIT"
   },
   {
     "fragment": "forks-invariants",
@@ -580,55 +580,55 @@ window.statoblastDocsSearch = [
     "fragment": "i-branch-cash",
     "heading": "I-BRANCH-CASH Where the cash goes",
     "path": "reference/invariants.html",
-    "text": "What the children carry plus what stays in the parent equals the cash sealed at the fork. A child carries its own choosers’ share. It can also carry part of the absent owners’ share, up to a total of 0.6 × multiplier × its commitment. Failure example — Half the REP is absent. The only child takes all 100 although its limit is 60. Type State Enforcement status Tested property Tests securityPoolForkCoordinator.test.ts , ownQuestionForkConservation.test.ts Lean models I-BRANCH-CASH · I-BRANCH-ROUNDING · I-LOCKED-FORK-CASH"
+    "text": "What the children carry plus what stays in the parent equals the cash sealed at the fork. A child carries its own choosers’ share. It can also carry part of the absent owners’ share, up to a total of 0.6 × multiplier × its commitment. Failure example — Half the REP is absent. The only child takes all 100 although its limit is 60. Type State Enforcement status Tested property Tests securityPoolForkCoordinator.test.ts ownQuestionForkConservation.test.ts Lean models I-BRANCH-CASH · I-BRANCH-ROUNDING · I-LOCKED-FORK-CASH"
   },
   {
     "fragment": "i-branch-isolation",
     "heading": "I-BRANCH-ISOLATION Children are independent",
     "path": "reference/invariants.html",
-    "text": "Nothing done in an open child changes another child’s money, claims, REP or answers. Failure example — Redeeming 3 in one child takes them from another child’s cash. Type Transition Enforcement status Reviewed preservation Tests securityPoolForkCoordinator.test.ts , securityPoolBasketRecovery.test.ts Lean models I-BRANCH-ISOLATION · I-HISTORY-NODES"
+    "text": "Nothing done in an open child changes another child’s money, claims, REP or answers. Failure example — Redeeming 3 in one child takes them from another child’s cash. Type Transition Enforcement status Reviewed preservation Tests securityPoolForkCoordinator.test.ts securityPoolBasketRecovery.test.ts Lean models I-BRANCH-ISOLATION · I-HISTORY-NODES"
   },
   {
     "fragment": "i-fork-claims",
     "heading": "I-FORK-CLAIMS Shares keep their claim",
     "path": "reference/invariants.html",
-    "text": "Every share still open at a fork can move once into each child and starts there with its full claim. While it stays open a shortage does not write the claim down. If it ends or is redeemed in a short child, it gets that child’s rate for good. Cash never exceeds what is owed. Failure example — A short child lowers its target, so its auction asks for less than holders are owed. Type Transition Enforcement status Tested property Tests securityPoolClaimLedger.test.ts , shareTokenForkMigration.test.ts Lean models I-RUNOFF-TARGET"
+    "text": "Every share still open at a fork can move once into each child and starts there with its full claim. While it stays open a shortage does not write the claim down. If it ends or is redeemed in a short child, it gets that child’s rate for good. Cash never exceeds what is owed. Failure example — A short child lowers its target, so its auction asks for less than holders are owed. Type Transition Enforcement status Tested property Tests securityPoolClaimLedger.test.ts shareTokenForkMigration.test.ts Lean models I-RUNOFF-TARGET"
   },
   {
     "fragment": "i-fork-choice",
     "heading": "I-FORK-CHOICE One choice within 8 weeks",
     "path": "reference/invariants.html",
-    "text": "After claiming its bids, an owner can move its pledge to one child, once, within 8 weeks of the fork or of that universe’s own opening if later. That child credits at least the same REP, and the same commitment and pending exit. Once the universe has opened and forked, nobody can move the deadline. Failure example — Preparing a child a day late gives owners an extra day. Type Transition Enforcement status Reviewed preservation Tests securityPoolForkCoordinator.test.ts , securityPoolCapitalAuction.test.ts Lean models I-FORK-CHOICE · I-CLAIM-BEFORE-FORK"
+    "text": "After claiming its bids, an owner can move its pledge to one child, once, within 8 weeks of the fork or of that universe’s own opening if later. That child credits at least the same REP, and the same commitment and pending exit. Once the universe has opened and forked, nobody can move the deadline. Failure example — Preparing a child a day late gives owners an extra day. Type Transition Enforcement status Reviewed preservation Tests securityPoolForkCoordinator.test.ts securityPoolCapitalAuction.test.ts Lean models I-FORK-CHOICE · I-CLAIM-BEFORE-FORK"
   },
   {
     "fragment": "i-branch-auction",
     "heading": "I-BRANCH-AUCTION Whose REP is sold",
     "path": "reference/invariants.html",
-    "text": "Only REP of owners who did not choose a child can be sold in it. What is unsold goes to those who did, by commitment, and is burned only if nobody did. Failure example — Winning bidders join before the unsold REP is shared and take part of it. Type Transition Enforcement status Reviewed preservation Tests securityPoolCapitalAuction.test.ts , forkLeftoverRep.test.ts Lean models I-BRANCH-AUCTION · I-LEFTOVER-REP"
+    "text": "Only REP of owners who did not choose a child can be sold in it. What is unsold goes to those who did, by commitment, and is burned only if nobody did. Failure example — Winning bidders join before the unsold REP is shared and take part of it. Type Transition Enforcement status Reviewed preservation Tests securityPoolCapitalAuction.test.ts forkLeftoverRep.test.ts Lean models I-BRANCH-AUCTION · I-LEFTOVER-REP"
   },
   {
     "fragment": "i-winning-lots",
     "heading": "I-WINNING-LOTS Which bids win",
     "path": "reference/invariants.html",
-    "text": "With T lots for sale and bids for D , min(T, D) lots win: those asking the least REP, earlier first on a tie. Each winning lot gets at least what was asked, and the REP for sale always covers it. No price report matters. Failure example — With 300 REP for two lots, two bids of 200 per lot both win. Type State Enforcement status Tested property Tests auditAuctionEngineFuzz.test.ts , repairAuctionPriceIndependence.test.ts Lean models I-WINNING-LOTS · I-AUCTION-PRICE-INDEPENDENCE"
+    "text": "With T lots for sale and bids for D , min(T, D) lots win: those asking the least REP, earlier first on a tie. Each winning lot gets at least what was asked, and the REP for sale always covers it. No price report matters. Failure example — With 300 REP for two lots, two bids of 200 per lot both win. Type State Enforcement status Tested property Tests auditAuctionEngineFuzz.test.ts repairAuctionPriceIndependence.test.ts Lean models I-WINNING-LOTS · I-AUCTION-PRICE-INDEPENDENCE"
   },
   {
     "fragment": "i-bid-refunds",
     "heading": "I-BID-REFUNDS Bids buy or return",
     "path": "reference/invariants.html",
-    "text": "Every unit of a bid either buys a won lot or can be withdrawn by its bidder, once. Failure example — A bidder takes the same refund before and after claiming its position. Type Transition Enforcement status Reviewed preservation Tests securityPoolCollateralRepairAuction.test.ts , auditAuctionEngineFuzz.test.ts Lean models I-BID-REFUNDS · I-EARLY-REFUND"
+    "text": "Every unit of a bid either buys a won lot or can be withdrawn by its bidder, once. Failure example — A bidder takes the same refund before and after claiming its position. Type Transition Enforcement status Reviewed preservation Tests securityPoolCollateralRepairAuction.test.ts auditAuctionEngineFuzz.test.ts Lean models I-BID-REFUNDS · I-EARLY-REFUND"
   },
   {
     "fragment": "i-branch-clock",
     "heading": "I-BRANCH-CLOCK A fork pauses reporting",
     "path": "reference/invariants.html",
-    "text": "Waiting for a fork uses no reporting time. An unfinished question keeps its remaining time and its stakes in every child. Failure example — The 63 days of a fork count as reporting time, so a false lead wins while nobody can answer it. Type Transition Enforcement status Tested property Tests fixedOutcomeEncoding.test.ts , escalationSecurityPoolClock.test.ts Lean models I-BRANCH-CLOCK"
+    "text": "Waiting for a fork uses no reporting time. After a fork on another question, an unfinished question keeps its remaining time and its stakes in every child. After a fork on the question itself the answer is fixed ( I-ONE-ANSWER ). Failure example — The 63 days of a fork count as reporting time, so a false lead wins while nobody can answer it. Type Transition Enforcement status Tested property Tests fixedOutcomeEncoding.test.ts escalationSecurityPoolClock.test.ts Lean models I-BRANCH-CLOCK"
   },
   {
     "fragment": "i-fork-finishes",
     "heading": "I-FORK-FINISHES Anyone can open a child",
     "path": "reference/invariants.html",
-    "text": "From 63 days after a fork, or after the forked universe opened if later, anyone can open any valid child in a fixed number of steps, whatever owners and bidders did. Failure example — A child cannot open because one winning bidder never claims. Type Liveness Enforcement status Tested property Tests nestedChildFork.test.ts , boundedForkInitialization.test.ts , securityPoolForkCoordinator.test.ts Lean models I-FORK-FINISHES"
+    "text": "From 63 days after a fork, or after the forked universe opened if later, anyone can open any valid child in a fixed number of steps, whatever owners and bidders did. Failure example — A child cannot open because one winning bidder never claims. Type Liveness Enforcement status Tested property Tests nestedChildFork.test.ts boundedForkInitialization.test.ts securityPoolForkCoordinator.test.ts Lean models I-FORK-FINISHES"
   },
   {
     "fragment": "zoltar-invariants",
@@ -658,7 +658,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-rep-supply",
     "heading": "I-REP-SUPPLY Reported REP supply",
     "path": "reference/invariants.html",
-    "text": "Reported supply is the starting supply less everything burned through Zoltar, and never below the REP people hold. All children of one fork start at the same size. Before its fork the first universe follows the outside token, which is why A5 exists. Failure example — Two siblings created before and after a migration start with different sizes. Type State Enforcement status Reviewed preservation Tests zoltar.test.ts , reputationToken.test.ts , minimumRepSupply.test.ts Lean models I-CHILD-SUPPLY · I-GENESIS-SUPPLY · I-SUPPLY-SNAPSHOT · I-MINT-CAPACITY"
+    "text": "Reported supply is the starting supply less everything burned through Zoltar, and never below the REP people hold. All children of one fork start at the same size. Before its fork the first universe follows the outside token, which is why A5 exists. Failure example — Two siblings created before and after a migration start with different sizes. Type State Enforcement status Reviewed preservation Tests zoltar.test.ts reputationToken.test.ts minimumRepSupply.test.ts Lean models I-CHILD-SUPPLY · I-GENESIS-SUPPLY · I-SUPPLY-SNAPSHOT · I-MINT-CAPACITY"
   },
   {
     "fragment": "authority-invariants",
@@ -676,19 +676,19 @@ window.statoblastDocsSearch = [
     "fragment": "i-genuine-parts",
     "heading": "I-GENUINE-PARTS Only real parts change the books",
     "path": "reference/invariants.html",
-    "text": "The factory registers only pools built from its own code, with one ledger per pool, question and universe. Only the pool’s own parts and the protocol’s fixed shared contracts change its books. Anyone may trigger their fixed steps but cannot choose the result. Failure example — The price feed of another universe changes this ledger’s price. Type Transition Enforcement status Contract guard Tests securityPoolAuthenticity.test.ts , privilegedAuthorization.test.ts , securityPoolCapitalLifecycle.test.ts Lean models I-POOL-AUTHORITY · I-MODULE-AUTHORITY"
+    "text": "The factory registers only pools built from its own code, with one ledger per pool, question and universe. Only the pool’s own parts and the protocol’s fixed shared contracts change its books. Anyone may trigger their fixed steps but cannot choose the result. Failure example — The price feed of another universe changes this ledger’s price. Type Transition Enforcement status Contract guard Tests securityPoolAuthenticity.test.ts privilegedAuthorization.test.ts securityPoolCapitalLifecycle.test.ts Lean models I-POOL-AUTHORITY · I-MODULE-AUTHORITY"
   },
   {
     "fragment": "i-fixed-pool",
     "heading": "I-FIXED-POOL No administrator",
     "path": "reference/invariants.html",
-    "text": "A pool’s settings and code never change after creation. No account has special rights to pause it, upgrade it or take others’ funds. Its admission policy decides only which new questions and purchases are allowed. A custom policy may change its mind. Failure example — The pool’s creator raises the annual fee after people bought shares. Type State Enforcement status Reviewed preservation Tests securityPoolAuthenticity.test.ts , securityPoolAdmission.test.ts Lean models I-FIXED-POOL"
+    "text": "A pool’s settings and code never change after creation. No account has special rights to pause it, upgrade it or take others’ funds. Its admission policy decides only which new questions and purchases are allowed. A custom policy may change its mind. Failure example — The pool’s creator raises the annual fee after people bought shares. Type State Enforcement status Reviewed preservation Tests securityPoolAuthenticity.test.ts securityPoolAdmission.test.ts Lean models I-FIXED-POOL"
   },
   {
     "fragment": "i-bounded-work",
     "heading": "I-BOUNDED-WORK Calls stay affordable",
     "path": "reference/invariants.html",
-    "text": "The work of a call does not grow in proportion to the number of other owners or questions. Failure example — Redeeming visits every owner, so a thousand small owners block it. Type State Enforcement status Reviewed preservation Tests securityPoolUnderwriterLedgerGas.test.ts , securityPoolAuctionGas.test.ts , lazyShareMigrationGasBound.test.ts Lean models I-BOUNDED-WORK"
+    "text": "The work of a call does not grow in proportion to the number of other owners or questions. Failure example — Redeeming visits every owner, so a thousand small owners block it. Type State Enforcement status Reviewed preservation Tests securityPoolUnderwriterLedgerGas.test.ts securityPoolAuctionGas.test.ts lazyShareMigrationGasBound.test.ts Lean models I-BOUNDED-WORK"
   },
   {
     "fragment": "implementation-notes",
@@ -700,13 +700,13 @@ window.statoblastDocsSearch = [
     "fragment": "",
     "heading": "",
     "path": "reference/security-model.html",
-    "text": "What the contracts promise, and the 12 assumptions about people, markets, tokens and the chain that the promises need. Promises Assumptions Duties Price checks Deterrence Limits"
+    "text": "An assumption is listed only if a promise breaks without it. Promises Assumptions Duties Price checks Deterrence Limits"
   },
   {
     "fragment": "promises",
     "heading": "What the system promises",
     "path": "reference/security-model.html",
-    "text": "An assumption is listed only if a promise breaks without it. Numbers are for mainnet. P1 Books Nobody is paid more than their share of the money recorded for their universe, and the contracts hold all of that money. After a fork that can be less than the full claim (P6). P2 Truth In every pool and every child universe that holds money, a question ends on the answer its terms require. One exception by design: the first fork on a question that is still open fixes one answer per child. Then this promise is about the child of the true answer. P3 Payout Without a fork, winning shares redeem for their full collateral less disclosed fees, whatever REP is worth. P4 Time Once its time is over, every question ends within a known time: 3 to 52 days after its first report, plus about 63 days for each fork. The first report must come, and only a few forks may follow each other. A provider’s exit waits at most for the questions open in its pool, also ones sold after the request, and for one fresh price. P5 Providers A provider is the owner of a vault that pledges REP to cover its commitment , an amount of collateral it vouches for. Outside forks it loses pledged REP only by a takeover ( liquidation ), where another provider takes over part of the commitment and some of the REP. That needs both the provider and the whole pool to be short, with less REP than the multiplier asks for, at the last accepted price, within its 5% margin, even if that price has expired. Counted from the moment both are short, takeovers can take at most 1/120 of the pledge per minute in total, plus at most 2% at once. Depositing enough REP to be fully backed ends it. P6 Fork After a fork on the question their shares are on, holders who migrate are paid in full in the true child. After any other fork they are paid in full across the children together. A provider that claims its bids and chooses in time keeps its whole pledge in the child it chose. P7 Reporters In each universe a reporter on the winning answer gets its stake back in that universe’s REP. The earliest winning stakes also share 60% of the second-largest stake. P8 Price Each accepted REP price was within 5% of the market about 4 minutes before its dispute window closed. This says nothing about later. P9 Trading Traders and liquidity providers get at least what they signed. A liquidity token never stands for less in the pair (Yes × No per token squared), which is not the same as money. P1 and P3 need no person to act. P3 pays the recorded answer. Whether that answer is true is P2. The invariants say what the contracts themselves keep true."
+    "text": "Numbers are for mainnet. P1 Books Nobody is paid more than their share of the money recorded for their universe, and the contracts hold all of that money. After a fork that can be less than the full claim (P6). P2 Truth In every pool and every child universe that holds money, a question ends on the answer its terms require. One exception by design: the first fork on a question that is still open fixes one answer per child. Then this promise is about the child of the true answer. P3 Payout Without a fork, winning shares redeem for their full collateral less disclosed fees, whatever REP is worth. P4 Time Once its time is over, every question ends within a known time: 3 to 52 days after its first report, plus about 63 days for each fork. The first report must come, and only a few forks may follow each other. A provider’s exit waits at most for the questions open in its pool, also ones sold after the request, and for one fresh price. Each fork stops it until the child opens, about 63 days later. P5 Providers A provider is the owner of a vault that pledges REP to cover its commitment , an amount of collateral it vouches for. Outside forks it loses pledged REP only by a takeover ( liquidation ), where another provider takes over part of the commitment and some of the REP. That needs both the provider and the whole pool to be short, with less REP than the multiplier asks for, at the last accepted price, within its 5% margin, even if that price has expired. Counted from the moment both are short, takeovers can take at most 1/120 of the pledge per minute in total, plus at most 2% at once. Depositing enough REP to be fully backed ends it. P6 Fork After a fork on the question their shares are on, holders who migrate are paid in full in the true child. After any other fork they are paid in full across the children together. A provider that claims its bids and chooses in time keeps its whole pledge in the child it chose. P7 Reporters In each universe a reporter on the winning answer gets its stake back in that universe’s REP. The earliest winning stakes also share 60% of the second-largest stake. P8 Price Each accepted REP price was within 5% of the market when it was checked, in the first 4 minutes of its 8-minute dispute window. This says nothing about later. P9 Trading Traders and liquidity providers get at least what they signed. A liquidity token never stands for less in the pair (Yes × No per token squared), which is not the same as money. P1 and P3 need no person to act. P3 pays the recorded answer. Whether that answer is true is P2. The invariants say what the contracts themselves keep true."
   },
   {
     "fragment": "assumptions",
@@ -748,7 +748,7 @@ window.statoblastDocsSearch = [
     "fragment": "a5",
     "heading": "A5 Known REP supply",
     "path": "reference/security-model.html",
-    "text": "The REP of the first universe reports its true supply, at most 11 million. Nobody gets a meaningful amount for free, and no meaningful amount appears after the first fork. Without it, P2, P4 and P6 break. At 11,000,001 REP no question can take its first report. With 10,000 new REP after a fork and everybody migrating first, the pool can no longer be frozen and all 319 stays stuck. One early freeze call by anyone prevents that. Tested; permanence read. Lean definition"
+    "text": "The REP of the first universe reports its true supply, at most 11 million. Nobody gets a meaningful amount for free, and no meaningful amount appears after the first fork. Without it, P2, P4 and P6 break. At 11,000,001 REP no question can take its first report. With 10,000 new REP after a fork and everybody migrating first, nobody can move the pool’s pledged REP into the fork any more and all 319 stays stuck. One early call by anyone to move it prevents that. Tested; permanence read. Lean definition"
   },
   {
     "fragment": "assumptions-forks",
@@ -766,7 +766,7 @@ window.statoblastDocsSearch = [
     "fragment": "a7",
     "heading": "A7 Somebody files",
     "path": "reference/security-model.html",
-    "text": "Somebody makes the first report (1.3 REP at today’s REP Yes supply, returned if it wins) and sends the other unpaid calls: trigger a due fork, open the child, open the question there. Without it, P4 breaks. A question stayed unpaid for 10 years without a first report. The contracts have no last date for one. Tested. Lean definition"
+    "text": "Somebody makes the first report (1.3 REP at today’s supply of REP Yes , the larger of two planned first REP tokens, returned if it wins) and sends the other unpaid calls: trigger a due fork, open the child, open the question there. Without it, P4 breaks. A question stayed unpaid for 10 years without a first report. The contracts have no last date for one. Tested. Lean definition"
   },
   {
     "fragment": "a8",
@@ -814,13 +814,13 @@ window.statoblastDocsSearch = [
     "fragment": "a12-exact",
     "heading": "A12 in exact terms",
     "path": "reference/security-model.html",
-    "text": "Fork on the holder’s question. One of these holds for the true child: No pledged REP chose a false child, no older shortfall remains, and the commitment that chose the true child is at least collateral / (0.6 × multiplier) . If nobody was absent either, no minimum applies. In a full pool, where collateral equals commitment, the minimum is everybody at 1.3x, 84% at 2x and 56% at 3x. Or somebody starts the child in the last 7 of the 63 days, and bidders then pay the whole shortfall in its Collateral Repair Auction . They need unchosen REP to buy, and it must be worth more to them than the collateral. If a full pool pledges only the REP it must, bidders get a 10% margin once (1 − REP price fall) × (chance this child is true) is at least 1.045 / multiplier . That is 80% at 1.3x, 52% at 2x and 35% at 3x. Fork on another question. No older shortfall remains, and either nobody was absent, or for each child the commitment that chose it is at least collateral × its share of the chosen REP / (0.6 × multiplier) . Otherwise bidders must fill what is missing. Much commitment choosing some child is not enough. With 90% of it choosing but badly spread, holders got 291 of 319."
+    "text": "An absent owner pledged REP but chose no child in time. An older shortfall is one left by an earlier fork. Fork on the holder’s question. One of these holds for the true child: No pledged REP chose a false child, no older shortfall remains, and the commitment that chose the true child is at least collateral / (0.6 × multiplier) . If nobody was absent either, no minimum applies. In a full pool, where collateral equals commitment, the minimum is everybody at 1.3x, 84% at 2x and 56% at 3x. Or somebody starts the child in the last 7 of the 63 days, and bidders then pay the whole shortfall in its Collateral Repair Auction . They need unchosen REP to buy, and it must be worth more to them than the collateral. If a full pool pledges only the REP it must, bidders get a 10% margin once (1 − REP price fall) × (chance this child is true) is at least 1.045 / multiplier . That is 80% at 1.3x, 52% at 2x and 35% at 3x. Fork on another question. No older shortfall remains, and either nobody was absent, or for each child the commitment that chose it is at least collateral × its share of the chosen REP / (0.6 × multiplier) . Otherwise bidders must fill what is missing. Much commitment choosing some child is not enough. With 90% of it choosing but badly spread, holders got 291 of 319."
   },
   {
     "fragment": "weakest",
     "heading": "Which ones matter most",
     "path": "reference/security-model.html",
-    "text": "A6, A8, A9 and A12 are about people acting with money, and the contracts cannot enforce them. A8 and A12 are the weakest, because nobody is paid in advance to defend a question or to fund a child. Whether A8 to A12 hold on today’s market has not been measured."
+    "text": "A6 is about the question itself. A8, A9 and A12 are about people acting with money. The contracts cannot enforce any of them. A8 and A12 are the weakest, because nobody is paid in advance to defend a question or to fund a child. Whether A8 to A12 hold on today’s market has not been measured."
   },
   {
     "fragment": "fork-selection",
