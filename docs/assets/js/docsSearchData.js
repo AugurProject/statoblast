@@ -724,7 +724,7 @@ window.statoblastDocsSearch = [
     "fragment": "a1",
     "heading": "A1 Genuine contracts",
     "path": "reference/security-model.html",
-    "text": "People use the real pool, trading factory, router, WETH and Permit2 contracts. Without it, P1, P9 break. A fake pool can keep everything sent to it. Reasoned. Lean definition"
+    "text": "People use the real pool, trading factory, router, WETH and Permit2 contracts. Without it, P1 and P9 break. A fake pool can keep everything sent to it. Reasoned. Lean definition"
   },
   {
     "fragment": "a2",
@@ -736,19 +736,19 @@ window.statoblastDocsSearch = [
     "fragment": "a3",
     "heading": "A3 Urgent transactions land",
     "path": "reference/security-model.html",
-    "text": "A transaction paying the market fee is included within 4 minutes. Without it, P2, P8 break. The price window is 8 minutes: 4 to notice, 4 to land. In the tested case a price false by 2x cost about 7% when corrected at once and the whole pledge when it stood. Tested. Lean definition"
+    "text": "A transaction paying the market fee is included within 4 minutes. Without it, P2 and P8 break. The price window is 8 minutes: 4 to notice, 4 to land. In the tested case a price false by 2x cost about 7% when corrected at once and the whole pledge when it stood. Tested. Lean definition"
   },
   {
     "fragment": "a4",
     "heading": "A4 Plain collateral token",
     "path": "reference/security-model.html",
-    "text": "While claims, auctions or reports are open: exact transfers, balances never shrink, our contracts are never blocked or paused, an approval of zero works, and no outside code is called. For the router, WETH converts 1:1. Without it, P1, P3, P6, P8, P9 break. Balance shrinks 10%: three equal holders get 100, 100 and 0. A token that refuses an approval of zero locked 799 of 799 in a child with a shortfall and no bids. A pause over the whole repair week left holders 50 of 100. A false price reported just before a pause could not be disputed, and the whole pledge could then be taken. A token that calls the sender before it pays let one person open two price reports at once, with the false one hidden from the feed. Tested, except the WETH rate. Lean definition"
+    "text": "While claims, auctions or reports are open: exact transfers, balances never shrink, our contracts are never blocked or paused, an approval of zero works, and no outside code is called. For the router, WETH converts 1:1. Without it, P1, P3, P6, P8 and P9 break. Balance shrinks 10%: three equal holders get 100, 100 and 0. A token that refuses an approval of zero locked 799 of 799 in a child with a shortfall and no bids. A pause over the whole repair week left holders 50 of 100. A false price reported just before a pause could not be disputed, and the whole pledge could then be taken. A token that calls the sender before it pays let one person open two price reports at once, with the false one hidden from the feed. Tested, except the WETH rate. Lean definition"
   },
   {
     "fragment": "a5",
     "heading": "A5 Known REP supply",
     "path": "reference/security-model.html",
-    "text": "The REP of the first universe reports its true supply, at most 11 million. Nobody gets a meaningful amount for free, and no meaningful amount appears after the first fork. Without it, P2, P4, P6 break. At 11,000,001 REP no question can take its first report. With 10,000 new REP after a fork and everybody migrating first, the pool can no longer be frozen and all 319 stays stuck. One early freeze call by anyone prevents that. Tested; permanence read. Lean definition"
+    "text": "The REP of the first universe reports its true supply, at most 11 million. Nobody gets a meaningful amount for free, and no meaningful amount appears after the first fork. Without it, P2, P4 and P6 break. At 11,000,001 REP no question can take its first report. With 10,000 new REP after a fork and everybody migrating first, the pool can no longer be frozen and all 319 stays stuck. One early freeze call by anyone prevents that. Tested; permanence read. Lean definition"
   },
   {
     "fragment": "assumptions-forks",

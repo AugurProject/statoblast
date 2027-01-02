@@ -142,7 +142,7 @@
 		{
 			"path": "reference/security-model.html",
 			"title": "Statoblast security model",
-			"summary": "Conditions for protocol guarantees, economic scenarios and optional forecasts.",
+			"summary": "What the contracts promise and the 12 assumptions behind it.",
 			"section": "reference",
 			"topic": "Safety",
 			"keywords": ["assumptions", "security", "threats", "guarantees"]
