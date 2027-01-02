@@ -10,7 +10,7 @@ test('explicit bid and branch instructions round trip using decimal token amount
 		{ ...scope, id: 'reduce', action: 'capital-reduce', targetCommitmentCollateral: '70' },
 		{ ...scope, id: 'choose-branch', action: 'fork-choice', outcome: '1' },
 		{ ...scope, id: 'withdraw-capital', action: 'capital-withdraw', amountRep: '0.0123' },
-		{ ...scope, id: 'set-health', action: 'capital-health', targetHealthFactorBps: '15000' },
+		{ ...scope, id: 'deposit-capital', action: 'capital-deposit', amountRep: '2.5' },
 		{ ...scope, id: 'claim-bids', action: 'auction-claim', bidIds: ['4', '7'] },
 	]
 	expect(parseSecurityPoolInstructions(input)[0]).toMatchObject({ minimumAttoRepPerLot: 5000000000000000000n, maximumRawCollateral: 100000000000000000n })
@@ -19,11 +19,11 @@ test('explicit bid and branch instructions round trip using decimal token amount
 	expect(parseSecurityPoolInstructions(undefined)).toEqual([])
 })
 
-test('rejects duplicate identities, fractional lots, invalid health, and unbounded integers', () => {
+test('rejects duplicate identities, fractional lots, removed actions, and unbounded integers', () => {
 	for (const [input, message] of [
 		[[bid, bid], 'Duplicate security pool instruction id'],
 		[[{ ...bid, lots: '0.5' }], 'Instruction lots must be a uint128 decimal string'],
-		[[{ ...scope, action: 'capital-health', targetHealthFactorBps: '9999' }], 'Instruction health must be between 100% and 10000%'],
+		[[{ ...scope, action: 'capital-health', targetHealthFactorBps: '15000' }], 'Unsupported security pool instruction action'],
 		[[{ ...scope, action: 'vault-withdraw', vault: scope.securityPool, amountAttoRep: '1' }], 'Unsupported security pool instruction action'],
 		[[{ ...bid, universeId: (2n ** 256n).toString() }], 'Instruction universeId must be a uint256 decimal string'],
 		[[{ ...bid, maximumCollateral: '0' }], 'Auction bid limits must be positive'],

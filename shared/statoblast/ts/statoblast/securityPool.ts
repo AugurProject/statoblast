@@ -143,8 +143,6 @@ export type { SecurityPoolReadClient } from './securityPoolRead.js'
 export {
 	buildSecurityPoolCapitalDepositRequest,
 	buildSecurityPoolCapitalWithdrawPrincipalRequest,
-	buildSecurityPoolCapitalSetHealthRequest,
-	buildSecurityPoolCapitalDepositAndSetHealthRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
 	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,

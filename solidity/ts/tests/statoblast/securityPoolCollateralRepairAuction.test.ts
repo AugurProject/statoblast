@@ -230,9 +230,8 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		const virtual = [base.principal + unsold + firstFill.principalAttoRep, base.commitment + 2n * unit]
 		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'totals' })).toEqual(totalsBefore)
 		const account = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'ownerAccount', args: [first.bidder] })
-		// The lots merged into the bidder's existing position, which keeps the owner's own health target.
+		// The lots merged into the bidder's existing position.
 		expect(account.positionId).toBe(accountBefore.positionId)
-		expect(account.targetHealthFactorBps).toBe(accountBefore.targetHealthFactorBps)
 		expect((await readOwnerCollateral(context.owner, context.capital, first.bidder)).slice(0, 2)).toEqual(virtual.slice(0, 2))
 		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'unclaimedRepairAuctionBids', args: [first.bidder] })).toBe(0n)
 		const before = await context.balance(context.other.account.address)
@@ -251,9 +250,8 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'oracleExposure', args: [context.child] })).toBe(205n * unit)
 		expect(await context.owner.readContract({ ...(await settlementOf(context.owner, fixture.securityPool)), functionName: 'availableMintCapacity', args: [context.child] })).toBe(205n * unit)
 		await approveToken(context.owner, context.token, context.capital)
-		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'depositAndSetHealthTarget', args: [unit, 12_000n] }))
+		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'deposit', args: [unit] }))
 		expect((await readOwnerCollateral(context.owner, context.capital, first.bidder)).principal).toBe((virtual[0] ?? 0n) + unit)
-		expect((await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'ownerAccount', args: [first.bidder] })).targetHealthFactorBps).toBe(12_000n)
 		const walletBefore = await context.balance(context.owner.account.address)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'withdrawPrincipal', args: [unit, context.owner.account.address] }))
 		expect(await context.balance(context.owner.account.address)).toBe(walletBefore + unit)
@@ -278,8 +276,6 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		if (winnerFill === undefined || partialFill === undefined) throw new Error('Fills missing')
 		expect(winnerFill.filledLots).toBe(2n)
 		expect(partialFill.filledLots).toBeGreaterThan(0n)
-		// Changing the health target below needs a valid price, which the branch gets after it activates.
-		await context.report()
 		// The owner chose this branch, so its imported position already exists.
 		const before = await account(bidder)
 		expect(before.positionId).not.toBe(0n)
@@ -290,7 +286,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		const leftover = await leftoverOf(context, context.owner)
 		expect(leftover).toBe(1_000n * unit - winnerFill.principalAttoRep - partialFill.principalAttoRep)
 		const held = imported.rep
-		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...capital, functionName: 'setHealthTarget', args: [12_000n] }))
+		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...capital, functionName: 'claimEarnings', args: [bidder] }))
 		expect(await unclaimed(bidder)).toBe(2n)
 		expect(await position(before.positionId)).toMatchObject({ rep: held, commitment: imported.commitment })
 		// Each claim merges exactly its own bid.

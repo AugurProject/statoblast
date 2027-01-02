@@ -96,7 +96,7 @@ export const questionUnavailable = 'Question unavailable'
 
 export const securityMultiplier = 'Security multiplier (%)'
 
-export const securityMultiplierHint = `REP value required per unit of committed collateral, at least ${formatUnits(minimumSecurityMultiplierBps, 2)}%. Position owners can choose a higher health target.`
+export const securityMultiplierHint = `REP value required per unit of committed collateral, at least ${formatUnits(minimumSecurityMultiplierBps, 2)}%.`
 
 export const loadForkCostFailed = 'Could not check the REP needed to fork.'
 export const approveForkCostAction = 'approving REP for the fork'

@@ -91,7 +91,7 @@ export async function executeSecurityPoolTakeover(
 		const bounds = {
 			maximumOwnerPrincipal: plan.maximumOwnerPrincipal,
 			maximumOwnerCommitment: plan.maximumOwnerCommitment,
-			expectedTargetHealthFactorBps: settings.securityPoolPolicy.targetHealthFactorBps,
+			minimumHealthBps: settings.securityPoolPolicy.targetHealthFactorBps,
 			expectedAcceptedPriceEpoch,
 		}
 		const terms = { ...base, commitment: plan.requestedCommitment ?? plan.commitment, minimumTakeoverReward: securityPoolTakeoverRewardFloor(plan.minimumTakeoverReward), maximumOwnAttoRep: plan.maximumOwnAttoRep, bounds }

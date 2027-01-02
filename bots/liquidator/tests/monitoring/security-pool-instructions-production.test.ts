@@ -99,15 +99,13 @@ describe('explicit security pool instruction lifecycle', () => {
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, { ...base, id: 'already-claimed', action: 'auction-claim', bidIds: [winner.id] }, async () => true)).toBe(false)
 			expect(state.completedSecurityPoolInstructions?.['already-claimed']).toBeDefined()
 			// The winning lots joined the operator's own account; every later operation is a direct capital call.
-			await executeSecurityPoolInstruction(wallet, settings, state, pool, { ...base, id: 'health', action: 'capital-health', targetHealthFactorBps: 10_000n }, async () => true)
 			const final = await loadSecurityPoolObservation(client, settings, account.address, pending.nextScope, await client.getBlockNumber())
 			// The early-refunded losing bid stays unclaimed until someone claims it.
 			expect(final.snapshot.unclaimedRepairAuctionBids).toBe(1n)
 			expect(final.managedPrincipalAttoRep).toBe(final.snapshot.ownerPrincipalAttoRep)
 			expect(final.snapshot.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
-			expect(final.snapshot.ownerAccount.targetHealthFactorBps).toBe(10_000n)
 			await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.token, abi: erc20Abi, functionName: 'transfer', args: [account.address, 11n * unit] }))
-			const deposit = { ...base, id: 'deposit', action: 'capital-deposit' as const, amountAttoRep: 10n * unit, targetHealthFactorBps: 10_000n }
+			const deposit = { ...base, id: 'deposit', action: 'capital-deposit' as const, amountAttoRep: 10n * unit }
 			await executeSecurityPoolInstruction(wallet, settings, state, pool, deposit, async () => true)
 			expect(state.completedSecurityPoolInstructions?.['deposit']).toBeUndefined()
 			expect(await client.readContract({ address: context.token, abi: erc20Abi, functionName: 'allowance', args: [account.address, context.capital] })).toBe(10n * unit)
@@ -158,7 +156,7 @@ describe('explicit security pool instruction lifecycle', () => {
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, choose, async () => true)).toBe(true)
 			expect(await client.readContract(childToken)).not.toBe(zeroAddress)
 			expect([...(await client.readContract({ address: context.forks, abi: forkAbi, functionName: 'choices', args: [context.child, account.address] }))]).toEqual([1n, true])
-			expect(Object.keys(state.completedSecurityPoolInstructions ?? {})).toEqual(['losing-bid', 'early-refund', 'one-bid', 'closed-auction-bid', 'claim', 'already-claimed', 'health', 'deposit', 'withdraw', 'earnings', 'reduce', 'choose'])
+			expect(Object.keys(state.completedSecurityPoolInstructions ?? {})).toEqual(['losing-bid', 'early-refund', 'one-bid', 'closed-auction-bid', 'claim', 'already-claimed', 'deposit', 'withdraw', 'earnings', 'reduce', 'choose'])
 		} finally {
 			await stop()
 		}

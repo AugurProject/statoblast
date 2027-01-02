@@ -168,10 +168,8 @@ test('a timed-out bid check uses the review retry message and recalculates on re
 	}
 })
 
-test('integer lots and price grid are checked before sending, with no bid health target', async () => {
+test('integer lots and price grid are checked before sending', async () => {
 	const state = await setup()
-	expect(state.hook.state()).not.toHaveProperty('setHealth')
-	expect(state.hook.state()).not.toHaveProperty('healthInput')
 	await terms(state)
 	await act(() => state.hook.state().setRep('3'))
 	expect(state.hook.state().bidReason).toBeUndefined()
@@ -242,7 +240,7 @@ test('winners expose live principal and fees until their bid is claimed', async 
 
 test('a direct repeat claim reviews adoption and rejects a change of effect before submission', async () => {
 	const state = await setup(({ values }) => {
-		Object.assign(values, { finalized: true, ownerAccount: [0n, 0n, 12_000n, 0n], repairAuctionPositions: [[owner, unit, unit, 30n, false, 7n]], isolatedBidPosition: 5n })
+		Object.assign(values, { finalized: true, ownerAccount: [0n, 0n, 0n], repairAuctionPositions: [[owner, unit, unit, 30n, false, 7n]], isolatedBidPosition: 5n })
 	})
 	await act(() => state.hook.state().claimBid(firstBid(state, 'first claim')))
 	state.values['bids'] = [owner, false, true, 2n, 60n * unit]
@@ -253,7 +251,7 @@ test('a direct repeat claim reviews adoption and rejects a change of effect befo
 	await act(() => state.hook.state().claimBid(firstBid(state, 'isolated win')))
 	expect(last(state.requests).reviewDescription).toContain('liquidation continues')
 	await last(state.requests).validateBeforeSubmit?.()
-	Object.assign(state.values, { ownerAccount: [0n, 0n, 12_000n, 1n], ownerCollateral: [10n * unit, unit, 0n], repairPrice: 2n * unit, isPriceValid: true, liquidationStarted: 0n })
+	Object.assign(state.values, { ownerAccount: [0n, 0n, 1n], ownerCollateral: [10n * unit, unit, 0n], repairPrice: 2n * unit, isPriceValid: true, liquidationStarted: 0n })
 	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('Auction, wallet or network changed. Refresh and review again.')
 	await act(() => state.hook.state().refresh())
 	await waitFor(() => expect(firstBid(state, 'merge').repeatClaim).toBe('merge'))
@@ -268,7 +266,7 @@ test('#1999 rechecks the reviewed claim batch when liquidation blocks a winning 
 	const state = await setup(({ values }) => {
 		values['finalized'] = true
 		values['isPriceValid'] = true
-		values['ownerAccount'] = [0n, 0n, 12_000n, 9n]
+		values['ownerAccount'] = [0n, 0n, 9n]
 		values['liquidationStarted'] = 0n
 	})
 	await act(() => state.hook.state().claimAllBids())

@@ -1197,14 +1197,14 @@ test('a pending action keeps its refresh gap loading until the transaction finis
 	let pending: Promise<void> | undefined
 	try {
 		await act(() => {
-			pending = hook.state().runSecurityPoolAction('depositSecurityPoolHealthRep', 'Deposit REP and save target', () => {
+			pending = hook.state().runSecurityPoolAction('depositSecurityPoolRep', 'Deposit REP', () => {
 				if (ownerReason !== undefined) throw new Error(ownerReason)
 				return { account: owner, to: securityPool, data: '0x' }
 			})
 		})
 		await waitFor(() => expect(refreshing).toBe(true))
 		await hook.setProps({ model: { ...base, snapshot: undefined, loading: false } })
-		expect(hook.state().busy).toBe('depositSecurityPoolHealthRep')
+		expect(hook.state().busy).toBe('depositSecurityPoolRep')
 		expect(hook.state().ownerReason).toBe('Loading security pool…')
 		expect(requests).toHaveLength(1)
 	} finally {
@@ -1232,7 +1232,7 @@ test('owner availability preserves the empty state and prioritizes the wallet gu
 	await hook.setProps({ model: { ...empty, loading: true } })
 	expect(hook.state().ownerReason).toBe('Connect a wallet before sending transactions.')
 })
-test('creation rejects invalid economics without changing the owner health target', async () => {
+test('creation rejects invalid economics', async () => {
 	capitalClient().install()
 	const hook = await renderHookWithProps(useSecurityPoolActionsWrapper, { model: model() })
 	lifecycle.trackRendered(hook)
@@ -1241,7 +1241,6 @@ test('creation rejects invalid economics without changing the owner health targe
 		hook.state().setEconomicsField('minimumCommitment', '0')
 	})
 	expect(hook.state().creationError).toContain('positive')
-	expect(hook.state().economicsDraft).not.toHaveProperty('targetHealthPercent')
 	expect(hook.state().economicsDraft).not.toHaveProperty('auctionReservePercent')
 	await act(() => hook.state().setEconomicsField('minimumCommitment', '1'))
 	expect(hook.state().creationError).toBeUndefined()

@@ -1151,7 +1151,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await account(1n)).toMatchObject({ commitment: 0n, rep: 0n, feesRawCollateral: 50n })
 		await validate()
 	})
-	test('the last healthy price is the inverse of rounded required backing at each owner target', async () => {
+	test('the last healthy price is the inverse of rounded required backing at each health', async () => {
 		const maximumPrice = (rep: bigint, commitment: bigint, multiplier: bigint) => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'maximumHealthyPrice', args: [rep, commitment, multiplier] })
 		for (const multiplier of [10000n, 10001n, 13750n, 17500n]) {
 			for (const commitment of [1n, 10n ** 18n + 1n]) {

@@ -15,7 +15,7 @@ import { securityPoolObservation, securityPoolSettings, unit } from '../support/
 
 const abi = [
 	parseAbiItem('function deposit(uint256 amount)'),
-	parseAbiItem('function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) returns (uint96)'),
+	parseAbiItem('function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 minimumHealthBps,uint256 expectedAcceptedPriceEpoch) bounds) returns (uint96)'),
 ] as const
 const confirmed: Hex = `0x${'1'.repeat(64)}`
 function fixture() {
@@ -110,7 +110,7 @@ test('security pool lifecycle needs only REP approval, deposit and bounded acqui
 	if (third === undefined) throw new Error('Missing acquisition')
 	expect(decodeFunctionData({ abi, data: third.data })).toMatchObject({
 		functionName: 'takeOverWithBounds',
-		args: [1n, 17_142_857_142_857_142_858n, (11_999_978_424_657_534_244n * 99n) / 100n, 15_000_021_575_342_465_758n, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n }],
+		args: [1n, 17_142_857_142_857_142_858n, (11_999_978_424_657_534_244n * 99n) / 100n, 15_000_021_575_342_465_758n, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, minimumHealthBps: 15_000n, expectedAcceptedPriceEpoch: 3n }],
 	})
 	expect(fixtureValue.calls).toHaveLength(3)
 })
@@ -118,9 +118,9 @@ test('security pool lifecycle needs only REP approval, deposit and bounded acqui
 test('post-approval revalidation rejects deteriorated collateral, stale price epoch, or policy changes before signing', async () => {
 	const changed = fixture()
 	changed.setMutation(() => {
-		changed.observation.snapshot.ownerAccount.targetHealthFactorBps = 10_000n
+		changed.observation.snapshot.conservativePrice *= 2n
 	})
-	await expect(changed.run()).rejects.toThrow('health target')
+	await expect(changed.run()).rejects.toThrow('exposure changed before submission')
 	expect(changed.calls).toHaveLength(0)
 	const epoch = fixture()
 	epoch.setMutation(() => {
@@ -153,7 +153,7 @@ test('post-approval revalidation rejects deteriorated collateral, stale price ep
 test('ordinary security pool opportunity drift is classified for retry without submission', async () => {
 	const changed = fixture()
 	changed.setMutation(() => {
-		changed.observation.snapshot.ownerAccount.targetHealthFactorBps = 10_000n
+		changed.observation.snapshot.conservativePrice *= 2n
 	})
 	const error = await changed.run().then(
 		() => undefined,
@@ -236,7 +236,7 @@ test('virtual winner takeover uses the bid API and rejects materialization or id
 	if (call === undefined) throw new Error('Missing auction takeover')
 	expect(decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: call.data })).toMatchObject({
 		functionName: 'takeOverRepairAuctionBid',
-		args: [44n, 17_142_857_142_857_142_858n, (11_999_978_424_657_534_244n * 99n) / 100n, 100n * unit, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n }],
+		args: [44n, 17_142_857_142_857_142_858n, (11_999_978_424_657_534_244n * 99n) / 100n, 100n * unit, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, minimumHealthBps: 15_000n, expectedAcceptedPriceEpoch: 3n }],
 	})
 	expect(call.label).toContain('auction bid 44')
 	delete position.auctionTarget

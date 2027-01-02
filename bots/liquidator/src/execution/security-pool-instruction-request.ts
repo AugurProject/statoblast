@@ -9,8 +9,7 @@ import {
 	quoteSecurityPoolAuctionBid,
 	buildSecurityPoolAuctionRefundRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,
-	buildSecurityPoolCapitalDepositAndSetHealthRequest,
-	buildSecurityPoolCapitalSetHealthRequest,
+	buildSecurityPoolCapitalDepositRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
 	buildSecurityPoolCapitalWithdrawPrincipalRequest,
 	loadSecurityPoolAuctionSnapshot,
@@ -99,12 +98,10 @@ async function capitalInstructionRequest(context: Context, instruction: CapitalI
 				throw new SecurityPoolOpportunityExpired('Capital funding exceeds exposure or wallet reserve limits')
 			const allowance = await client.readContract({ address: snapshot.repToken, abi: erc20Abi, functionName: 'allowance', args: [owner, snapshot.underwriterLedger], blockNumber })
 			if (allowance < instruction.amountAttoRep) return { completes: false, request: { account: owner, to: snapshot.repToken, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [snapshot.underwriterLedger, instruction.amountAttoRep] }) } }
-			return { completes: true, request: buildSecurityPoolCapitalDepositAndSetHealthRequest({ ...base, amountAttoRep: instruction.amountAttoRep, targetHealthFactorBps: instruction.targetHealthFactorBps }) }
+			return { completes: true, request: buildSecurityPoolCapitalDepositRequest({ ...base, amountAttoRep: instruction.amountAttoRep }) }
 		}
 		case 'capital-earnings':
 			return { completes: true, request: buildSecurityPoolCapitalClaimEarningsRequest(base) }
-		case 'capital-health':
-			return { completes: true, request: buildSecurityPoolCapitalSetHealthRequest({ ...base, targetHealthFactorBps: instruction.targetHealthFactorBps }) }
 		case 'capital-reduce':
 			if (instruction.commitmentRawCollateral > snapshot.ownerCommitmentRawCollateral) throw new Error('Capital reduction cannot increase commitment')
 			return { completes: true, request: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: instruction.commitmentRawCollateral }) }

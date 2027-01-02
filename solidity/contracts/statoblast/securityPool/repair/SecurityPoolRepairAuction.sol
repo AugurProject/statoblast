@@ -145,7 +145,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	}
 
 	/// @notice Pay collateral upfront and bid the least REP per lot to accept, a positive grid multiple up to the auction's maximum.
-	/// Winning lots join the bidder's account, whose owner may choose a higher health target afterward.
+	/// Winning lots join the bidder's account.
 	/// Bids require at least one lot and an open auction, strictly before `closesAt`.
 	function submitBid(uint256 lots, uint256 minimumAttoRepPerLot, uint256 maximumCash, uint256 deadline) external nonReentrant returns (uint256 bidId) {
 		SecurityPoolUtils.checkDeadline(deadline);

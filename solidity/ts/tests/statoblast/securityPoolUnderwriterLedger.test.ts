@@ -1,6 +1,6 @@
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
-import { decodeEventLog, parseAbi, toEventSelector } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, toEventSelector } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as artifact } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
@@ -13,33 +13,7 @@ const keeper = 2
 
 describe('Statoblast: individual shared-custody capital', () => {
 	const f = useCapitalTestFixture(E, { priceDurationSeconds: 100_000n, funded: true })
-	const {
-		getAnvilWindowEthereum,
-		client,
-		timestamp,
-		price,
-		priceError,
-		demand,
-		fundFees,
-		owner,
-		position,
-		ownerCollateral,
-		requiredRep,
-		liquidationStarted,
-		liquidationTerms,
-		readLedger,
-		totals,
-		repBalance,
-		deposit,
-		withdraw,
-		setCommitment,
-		authorize,
-		setHealthTarget,
-		settleFreeCut,
-		tryExecuteReduction,
-		checkpoint,
-		takeOver,
-	} = f
+	const { getAnvilWindowEthereum, client, timestamp, price, priceError, demand, fundFees, owner, position, ownerCollateral, requiredRep, liquidationStarted, liquidationTerms, readLedger, totals, repBalance, deposit, withdraw, setCommitment, authorize, settleFreeCut, tryExecuteReduction, checkpoint, takeOver } = f
 	// Start below one REP per collateral to exercise a later adverse report.
 	const salePrice = (3n * E) / 5n
 	const sellBeforeDecline = async (amount: bigint) => {
@@ -250,25 +224,11 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await expect(withdraw(alice, E)).rejects.toThrow('Capital universe inactive')
 	})
 
-	test('records a standalone change to the authorized owner health target (#1418)', async () => {
-		await deposit(alice, 200n * E)
-		const setTarget = (target: bigint) => setHealthTarget(alice, target)
-		await setTarget(15_000n)
-		await authorize(alice, 100n * E)
-		const receipt = await client().getTransactionReceipt({ hash: await setTarget(12_000n) })
-		expect((await owner(alice)).targetHealthFactorBps).toBe(12_000n)
-		const [event] = parseAbi(['event HealthTargetSet(address indexed owner, uint256 targetHealthFactorBps)'])
-		if (event === undefined) throw new Error('Missing health target event ABI')
-		const abi = [event]
-		expect(receipt.logs.filter(log => log.topics[0] === toEventSelector(event)).map(log => decodeEventLog({ abi, topics: log.topics, data: log.data }).args)).toEqual([{ owner: client(alice).account.address, targetHealthFactorBps: 12_000n }])
-	})
-
-	test('personal health targets and exact principal survive other owners entering and leaving', async () => {
-		await deposit(alice, 110n * E)
+	test('exact principal survives other owners entering and leaving', async () => {
+		await deposit(alice, 104n * E)
 		await deposit(bob, 400n * E)
-		await setHealthTarget(alice, 12_000n)
-		await expect(authorize(alice, 100n * E)).rejects.toThrow('Chosen health target unmet')
-		await deposit(alice, 16n * E)
+		await expect(authorize(alice, 100n * E)).rejects.toThrow('Owner collateral too low')
+		await deposit(alice, 22n * E)
 		const a = await authorize(alice, 100n * E)
 		await deposit(alice, 74n * E)
 		const b = await authorize(bob, 100n * E)
@@ -289,7 +249,6 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(started).toBeGreaterThan(0n)
 		const rescue = (await requiredRep(100n * E)) - 105n * E
 		expect(rescue).toBeGreaterThan(0n)
-		await expect(writeContractAndWait(client(alice), () => client(alice).writeContract({ ...f.capital, functionName: 'depositAndSetHealthTarget', args: [rescue - 1n, 12_000n] }))).rejects.toThrow('Chosen health target unmet')
 		// One unit short leaves liquidation and its clock running, before and after expiry.
 		await deposit(alice, rescue - 2n)
 		expect(await liquidationStarted(id)).toBe(started)
@@ -319,15 +278,13 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect((await position(id)).rep).toBe(0n)
 	})
 
-	test('an expired price restores backing but cannot raise the health target', async () => {
+	test('a deposit restores full backing after the price expires', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await sellBeforeDecline(100n * E)
 		await price(2n * E, 20n)
 		await getAnvilWindowEthereum().advanceTime(21n)
-		const recover = (target: bigint) => writeContractAndWait(client(alice), () => client(alice).writeContract({ ...f.capital, functionName: 'depositAndSetHealthTarget', args: [200n * E, target] }))
-		await expect(recover(12_000n)).rejects.toThrow('Capital price stale')
-		await recover(10_000n)
+		await deposit(alice, 200n * E)
 		expect((await position(id)).rep).toBe(305n * E)
 		expect(await liquidationStarted(id)).toBe(0n)
 	})
@@ -474,18 +431,17 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await position(source)).toMatchObject({ rep: (105n * E) / 2n, commitment: 50n * E, queued: false })
 	})
 
-	test('a takeover into an existing receiver requires its entire chosen health target without pledging new principal', async () => {
+	test('a takeover into an existing receiver requires its minimum health without pledging new principal', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(bob, 210n * E)
 		await deposit(keeper, 210n * E)
-		await setHealthTarget(keeper, 15_000n)
 		const source = await authorize(alice, 100n * E)
 		await authorize(bob, 100n * E)
 		const receiver = await authorize(keeper, 100n * E)
 		await sellBeforeDecline(300n * E)
 		await price(2n * E)
 		await getAnvilWindowEthereum().advanceTime(7201n)
-		const takeover = (maximumOwn: bigint) => takeOver(keeper, source, 50n * E, 0n, maximumOwn)
+		const takeover = (maximumOwn: bigint) => takeOver(keeper, source, 50n * E, 0n, maximumOwn, 15_000n)
 		await expect(takeover(0n)).rejects.toThrow('Receiver collateral insufficient')
 		expect((await position(receiver)).rep).toBe(210n * E)
 		await deposit(keeper, 210n * E - 1n)
@@ -507,7 +463,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const previousStart = await liquidationStarted(id)
 		expect(previousStart).toBeGreaterThan(0n)
 		await price(2n * E)
-		await expect(authorize(alice, 100n * E)).rejects.toThrow('Chosen health target unmet')
+		await expect(authorize(alice, 100n * E)).rejects.toThrow('Owner collateral too low')
 		await getAnvilWindowEthereum().advanceTime(3601n)
 		await price(2n * E)
 		const nextStart = await liquidationStarted(id)

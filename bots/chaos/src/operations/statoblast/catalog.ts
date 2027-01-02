@@ -1,4 +1,4 @@
-import { capitalAction, capitalPolicy, depositCapital } from './capital.ts'
+import { capitalAction, depositCapital, setCapitalCommitment } from './capital.ts'
 import type { OperationDefinition } from '../types.ts'
 
 import { checkpointDefinition, deployPool } from './vaults.ts'
@@ -23,8 +23,7 @@ export const STATOBLAST_OPERATIONS: readonly OperationDefinition[] = [
 	checkpointDefinition('collateral'),
 	checkpointDefinition('fees'),
 	depositCapital,
-	capitalPolicy('commitment'),
-	capitalPolicy('health'),
+	setCapitalCommitment,
 	capitalAction('reduce-to-zero'),
 	capitalAction('try-execute-reduction'),
 	capitalAction('claim'),

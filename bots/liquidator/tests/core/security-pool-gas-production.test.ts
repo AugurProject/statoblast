@@ -40,7 +40,7 @@ describe('security pool operator production gas execution', () => {
 		await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'finishImport', args: [1280n * E] }))
 		await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'mint', args: [account.address, 1000n * E] }))
 		await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.token, functionName: 'approve', args: [fixture.capital.address, 1000n * E] }))
-		await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.capital, functionName: 'depositAndSetHealthTarget', args: [100n * E, 15_000n] }))
+		await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.capital, functionName: 'deposit', args: [100n * E] }))
 		for (let epoch = 0; epoch < 6; epoch++) {
 			await fixture.price(epoch % 2 === 0 ? E : 4n * E + (64n * 10n ** 12n) / (21n * BigInt(epoch + 1)))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'fundFees', value: 64n * E }))
@@ -201,13 +201,13 @@ describe('atomic unbacked commitment removal and security pool takeover', () => 
 			await ethereum.setBalance(account.address, 100n * E)
 			const buyer = createWriteClient(ethereum, BigInt(account.address))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'beginImport' }))
-			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'importChoice', args: [sender.account.address, { rep: 105n * E, commitment: 100n * E, targetCommitment: reductionTarget === 0n ? 100n * E : reductionTarget }, 10_000n] }))
+			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'importChoice', args: [sender.account.address, { rep: 105n * E, commitment: 100n * E, targetCommitment: reductionTarget === 0n ? 100n * E : reductionTarget }] }))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'mint', args: [fixture.capital.address, 105n * E] }))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'finishImport', args: [90n * E] }))
 			await fixture.price(2n * E)
 			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'mint', args: [account.address, 201n * E] }))
 			await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.token, functionName: 'approve', args: [fixture.capital.address, 200n * E] }))
-			await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.capital, functionName: 'depositAndSetHealthTarget', args: [200n * E, 15_000n] }))
+			await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.capital, functionName: 'deposit', args: [200n * E] }))
 			await fixture.price(2n * E)
 			await ethereum.advanceTime(7201n)
 			const wallet = createWalletClient({ account, chain: mainnet, transport: custom(ethereum) })
@@ -284,7 +284,6 @@ describe('direct takeover against a holding-fee security pool', () => {
 		await fixture.refreshPrice(fixture.base.questionId, (3n * E) / 5n)
 		await fixture.mint(90n * E)
 		await fixture.deposit(900n * E, buyer)
-		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
 		await fixture.refreshPrice(fixture.base.questionId, 3n * E)
 		const settings = securityPoolSettings()
 		settings.runtime.execute = true
@@ -346,7 +345,6 @@ for (const annualFeeBps of [100n, 1_000n])
 			await fixture.mint(95n * E)
 			// Enough principal for a partial, but not for the full repair.
 			await fixture.deposit(100n * E, buyer)
-			await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
 			await fixture.refreshPrice(fixture.base.questionId, (15n * E) / 10n)
 			await fixture.base.mockWindow.advanceTime(24n)
 			const settings = securityPoolSettings()
@@ -407,7 +405,6 @@ describe('takeover planning when a question becomes final after the last accepte
 		await fixture.deposit(await admin.readContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'requiredRep', args: [100n * E, 20_000n] }), victim)
 		await fixture.authorize(100n * E, victim)
 		await fixture.deposit(1_500n * E, buyer)
-		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
 		await fixture.mint(finalCash, fixture.base.questionId)
 		await fixture.mint(liveCash, fixture.secondQuestionId)
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 10n)
@@ -442,13 +439,7 @@ describe('takeover planning when a question becomes final after the last accepte
 			buyer.writeContract({
 				...ledger,
 				functionName: 'takeOverWithBounds',
-				args: [
-					positionId,
-					plan.requestedCommitment ?? plan.commitment,
-					plan.minimumTakeoverReward,
-					plan.maximumOwnAttoRep,
-					{ maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch },
-				],
+				args: [positionId, plan.requestedCommitment ?? plan.commitment, plan.minimumTakeoverReward, plan.maximumOwnAttoRep, { maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, minimumHealthBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch }],
 			}),
 		)
 		const { positionId: received } = await buyer.readContract({ ...ledger, functionName: 'ownerAccount', args: [buyer.account.address] })
@@ -466,7 +457,6 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 		await fixture.mint((245n * E) / 100n)
 		// Enough principal to restore the source, but not to take its whole commitment.
 		await fixture.deposit(5n * E, buyer)
-		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
 		await fixture.refreshPrice(fixture.base.questionId, (15n * E) / 10n)
 		await fixture.base.mockWindow.advanceTime(7_200n)
 		const settings = securityPoolSettings()
@@ -496,7 +486,7 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 				abi: securityPoolUnderwriterLedgerAbi,
 				address: fixture.underwriterLedger,
 				functionName: 'takeOverWithBounds',
-				args: [1n, plan.commitment, plan.minimumTakeoverReward, plan.maximumOwnAttoRep, { maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch }],
+				args: [1n, plan.commitment, plan.minimumTakeoverReward, plan.maximumOwnAttoRep, { maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, minimumHealthBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch }],
 			}),
 		)
 		const after = await observe()

@@ -24,7 +24,6 @@ type Bid = { id: bigint; bidder: WriteClient }
 const bestPrice = 5n * unit
 const tiedPrice = 6n * unit
 const losingPrice = 50n * unit
-const health = 12_000n
 const bookSizes = [8, 256] as const
 // Branch closing, the first branch choice and branch starting deploy child modules.
 const branchTransactions = new Set(['fork: start the branch with a repair auction', 'close: activate branch and install the auction position', 'fork: winner chooses a branch', 'fork: start the chosen branch'])
@@ -73,7 +72,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		'stale price: permissionless ledger checkpoint',
 		'stale price: first earnings claim by a winner',
 		'stale price: second claim',
-		'stale price failure: raise the health target',
+		'stale price failure: raise the commitment',
 		'stale price failure: withdraw pledged principal',
 		'reduction: incumbent releases all spare capacity',
 		'liquidation: keeper deposits principal',
@@ -136,7 +135,6 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 			return { id, bidder }
 		}
 		// Owner operations are ordinary capital calls from the bidder's own wallet.
-		const setTarget = (label: string, client: WriteClient, target = health) => gasOf(label, client, () => client.writeContract({ ...capital, functionName: 'setHealthTarget', args: [target] }))
 		const setOwnCommitment = (label: string, client: WriteClient, commitment: bigint) => gasOf(label, client, () => client.writeContract({ ...capital, functionName: 'setCommitment', args: [commitment] }))
 		// Anvil consumes a snapshot on revert; restoring re-arms the same point.
 		const snapshot = async (): Promise<{ id: string }> => ({ id: await mock.anvilSnapshot() })
@@ -228,16 +226,16 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 
 		// Claims: bidders claim bids explicitly; ordinary owner operations never move lots.
 		const claimBids = (label: string, client: WriteClient, ids: bigint[]) => gasOf(label, client, () => client.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [ids] }))
-		await setTarget('owner: operation by an account that never bid', stranger)
+		await claim('owner: operation by an account that never bid', stranger)
 		await claimBids('claim: bidder claims its winning bid', other, [winner.id])
 		expect(await positionIdOf(other.account.address)).not.toBe(0n)
 		await claimBids('claim: repeated claim of the same bid', other, [winner.id])
 		await claimBids('claim: a bid that won nothing', other, [loser.id])
-		const firstOwnerOperation = await setTarget('owner: first operation after claiming', other)
-		const secondOwnerOperation = await setTarget('owner: second operation', other)
+		const firstOwnerOperation = await claim('owner: first operation after claiming', other)
+		const secondOwnerOperation = await claim('owner: second operation', other)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...token, functionName: 'transfer', args: [other.account.address, 20n * unit] }))
 		await approveToken(other, context.token, context.capital)
-		await gasOf('owner: deposit principal after claiming', other, () => other.writeContract({ ...capital, functionName: 'depositAndSetHealthTarget', args: [unit, health] }))
+		await gasOf('owner: deposit principal after claiming', other, () => other.writeContract({ ...capital, functionName: 'deposit', args: [unit] }))
 		await gasOf('owner: withdraw principal', other, () => other.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [unit, other.account.address] }))
 		await revertedGasOf('owner failure: operation that reverts in the ledger', other, context.capital, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [1_000n * unit, other.account.address] }))
 		await restore(finalized)
@@ -273,7 +271,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		await gasOf('stale price: permissionless ledger checkpoint', stranger, () => stranger.writeContract({ ...capital, functionName: 'checkpoint' }))
 		await claim('stale price: first earnings claim by a winner', other)
 		await claim('stale price: second claim', other)
-		await revertedGasOf('stale price failure: raise the health target', other, context.capital, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [health + 1n] }))
+		await revertedGasOf('stale price failure: raise the commitment', other, context.capital, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setCommitment', args: [1_000n * unit] }))
 		await revertedGasOf('stale price failure: withdraw pledged principal', other, context.capital, withdrawPrincipalData(unit, other.account.address))
 		await restore(finalized)
 
@@ -307,7 +305,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		const liquidationTerms = await owner.readContract({ abi: indexArtifact.abi, address: context.index, functionName: 'liquidationTerms', args: [await positionIdOf(other.account.address)] })
 		await setOwnCommitment('liquidation: winner exit queues during a shortage', other, 0n)
 		await restore(liquidation)
-		const takeoverBounds = { maximumOwnerPrincipal: 1_000n * unit, maximumOwnerCommitment: 10n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: acceptedPriceEpoch }
+		const takeoverBounds = { maximumOwnerPrincipal: 1_000n * unit, maximumOwnerCommitment: 10n * unit, minimumHealthBps: 10_000n, expectedAcceptedPriceEpoch: acceptedPriceEpoch }
 		const winnerCommitment = (await repairAuctionPositionOf(owner, context.capital, winner.id)).commitment
 		await revertedGasOf('liquidation failure: takeover rejected by bounds', keeper, context.capital, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, winnerCommitment, 0n, 600n * unit, { ...takeoverBounds, maximumOwnerPrincipal: 1n }] }))
 		const winnerPosition = await repairAuctionPositionOf(owner, context.capital, winner.id)

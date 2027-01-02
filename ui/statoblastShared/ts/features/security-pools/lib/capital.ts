@@ -4,34 +4,19 @@ import { minimumSecurityPoolHealthFactorBps, securityPoolSafetyBufferBps, type S
 
 const ceilDivide = (value: bigint, divisor: bigint) => (value + divisor - 1n) / divisor
 
-export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapitalSnapshot, 'conservativePrice' | 'securityMultiplierBps'> & { ownerAccount: Pick<SecurityPoolCapitalSnapshot['ownerAccount'], 'targetHealthFactorBps'> }, commitment: bigint, targetHealthFactorBps?: bigint) {
-	const price = snapshot.conservativePrice
-	const health = targetHealthFactorBps ?? (snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps)
-	const value = ceilDivide(commitment * price, 10n ** 18n)
+export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapitalSnapshot, 'conservativePrice' | 'securityMultiplierBps'>, commitment: bigint, healthBps = minimumSecurityPoolHealthFactorBps) {
+	const value = ceilDivide(commitment * snapshot.conservativePrice, 10n ** 18n)
 	const backing = ceilDivide(value * snapshot.securityMultiplierBps, 10_000n)
-	return ceilDivide(backing * health, 10_000n)
+	return ceilDivide(backing * healthBps, 10_000n)
 }
 
 /** Reverse the contract's nested upward rounding, preserving the exact maximum. */
-export function maximumSecurityPoolCommitment(snapshot: Pick<SecurityPoolCapitalSnapshot, 'conservativePrice' | 'securityMultiplierBps' | 'ownerPrincipalAttoRep'>, health: bigint | undefined) {
+export function maximumSecurityPoolCommitment(snapshot: Pick<SecurityPoolCapitalSnapshot, 'conservativePrice' | 'securityMultiplierBps' | 'ownerPrincipalAttoRep'>) {
 	const price = snapshot.conservativePrice
-	if (health === undefined || health < minimumSecurityPoolHealthFactorBps || health >= 1n << 256n || price <= 0n || snapshot.securityMultiplierBps <= 0n) return undefined
-	const backing = (snapshot.ownerPrincipalAttoRep * 10_000n) / health
-	const value = (backing * 10_000n) / snapshot.securityMultiplierBps
+	if (price <= 0n || snapshot.securityMultiplierBps <= 0n) return undefined
+	const value = (snapshot.ownerPrincipalAttoRep * 10_000n) / snapshot.securityMultiplierBps
 	const capacity = (value * 10n ** 18n) / price
 	return capacity < 1n << 256n ? capacity : (1n << 256n) - 1n
-}
-
-export function capitalHealthReason(snapshot: SecurityPoolCapitalSnapshot, health: bigint | undefined, additionalRep = 0n) {
-	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return copy.healthChangesClosed
-	if (health === undefined || health < minimumSecurityPoolHealthFactorBps) return copy.healthTargetMinimum
-	if (health >= 1n << 256n) return copy.healthTargetTooLarge
-	const saved = snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps
-	if (health <= saved || snapshot.ownerCommitmentRawCollateral === 0n) return undefined
-	if (!snapshot.priceValid) return copy.healthNeedsCurrentPrice
-	const pledged = snapshot.positions.find(position => position.commitment > 0n)?.rep ?? 0n
-	if (pledged + additionalRep < requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral, health)) return copy.healthNeedsMoreRep
-	return undefined
 }
 
 /** Commitment left after the free cut that a reduction request makes first, or undefined when it cuts nothing. */
@@ -65,19 +50,18 @@ export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot
 	if (active !== undefined && commitment < active.commitment) return copy.useReduceCommitment
 	const totalCommitment = snapshot.totalCommitmentRawCollateral - snapshot.ownerCommitmentRawCollateral + commitment
 	if (totalCommitment > snapshot.oracleExposureLimitRawCollateral || snapshot.demandRawCollateral > snapshot.oracleExposureLimitRawCollateral) return capital.priceForLargerCommitment
-	if (snapshot.ownerPrincipalAttoRep < requiredSecurityPoolCollateral(snapshot, commitment)) return copy.commitmentBelowHealthTarget
+	if (snapshot.ownerPrincipalAttoRep < requiredSecurityPoolCollateral(snapshot, commitment)) return copy.commitmentNeedsMoreRep
 	return undefined
 }
 
-/** REP that could leave after a change to an active position's commitment, target or pledge. `required` is what the target
- * needs. The pledge must also back the whole commitment after REP loses the safety buffer.
+/** REP that could leave after raising an active position's commitment. The pledge must still back the whole commitment
+ * after REP loses the safety buffer.
  */
-export function withdrawableAfterChange(snapshot: SecurityPoolCapitalSnapshot, commitment: bigint, principal: bigint, required: bigint) {
+export function withdrawableAfterIncrease(snapshot: SecurityPoolCapitalSnapshot, commitment: bigint) {
 	if (snapshot.healthyCommitmentRawCollateral + commitment - snapshot.ownerCommitmentRawCollateral < snapshot.demandRawCollateral) return 0n
 	const price = ceilDivide(snapshot.conservativePrice * 10_000n, 10_000n - securityPoolSafetyBufferBps)
-	const buffered = requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: price }, commitment, minimumSecurityPoolHealthFactorBps)
-	const kept = buffered > required ? buffered : required
-	return principal > kept ? principal - kept : 0n
+	const kept = requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: price }, commitment)
+	return snapshot.ownerPrincipalAttoRep > kept ? snapshot.ownerPrincipalAttoRep - kept : 0n
 }
 
 export function capitalWithdrawalReason(snapshot: SecurityPoolCapitalSnapshot, amount: bigint | undefined) {
@@ -95,13 +79,13 @@ export function capitalDepositReason(snapshot: Pick<SecurityPoolCapitalSnapshot,
 	return position !== undefined && position.liquidationTerms === undefined ? copy.liquidationActive : undefined
 }
 
-type RecoverySnapshot = Pick<SecurityPoolCapitalSnapshot, 'positions' | 'securityMultiplierBps' | 'ownerAccount'>
+type RecoverySnapshot = Pick<SecurityPoolCapitalSnapshot, 'positions' | 'securityMultiplierBps'>
 
 /** REP that would end the owner's liquidation at the last accepted price, or undefined outside liquidation. */
 function recoveryRep(snapshot: RecoverySnapshot) {
 	const position = snapshot.positions.find(item => item.liquidationStarted !== 0n)
 	if (position?.liquidationTerms === undefined) return undefined
-	const required = requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: position.liquidationTerms[1] }, position.commitment, minimumSecurityPoolHealthFactorBps)
+	const required = requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: position.liquidationTerms[1] }, position.commitment)
 	return required > position.rep ? required - position.rep : 0n
 }
 

@@ -10,7 +10,7 @@ const MINIMUM = 10n ** 15n
 
 describe('Statoblast: owner-set capital commitment', () => {
 	const f = useCapitalTestFixture((3n * E) / 5n, { priceDurationSeconds: 100_000n, funded: true })
-	const { getAnvilWindowEthereum, price, demand, position, liquidationStarted, totals, deposit, setCommitment, authorize, setHealthTarget, tryExecuteReduction } = f
+	const { getAnvilWindowEthereum, price, demand, position, liquidationStarted, totals, deposit, setCommitment, authorize, tryExecuteReduction } = f
 	const healthy = async () => (await totals()).healthy
 	const commit = async (provider: number, rep: bigint, commitment: bigint) => {
 		await deposit(provider, rep)
@@ -142,7 +142,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await price(2n * E, 100n)
 		await setCommitment(alice, 0n)
 		expect((await position(id)).queued).toBe(true)
-		await expect(setCommitment(alice, 101n * E)).rejects.toThrow('Chosen health target unmet')
+		await expect(setCommitment(alice, 101n * E)).rejects.toThrow('Owner collateral too low')
 		await getAnvilWindowEthereum().advanceTime(101n)
 		await expect(setCommitment(alice, 101n * E)).rejects.toThrow('Capital price stale')
 		const started = await liquidationStarted(id)
@@ -206,12 +206,11 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(account.targetCommitment).toBe(45n * E)
 	})
 
-	test('lowering never requires the saved health target', async () => {
-		await setHealthTarget(alice, 12_000n)
+	test('lowering never requires full backing', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await demand(100n * E)
 		await price(2n * E)
-		// The pledge now misses the target by far. No spare exists, so the whole exit waits instead of reverting.
+		// The pledge now covers half of the commitment. No spare exists, so the whole exit waits instead of reverting.
 		await setCommitment(alice, 0n)
 		expect((await position(id)).queued).toBe(true)
 		expect((await position(id)).commitment).toBe(100n * E)

@@ -4,7 +4,6 @@ import {
 	buildSecurityPoolAuctionBidRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
 	buildSecurityPoolCapitalDepositRequest,
-	buildSecurityPoolCapitalSetHealthRequest,
 	buildSecurityPoolForkChoiceRequest,
 	buildSecurityPoolForkStartRequest,
 	loadSecurityPoolAuctionSnapshot,
@@ -84,7 +83,6 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	await sendSecurityPoolTransaction(rivalClient, { account: rival, to: profile.genesisRepTokenAddress, data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [underwriterLedger, rivalRep] }), value: 0n }, auctionSetup.approveRivalRep)
 	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalDepositRequest({ owner: rival, underwriterLedger, amountAttoRep: rivalRep }), auctionSetup.depositRivalRep)
 	await reportStep(auctionSetup.repDeposited)
-	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalSetHealthRequest({ owner: rival, underwriterLedger, targetHealthFactorBps: 12_000n }), auctionSetup.rivalHealth)
 	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalSetCommitmentRequest({ owner: rival, underwriterLedger, commitment: 10n * unit }), auctionSetup.rivalCommitment)
 	await reportStep(auctionSetup.rivalFunded)
 

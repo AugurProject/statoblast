@@ -270,7 +270,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					await writeContractAndWait(keeper, () => keeper.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [capital, deposit] }))
 					await writeContractAndWait(keeper, () => keeper.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [deposit] }))
 					keeperDeposit += deposit
-					const { positionId: holderId, targetHealthFactorBps: target } = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })
+					const { positionId: holderId } = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })
 					const isolatedId = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'isolatedBidPosition', args: [bid.id] })
 					// The position that holds the bid now: its own, its owner's once claimed, or the shared one.
 					let source = auctionPositionId
@@ -279,10 +279,9 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					const bounds = {
 						maximumOwnerPrincipal: keeperDeposit + totalLots * repPerLot + principal,
 						maximumOwnerCommitment: totalLots * LOT,
-						expectedTargetHealthFactorBps: 10_000n,
+						minimumHealthBps: 10_000n,
 						expectedAcceptedPriceEpoch: await readLedgerPrice(caller, capital, 'epoch'),
 					}
-					expect(target === 0n || target === 10_000n).toBe(true)
 					let takeoverHash: Hex | undefined
 					const outcome = await reasonOf(async () => {
 						takeoverHash = await writeContractAndWait(keeper, () => keeper.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeOverRepairAuctionBid', args: [bid.id, bid.lots * LOT, 0n, keeperDeposit, bounds] }))
@@ -352,8 +351,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				if (holder.takenOver) continue
 				const owner = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })
 				const position = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [owner.positionId] })
-				if (position.rep !== lotsOf(holder) * repPerLot || position.commitment !== lotsOf(holder) * LOT - holder.removed || owner.freeAttoRep !== 0n || (owner.targetHealthFactorBps !== 0n && owner.targetHealthFactorBps !== 10_000n))
-					throw new Error(`bidder ${holder.address} holds rep ${position.rep} commitment ${position.commitment} free ${owner.freeAttoRep}: ${context()}`)
+				if (position.rep !== lotsOf(holder) * repPerLot || position.commitment !== lotsOf(holder) * LOT - holder.removed || owner.freeAttoRep !== 0n) throw new Error(`bidder ${holder.address} holds rep ${position.rep} commitment ${position.commitment} free ${owner.freeAttoRep}: ${context()}`)
 			}
 			await revert(saved)
 		})

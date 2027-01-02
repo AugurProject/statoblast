@@ -46,11 +46,11 @@
 				<h2>Security pools, question ledgers, shares, and vaults</h2>
 				<dl>
 					<dt id="security-pool">Security pool</dt>
-					<dd>A shared REP underwriter ledger and ERC-20 settlement system backing questions admitted by its configured policy. Owners retain individual commitments and health settings; questions have separate outcome shares and settlement balances. A security pool with one fixed question uses the same architecture as a security pool admitting many questions.</dd>
+					<dd>A shared REP underwriter ledger and ERC-20 settlement system backing questions admitted by its configured policy. Owners retain individual commitments; questions have separate outcome shares and settlement balances. A security pool with one fixed question uses the same architecture as a security pool admitting many questions.</dd>
 					<dt id="question-ledger">Question ledger</dt>
 					<dd>The security-pool-bound contract for one question in one universe. It exposes shares, local reporting and redemption; its security pool modules hold capital and settlement cash.</dd>
 					<dt id="underwriter-ledger">Underwriter ledger</dt>
-					<dd>The security pool module that records each owner’s REP principal, underwriting commitment, health target and earned income.</dd>
+					<dd>The security pool module that records each owner’s REP principal, underwriting commitment and earned income.</dd>
 					<dt id="claim-ledger">Claim ledger</dt>
 					<dd>The security pool module that records each question’s settlement collateral, outcome claims and fee stream.</dd>
 					<dt id="lineage">Lineage</dt>
@@ -72,11 +72,9 @@
 					<dt id="commitment-reduction">Commitment reduction</dt>
 					<dd>An owner’s request to lower their underwriting commitment to a target, or to zero for a full exit. A request that cannot complete immediately waits until the pool can spare all of it. Waiting requests have no order: any request that fits may complete first. Its owner can change or cancel it while it waits. A position with a waiting reduction cannot take over another.</dd>
 					<dt id="security-multiplier">Security multiplier</dt>
-					<dd>The security pool’s fixed protocol backing multiplier, expressed in basis points. Owners can select an additional personal health target; the two settings have different purposes.</dd>
+					<dd>The security pool’s fixed protocol backing multiplier, expressed in basis points.</dd>
 					<dt id="vault-health">Vault health</dt>
-					<dd>Whether an owner’s pledged principal covers its commitment at the protocol backing requirement and liquidation REP price. See <a href="../explanation/liquidations.html#capacity-and-health">liquidations</a>.</dd>
-					<dt id="health-factor">Health target</dt>
-					<dd>An owner-selected target of at least 100% relative to the protocol backing requirement. It constrains commitment changes and surplus withdrawals; falling below that target alone does not trigger liquidation.</dd>
+					<dd>An owner’s pledged principal as a share of the REP its commitment requires at the latest repair price. At 100%, the principal is exactly the required amount. Liquidation starts only when the principal also falls short at the liquidation price, which requires slightly less REP. See <a href="../explanation/liquidations.html#capacity-and-health">liquidations</a>.</dd>
 					<dt id="minting-capacity">Minting capacity</dt>
 					<dd>The additional settlement demand a security pool can support while keeping its <a href="../explanation/liquidations.html#safety-buffer">safety buffer</a>, measured from the <a href="./contracts/securitypoolfactory.html#purchase-capacity">last accepted conservative price</a>. Capacity is zero before the first accepted report and survives price expiry. See <a href="./contracts/questionledger.html#settlement-accounting">settlement accounting</a> for the purchase limits.</dd>
 					<dt id="utilization">Utilization</dt>
@@ -133,7 +131,7 @@
 					<dt id="target-vault">Target vault</dt>
 					<dd>The unhealthy vault whose underwriting commitment a liquidation reduces.</dd>
 					<dt id="receiver-vault">Receiver vault</dt>
-					<dd>The vault that receives transferred commitment and a <a href="#takeover-reward">takeover reward</a> taken from the target vault’s pledged REP, supplies the remaining backing and earns future fees. After the takeover, its pledged REP must back its whole resulting commitment at its health target. The reward stays pledged.</dd>
+					<dd>The vault that receives transferred commitment and a <a href="#takeover-reward">takeover reward</a> taken from the target vault’s pledged REP, supplies the remaining backing and earns future fees. After the takeover, its pledged REP must back its whole resulting commitment at the <a href="../explanation/liquidations.html#receiver-approvals">minimum health</a> it chose for that takeover. The reward stays pledged.</dd>
 					<dt id="takeover-reward">Takeover reward</dt>
 					<dd>REP a receiver vault gains by taking over distressed commitment. It comes from the <a href="#target-vault">target vault</a>’s pledged REP. The <a href="../explanation/liquidations.html#capacity-and-health">two-hour auction</a> limits the reward by both the pledge and the current REP shortfall. Part of the maximum can go to the <a href="../explanation/liquidations.html#reporter-fee">report’s sponsor</a> instead.</dd>
 					<dt id="liquidation-penalty">Liquidation penalty</dt>

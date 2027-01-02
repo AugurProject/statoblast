@@ -9,10 +9,6 @@ export const minimumSecurityPoolHealthFactorBps = 10_000n
 /** Fall in REP's value that new sales, pledge withdrawals and queued exits must leave the pool able to absorb. */
 export const securityPoolSafetyBufferBps = 2_000n
 
-function minimumHealthMessage() {
-	return `Health target must be at least ${formatUnits(minimumSecurityPoolHealthFactorBps, 2)}%.`
-}
-
 const abi = [
 	...capitalLensReadAbi,
 	...parseAbi([
@@ -32,26 +28,23 @@ const abi = [
 		'function claimLedger() view returns (address)',
 		'function minimumOutcomeExchangeRate() view returns (uint256)',
 		'function checkpoint()',
-		'function ownerAccount(address owner) view returns ((uint256 freeAttoRep,uint256 feesRawCollateral,uint256 targetHealthFactorBps,uint96 positionId) account)',
+		'function ownerAccount(address owner) view returns ((uint256 freeAttoRep,uint256 feesRawCollateral,uint96 positionId) account)',
 		'function accountOf(uint96 id) view returns ((address owner,bool queued,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 feesRawCollateral,uint256 targetCommitment) account)',
 		'function deposit(uint256 amount)',
-		'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 		'function withdrawPrincipal(uint256 amount,address recipient)',
-		'function setHealthTarget(uint256 targetHealthFactorBps)',
 		'function setCommitment(uint256 commitment) returns (uint96)',
 		'function tryExecuteReduction(uint96 id)',
 		'function settleFreeCut(uint96 id)',
 		'function claimEarnings(address recipient)',
-		'function takeOverBatch((uint96 positionId,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request)[] legs)',
-		'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) returns (uint96)',
-		'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) returns (uint96)',
+		'function takeOverBatch((uint96 positionId,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 minimumHealthBps,uint256 expectedAcceptedPriceEpoch) bounds) request)[] legs)',
+		'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 minimumHealthBps,uint256 expectedAcceptedPriceEpoch) bounds) returns (uint96)',
+		'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 minimumHealthBps,uint256 expectedAcceptedPriceEpoch) bounds) returns (uint96)',
 	]),
 ]
 
 type SecurityPoolCapitalOwner = {
 	freeAttoRep: bigint
 	feesRawCollateral: bigint
-	targetHealthFactorBps: bigint
 	positionId: bigint
 }
 type SecurityPoolReductionPreview = {
@@ -64,7 +57,7 @@ type SecurityPoolReductionPreview = {
 type SecurityPoolTakeoverBounds = {
 	maximumOwnerPrincipal: bigint
 	maximumOwnerCommitment: bigint
-	expectedTargetHealthFactorBps: bigint
+	minimumHealthBps: bigint
 	expectedAcceptedPriceEpoch: bigint
 }
 type SecurityPoolCapitalPosition = {
@@ -138,8 +131,8 @@ export type SecurityPoolCapitalSnapshot = {
 /**
  * Size a voluntary commitment increase to cover the pool's current backing gap.
  * Only suggest growth for an unencumbered, fully backed position or a new one.
- * This is a draft, not an authorization. Check REP funding, the saved health
- * target and any funded report against a fresh snapshot before submission.
+ * This is a draft, not an authorization. Check REP funding and any
+ * funded report against a fresh snapshot before submission.
  */
 export function securityPoolBackingOpportunity(snapshot: SecurityPoolCapitalSnapshot) {
 	if (!snapshot.priceValid || snapshot.conservativePrice === 0n || snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return undefined
@@ -161,10 +154,10 @@ function positive(value: unknown, label: string, bits = 256) {
 	if (decoded === 0n) throw new Error(`${label} must be positive.`)
 	return decoded
 }
-function healthTarget(value: unknown, label = 'Health target') {
-	const target = decodeUint(value, label)
-	if (target < minimumSecurityPoolHealthFactorBps) throw new Error(minimumHealthMessage())
-	return target
+function minimumHealth(value: unknown) {
+	const health = decodeUint(value, 'Minimum health')
+	if (health < minimumSecurityPoolHealthFactorBps) throw new Error(`Minimum health must be at least ${formatUnits(minimumSecurityPoolHealthFactorBps, 2)}%.`)
+	return health
 }
 function reductionStatus(value: unknown): SecurityPoolReductionPreview['status'] {
 	switch (value) {
@@ -191,11 +184,10 @@ function reductionPreview(value: unknown): SecurityPoolReductionPreview {
 	}
 }
 function ownerAccount(value: unknown): SecurityPoolCapitalOwner {
-	const [free, fees, health, id] = decodeFields(value, ['freeAttoRep', 'feesRawCollateral', 'targetHealthFactorBps', 'positionId'], 'Invalid capital accounting response.')
+	const [free, fees, id] = decodeFields(value, ['freeAttoRep', 'feesRawCollateral', 'positionId'], 'Invalid capital accounting response.')
 	return {
 		freeAttoRep: decodeUint(free, 'Free REP'),
 		feesRawCollateral: decodeUint(fees, 'Collateral earnings'),
-		targetHealthFactorBps: decodeUint(health, 'Health target'),
 		positionId: decodeUint(id, 'Position ID', 96),
 	}
 }
@@ -210,13 +202,6 @@ export function buildSecurityPoolCapitalDepositRequest(parameters: CapitalReques
 }
 export function buildSecurityPoolCapitalWithdrawPrincipalRequest(parameters: CapitalRequest & { amountAttoRep: bigint; recipient?: Address }) {
 	return request(parameters, 'withdrawPrincipal', [positive(parameters.amountAttoRep, 'REP withdrawal'), decodeAddress(parameters.recipient ?? parameters.owner, 'Recipient')])
-}
-export function buildSecurityPoolCapitalSetHealthRequest(parameters: CapitalRequest & { targetHealthFactorBps: bigint }) {
-	return request(parameters, 'setHealthTarget', [healthTarget(parameters.targetHealthFactorBps)])
-}
-export function buildSecurityPoolCapitalDepositAndSetHealthRequest(parameters: CapitalRequest & { amountAttoRep: bigint; targetHealthFactorBps: bigint }) {
-	const amountAttoRep = positive(parameters.amountAttoRep, 'REP deposit')
-	return request(parameters, 'depositAndSetHealthTarget', [amountAttoRep, healthTarget(parameters.targetHealthFactorBps)])
 }
 /**
  * Sets the owner's whole commitment. Raising or keeping it applies at once. Lowering can remove unbacked commitment
@@ -240,12 +225,11 @@ export type SecurityPoolTakeoverLeg = TakeoverTerms & { positionId: bigint }
 
 function takeoverTerms(parameters: TakeoverTerms) {
 	const bounds = parameters.bounds
-	const expectedTargetHealthFactorBps = healthTarget(bounds.expectedTargetHealthFactorBps, 'Expected health target')
 	return [
 		positive(parameters.commitment, 'Takeover commitment'),
 		decodeUint(parameters.minimumTakeoverReward, 'Minimum takeover reward'),
 		decodeUint(parameters.maximumOwnAttoRep, 'Maximum own REP'),
-		[decodeUint(bounds.maximumOwnerPrincipal, 'Maximum pledged REP'), decodeUint(bounds.maximumOwnerCommitment, 'Maximum owner commitment'), expectedTargetHealthFactorBps, decodeUint(bounds.expectedAcceptedPriceEpoch, 'Expected price update ID')],
+		[decodeUint(bounds.maximumOwnerPrincipal, 'Maximum pledged REP'), decodeUint(bounds.maximumOwnerCommitment, 'Maximum owner commitment'), minimumHealth(bounds.minimumHealthBps), decodeUint(bounds.expectedAcceptedPriceEpoch, 'Expected price update ID')],
 	] as const
 }
 
@@ -387,7 +371,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: {
 	if (decodeAddress(pool, 'Security pool') !== securityPool || decodeUint(poolUniverse, 'Universe ID', 256) !== universeId) throw new Error('Capital pool snapshot identity mismatch.')
 	const commitmentIndex = decodeAddress(indexValue, 'Pool capacity contract')
 
-	let account: SecurityPoolCapitalOwner = { freeAttoRep: 0n, feesRawCollateral: 0n, targetHealthFactorBps: 0n, positionId: 0n }
+	let account: SecurityPoolCapitalOwner = { freeAttoRep: 0n, feesRawCollateral: 0n, positionId: 0n }
 	let principal: unknown = 0n
 	let commitment: unknown = 0n
 	let withdrawable: unknown = 0n

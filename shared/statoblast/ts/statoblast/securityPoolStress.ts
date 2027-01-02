@@ -62,8 +62,7 @@ export function securityPoolPreventiveOpportunity(snapshot: SecurityPoolCapitalS
 	// contribution lost when the owner's support changes within that group.
 	const stressed = required(desired < suggestedCommitmentRawCollateral ? desired + 1n : desired, price)
 	const ownerFloor = required(suggestedCommitmentRawCollateral, conservativePrice)
-	const target = ceil(ownerFloor * max(10_000n, ownerAccount.targetHealthFactorBps), 10_000n)
-	const additionalAttoRep = depositOnly ? max(0n, stressed - pledged) : max(0n, max(stressed, target) - snapshot.ownerPrincipalAttoRep)
+	const additionalAttoRep = depositOnly ? max(0n, stressed - pledged) : max(0n, max(stressed, ownerFloor) - snapshot.ownerPrincipalAttoRep)
 	const requiresFundedReport = !depositOnly && snapshot.totalCommitmentRawCollateral + suggestedCommitmentRawCollateral - current > snapshot.oracleExposureLimitRawCollateral
 	return { suggestedCommitmentRawCollateral, additionalAttoRep, requiresFundedReport, depositOnly }
 }

@@ -2,7 +2,7 @@ import { capitalFixture } from '../support/security-pool-fixtures.ts'
 import { expect, test } from 'bun:test'
 import { decodeFunctionData } from '@zoltar/bot-shared/ethereum'
 import { securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
-import { capitalAction, capitalPolicy, depositCapital } from '../../src/operations/statoblast/capital.ts'
+import { capitalAction, depositCapital, setCapitalCommitment } from '../../src/operations/statoblast/capital.ts'
 import { address, planningOptionsFixture, snapshotFixture } from './fixture.ts'
 
 function fixture() {
@@ -14,7 +14,7 @@ function fixture() {
 	return { snapshot, capital, options: planningOptionsFixture() }
 }
 
-test('capital deposit targets the shared ledger and preserves the chosen health target', () => {
+test('capital deposit targets the shared ledger', () => {
 	const { snapshot, capital, options } = fixture()
 	const draft = depositCapital.buildPlan(snapshot, options)
 	if (draft === undefined) throw new Error('Missing capital deposit')
@@ -25,7 +25,6 @@ test('capital deposit targets the shared ledger and preserves the chosen health 
 	expect(decoded.functionName).toBe('deposit')
 	expect(decoded.args).toEqual([BigInt(String(draft.metadata['amountAttoRep']))])
 	expect(step.preflightCalls).toHaveLength(1)
-	expect(capital.targetHealthFactorBps).toBe('15000')
 })
 
 test('capital continuation keeps the original deposit and revokes its confirmed approval when the universe freezes', () => {
@@ -77,9 +76,9 @@ for (const [kind, method, args] of [
 	})
 }
 
-test('commitment changes respect owner health, protocol minimum, fresh prices and pending retirement', () => {
+test('commitment changes respect full backing, protocol minimum, fresh prices and pending retirement', () => {
 	const { snapshot, capital, options } = fixture()
-	const operation = capitalPolicy('commitment')
+	const operation = setCapitalCommitment
 	expect(operation.evaluate(snapshot, options).eligible).toBe(true)
 	expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentRawCollateral: 1n.toString() } }).eligible).toBe(false)
 	expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentRawCollateral: 1000000000000000000n.toString() } }).eligible).toBe(false)
@@ -95,19 +94,10 @@ test('a commitment plan sends only the new total', () => {
 	const { snapshot, capital, options } = fixture()
 	const target = 500_000_000_000_000n
 	expect(BigInt(capital.commitmentRawCollateral)).not.toBe(target)
-	const plan = capitalPolicy('commitment').buildPlan(snapshot, { ...options, operationInputs: { commitmentRawCollateral: target.toString() } })
+	const plan = setCapitalCommitment.buildPlan(snapshot, { ...options, operationInputs: { commitmentRawCollateral: target.toString() } })
 	const step = plan?.steps[0]
 	if (step === undefined) throw new Error('Missing commitment step')
 	expect(decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: step.data })).toEqual({ functionName: 'setCommitment', args: [target] })
-})
-
-test('owner can choose a lower voluntary health target without a fresh price', () => {
-	const { snapshot, capital, options } = fixture()
-	capital.priceValid = false
-	const operation = capitalPolicy('health')
-	expect(operation.evaluate(snapshot, { ...options, operationInputs: { healthFactorBps: '10000' } }).eligible).toBe(true)
-	expect(operation.evaluate(snapshot, { ...options, operationInputs: { healthFactorBps: '20000' } }).eligible).toBe(false)
-	expect(() => operation.evaluate(snapshot, { ...options, operationInputs: { healthFactorBps: '9999' } })).toThrow('outside')
 })
 
 test('forked capital still permits quoted free-principal withdrawals and earned fees', () => {
@@ -123,20 +113,14 @@ test('underwater owners can reduce commitment at a stale price', () => {
 	const { snapshot, capital, options } = fixture()
 	capital.priceValid = false
 	capital.principalAttoRep = '1'
-	expect(capitalPolicy('commitment').evaluate(snapshot, { ...options, operationInputs: { commitmentRawCollateral: 500000000000000n.toString() } }).eligible).toBe(true)
-})
-
-test('health increases cannot count already released principal as pledged collateral', () => {
-	const { snapshot, capital, options } = fixture()
-	capital.pledgedAttoRep = '1'
-	expect(capitalPolicy('health').evaluate(snapshot, { ...options, operationInputs: { healthFactorBps: '20000' } }).eligible).toBe(false)
+	expect(setCapitalCommitment.evaluate(snapshot, { ...options, operationInputs: { commitmentRawCollateral: 500000000000000n.toString() } }).eligible).toBe(true)
 })
 
 test('partial reduction must release at least the economic minimum even with stale pricing', () => {
 	const { snapshot, capital, options } = fixture()
 	capital.commitmentRawCollateral = '1000'
 	capital.minimumCommitmentRawCollateral = '100'
-	const operation = capitalPolicy('commitment')
+	const operation = setCapitalCommitment
 	for (const fresh of [true, false]) {
 		capital.priceValid = fresh
 		expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentRawCollateral: 950n.toString() } }).eligible).toBe(false)
@@ -155,7 +139,7 @@ test('automatic capital deposits can fund the minimum commitment instead of repe
 	const principal = BigInt(String(plan.metadata['amountAttoRep']))
 	expect(principal).toBeGreaterThanOrEqual(10n ** 15n)
 	capital.principalAttoRep = principal.toString()
-	expect(capitalPolicy('commitment').evaluate(snapshot, options).eligible).toBe(true)
+	expect(setCapitalCommitment.evaluate(snapshot, options).eligible).toBe(true)
 })
 
 for (const priceValid of [true, false]) {
@@ -180,7 +164,7 @@ for (const priceValid of [true, false]) {
 
 test('commitment increases reject the exact accepted-price expiry boundary', () => {
 	const { snapshot, capital, options } = fixture()
-	const operation = capitalPolicy('commitment')
+	const operation = setCapitalCommitment
 	const target = { ...options, operationInputs: { commitmentRawCollateral: 2000000000000000n.toString() } }
 	capital.priceValid = true
 	capital.priceValidUntil = (BigInt(snapshot.anchor.timestamp) + 1n).toString()

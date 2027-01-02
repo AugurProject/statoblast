@@ -9,16 +9,7 @@ import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/rend
 import { capitalSnapshot, owner, capital, unit } from './capitalFixture.js'
 import { capitalClient } from './capitalClient.js'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
-const abi = parseAbi([
-	'function approve(address spender,uint256 amount)',
-	'function deposit(uint256 amount)',
-	'function withdrawPrincipal(uint256 amount,address recipient)',
-	'function setCommitment(uint256 commitment)',
-	'function setHealthTarget(uint256 targetHealthFactorBps)',
-	'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
-	'function claimEarnings(address recipient)',
-	'function tryExecuteReduction(uint96 id)',
-])
+const abi = parseAbi(['function approve(address spender,uint256 amount)', 'function deposit(uint256 amount)', 'function withdrawPrincipal(uint256 amount,address recipient)', 'function setCommitment(uint256 commitment)', 'function claimEarnings(address recipient)', 'function tryExecuteReduction(uint96 id)'])
 async function setup(snapshot = capitalSnapshot()) {
 	const transport = capitalClient(snapshot)
 	transport.install()
@@ -76,7 +67,7 @@ test('stale prices block live-principal withdrawal and authorization while prese
 	const { hook, requests } = await setup(capitalSnapshot({ priceValid: false, withdrawableAttoRep: 0n }))
 	await act(() => {
 		hook.state().setCommitmentAmount('10')
-		hook.state().setWithdrawalAmount('4')
+		hook.state().setWithdrawalAmount('3')
 	})
 	expect(hook.state().authorizeReason).toContain('price')
 	expect(hook.state().withdrawReason).toContain('price')
@@ -97,70 +88,25 @@ test('authorizing backed capacity sends zero ETH without a separate funding acti
 	await request.validateBeforeSubmit?.()
 	expect(requests).toHaveLength(1)
 })
-test('raising a saved health target requires present collateral and a fresh price', async () => {
-	const { hook } = await setup()
-	await act(() => hook.state().setHealthPercent('150'))
-	expect(hook.state().healthReason).toContain('REP')
-	await hook.setProps({ snapshot: capitalSnapshot({ priceValid: false }) })
-	expect(hook.state().healthReason).toContain('price')
-	await act(() => hook.state().setHealthPercent('100'))
-	expect(hook.state().healthReason).toBeUndefined()
-})
-test('commitment starts at its saved amount, and lowering a target never sends authorization', async () => {
-	const { hook, requests } = await setup()
+test('commitment starts at its saved amount, and the maximum uses all REP at 100% health', async () => {
+	const base = capitalSnapshot()
+	const { hook, requests } = await setup({ ...base, ownerPrincipalAttoRep: 50n * unit, ownerAccount: { ...base.ownerAccount, freeAttoRep: 20n * unit } })
 	expect(hook.state().commitmentAmount).toBe('10')
-	expect(hook.state().targetCapacity).toBe(11_904_761_904_761_904_761n)
-	await act(() => hook.state().setHealthPercent('100'))
-	expect(hook.state().commitmentAmount).toBe('10')
-	await act(() => hook.state().useTargetCapacity())
-	expect(hook.state().commitmentAmount).toBe('14.285714285714285714')
-	expect(hook.state().authorizeReason).toContain('Save your health target')
-	await act(() => hook.state().setHealth())
-	expect(requests).toHaveLength(1)
-	const request = requests[0]
-	if (request === undefined) throw new Error('Missing target request')
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setHealthTarget', args: [10_000n] })
+	await act(() => hook.state().useMaximumCommitment())
+	expect(hook.state().commitmentAmount).toBe('23.809523809523809523')
+	expect(hook.state().authorizeReason).toBeUndefined()
+	await act(() => hook.state().setCommitmentAmount('23.809523809523809524'))
+	expect(hook.state().authorizeReason).toContain('REP')
+	expect(requests).toHaveLength(0)
 })
-test('an atomic target raise previews the collateral shortfall and keeps approval separate', async () => {
-	const { hook, requests, transport } = await setup()
-	await act(() => hook.state().setHealthPercent('150'))
-	expect(hook.state().targetShortfall).toBe((3n * unit) / 2n)
-	expect(hook.state().healthDepositAmount).toBe('')
-	await act(() => hook.state().setHealthDepositAmount('1.5'))
-	expect(hook.state().healthDepositReason).toContain('Approve')
-	await act(() => hook.state().approveHealthDeposit(2n * unit))
-	expect(requests).toHaveLength(1)
-	const funded = capitalSnapshot({ allowanceAttoRep: 2n * unit })
-	await hook.setProps({ snapshot: funded })
-	transport.setSnapshot(funded)
-	await act(() => hook.state().depositAndSetHealth())
-	expect(requests).toHaveLength(2)
-	const request = requests[1]
-	if (request === undefined) throw new Error('Missing atomic target request')
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'depositAndSetHealthTarget', args: [(3n * unit) / 2n, 15_000n] })
-	transport.setSnapshot({ ...funded, ownerPrincipalAttoRep: 32n * unit, positions: funded.positions.map(position => ({ ...position, rep: 32n * unit })), ownerAccount: { ...funded.ownerAccount, targetHealthFactorBps: 13_000n } })
-	await request.validateBeforeSubmit?.()
-	expect(request.readReviewRows?.()).toEqual([
-		{ label: 'Your REP deposited', value: '32 → 33.5 REP' },
-		{ label: 'Health target', value: '130% → 150%' },
-	])
-	transport.setSnapshot({ ...funded, allowanceAttoRep: unit })
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Approve REP')
-	transport.setSnapshot({ ...funded, priceValid: false })
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('price')
-})
-test('target-sized reduction sends a fixed residual without silently saving an unfunded target', async () => {
+test('a partial reduction sends a fixed residual', async () => {
 	const { hook, requests } = await setup()
-	await act(() => hook.state().setHealthPercent('200'))
-	expect(hook.state().healthReason).toContain('REP')
-	await act(() => hook.state().useTargetCapacity())
-	expect(hook.state().commitmentAmount).toBe('7.142857142857142857')
+	await act(() => hook.state().setCommitmentAmount('7.142857142857142857'))
 	await act(() => hook.state().reduceCommitment(1n))
 	expect(requests).toHaveLength(1)
 	const request = requests[0]
 	if (request === undefined) throw new Error('Missing partial reduction request')
 	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [7_142_857_142_857_142_857n] })
-	expect(request.reviewDescription).toContain('saved health target stays unchanged')
 	expect(request.reviewDescription).toContain('change or cancel the reduction while it waits')
 	expect(request.reviewDescription).toContain('Any commitment awaiting release stays active and can be liquidated.')
 	expect(request.reviewDescription).toContain('Reducing lowers your share of future fees.')
@@ -236,26 +182,7 @@ test('the reduction review promises no immediate removal during a shortage', asy
 	expect(requests[0]?.reviewDescription).not.toContain('at once')
 	expect(requests[0]?.reviewDescription).toContain('completes right away if there is enough free capacity for all of it. Otherwise all of it waits.')
 })
-test('target sizing suggests the exact commitment for a small reduction', async () => {
-	const { hook } = await setup()
-	await act(() => hook.state().setHealthPercent('150'))
-	await act(() => hook.state().useTargetCapacity())
-	expect(hook.state().commitmentAmount).toBe('9.523809523809523809')
-	expect(hook.state().positionReasons(1n).reduceCommitment).toBeUndefined()
-})
-test('idle REP sizes a commitment but cannot satisfy a live health raise', async () => {
-	const base = capitalSnapshot()
-	const snapshot = { ...base, ownerPrincipalAttoRep: 50n * unit, ownerAccount: { ...base.ownerAccount, freeAttoRep: 20n * unit } }
-	const { hook } = await setup(snapshot)
-	await act(() => hook.state().setHealthPercent('200'))
-	expect(hook.state().targetCapacity).toBe(11_904_761_904_761_904_761n)
-	expect(hook.state().healthReason).toContain('REP')
-	expect(hook.state().healthDepositAmount).toBe('')
-	expect(hook.state().targetShortfall).toBe(12n * unit)
-	await act(() => hook.state().useTargetCapacity())
-	expect(hook.state().commitmentAmount).toBe('11.904761904761904761')
-})
-test('personal health and exact commitment consent are rechecked after the review opens', async () => {
+test('the pledged REP and exact commitment consent are rechecked after the review opens', async () => {
 	const { hook, requests, transport } = await setup()
 	await act(() => {
 		hook.state().setCommitmentAmount('10')
@@ -266,8 +193,6 @@ test('personal health and exact commitment consent are rechecked after the revie
 	if (request === undefined) throw new Error('Missing authorization')
 	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [10n * unit] })
 	await request.validateBeforeSubmit?.()
-	transport.setSnapshot(capitalSnapshot({ ownerAccount: { ...capitalSnapshot().ownerAccount, targetHealthFactorBps: 15_000n } }))
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('health target changed')
 	transport.setSnapshot(capitalSnapshot({ ownerPrincipalAttoRep: 31n * unit }))
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('pledged REP changed')
 	const largerCommitment = capitalSnapshot({ ownerCommitmentRawCollateral: 12n * unit })
@@ -315,25 +240,16 @@ test('single owner position retains its queued reduction and account changes cle
 	expect(hook.state().depositAmount).toBe('')
 })
 
-test('approval refresh preserves health and commitment drafts until the concrete account or saved target changes', async () => {
+test('approval refresh preserves the commitment draft until the concrete account changes', async () => {
 	const { hook } = await setup()
 	await act(() => {
-		hook.state().setHealthPercent('150')
-		hook.state().setHealthDepositAmount('7')
 		hook.state().setCommitmentAmount('5')
 	})
 	await hook.setProps({ snapshot: undefined })
 	await hook.setProps({ snapshot: capitalSnapshot({ allowanceAttoRep: 7n * unit }) })
-	expect(hook.state().healthPercent).toBe('150')
-	expect(hook.state().healthDepositAmount).toBe('7')
 	expect(hook.state().commitmentAmount).toBe('5')
-	await act(() => hook.state().setHealthPercent('200'))
-	await hook.setProps({ snapshot: capitalSnapshot({ ownerAccount: { ...capitalSnapshot().ownerAccount, targetHealthFactorBps: 15_000n } }) })
-	expect(hook.state().healthPercent).toBe('150')
 	await hook.setProps({ snapshot: undefined })
 	await hook.setProps({ snapshot: capitalSnapshot({ chainId: 2 }) })
-	expect(hook.state().healthPercent).toBe('120')
-	expect(hook.state().healthDepositAmount).toBe('')
 	expect(hook.state().commitmentAmount).toBe('10')
 })
 
@@ -381,14 +297,14 @@ test('a reduction reviewed as ready is stopped if its capacity disappears before
 
 test('withdrawals use the on-chain allowance and recheck it before submission', async () => {
 	const { hook, requests, transport } = await setup()
-	await act(() => hook.state().setWithdrawalAmount('4'))
+	await act(() => hook.state().setWithdrawalAmount('3'))
 	expect(hook.state().withdrawReason).toBeUndefined()
 	await act(() => hook.state().withdraw())
 	const request = requests[0]
 	if (request === undefined) throw new Error('Withdrawal request missing')
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'withdrawPrincipal', args: [4n * unit, owner] })
+	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'withdrawPrincipal', args: [3n * unit, owner] })
 	await request.validateBeforeSubmit?.()
-	transport.setSnapshot(capitalSnapshot({ withdrawableAttoRep: 3n * unit }))
+	transport.setSnapshot(capitalSnapshot({ withdrawableAttoRep: 2n * unit }))
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('withdrawable REP')
 })
 
@@ -470,25 +386,18 @@ test('a liquidating position accepts a partial deposit and says that only a full
 	await act(() => hook.state().deposit())
 	expect(requests[0]?.reviewDescription).toContain('This deposit does not end liquidation')
 	expect(requests[0]?.reviewDescription).toContain('at least 1 REP')
-	await act(() => hook.state().setHealthDepositAmount('0.5'))
-	await act(() => hook.state().depositAndSetHealth())
-	expect(requests[1]?.reviewDescription).toContain('This deposit does not end liquidation')
 	await act(() => hook.state().setDepositAmount('1'))
 	expect(hook.state().depositReason).toBeUndefined()
 	expect(hook.state().depositNotice).toContain('ends liquidation')
 	await act(() => hook.state().deposit())
-	expect(requests[2]?.reviewDescription).toContain('ends liquidation')
-	expect(requests[2]?.reviewDescription).not.toContain('expired')
+	expect(requests[1]?.reviewDescription).toContain('ends liquidation')
+	expect(requests[1]?.reviewDescription).not.toContain('expired')
 })
 
 test('deposits outside liquidation carry no recovery notice', async () => {
 	const { hook, requests } = await setup(capitalSnapshot({ allowanceAttoRep: 100n * unit }))
-	await act(() => {
-		hook.state().setDepositAmount('1')
-		hook.state().setHealthDepositAmount('1')
-	})
+	await act(() => hook.state().setDepositAmount('1'))
 	expect(hook.state().depositNotice).toBeUndefined()
-	expect(hook.state().healthDepositNotice).toBeUndefined()
 	await act(() => hook.state().deposit())
 	expect(requests[0]?.reviewDescription).not.toContain('liquidation')
 })
@@ -528,33 +437,20 @@ test('a funded fill still allows a full deposit on the remaining commitment', as
 	expect(hook.state().depositReason).toBeUndefined()
 })
 
-test('an expired price still allows recovery deposits, but not a higher health target', async () => {
+test('an expired price still allows recovery deposits', async () => {
 	const { hook, requests, transport } = await setup(liquidating(false))
 	transport.setSnapshot(liquidating(false))
-	await act(() => {
-		hook.state().setDepositAmount('0.999999999999999999')
-		hook.state().setHealthDepositAmount('0.999999999999999999')
-	})
+	await act(() => hook.state().setDepositAmount('0.999999999999999999'))
 	expect(hook.state().depositReason).toBeUndefined()
-	expect(hook.state().healthDepositReason).toBeUndefined()
 	expect(hook.state().depositNotice).toContain('at least 1 REP')
 	expect(hook.state().depositNotice).toContain('price has expired')
-	expect(hook.state().healthDepositNotice).toContain('at least 1 REP')
-	await act(() => {
-		hook.state().setDepositAmount('1')
-		hook.state().setHealthDepositAmount('10')
-	})
+	await act(() => hook.state().setDepositAmount('1'))
 	expect(hook.state().depositReason).toBeUndefined()
-	expect(hook.state().healthDepositReason).toBeUndefined()
 	await act(() => hook.state().deposit())
 	const request = requests[0]
 	if (request?.validateBeforeSubmit === undefined) throw new Error('Deposit preflight missing')
 	expect(request.reviewDescription).toContain('price has expired')
 	await request.validateBeforeSubmit()
-	await act(() => hook.state().depositAndSetHealth())
-	expect(requests[1]?.reviewDescription).toContain('price has expired')
-	await act(() => hook.state().setHealthPercent('150'))
-	expect(hook.state().healthDepositReason).toContain('price')
 })
 
 test('a position that enters liquidation during review blocks an already planned deposit', async () => {
@@ -645,8 +541,6 @@ test('opting into the backing suggestion only edits the draft and rechecks the g
 	const { hook, requests, transport } = await setup(snapshot)
 	await act(() => hook.state().useSuggestedCommitment())
 	expect(hook.state().commitmentAmount).toBe('11')
-	expect(hook.state().healthPercent).toBe('120')
-	expect(hook.state().healthDepositAmount).toBe('')
 	expect(requests).toHaveLength(0)
 	await act(() => hook.state().authorize())
 	const transaction = requests[0]
@@ -670,6 +564,6 @@ test('suggested commitment preserves the report and REP funding gates', async ()
 	expect(hook.state().commitmentAmount).toBe('13')
 	expect(hook.state().authorizeReason).toContain('price report')
 	await hook.setProps({ snapshot: { ...snapshot, oracleExposureLimitRawCollateral: 23n * unit } })
-	expect(hook.state().authorizeReason).toContain('saved health target')
+	expect(hook.state().authorizeReason).toBeUndefined()
 	expect(requests).toHaveLength(0)
 })

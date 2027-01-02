@@ -37,7 +37,7 @@ test('a reverted price report expires only when its deadline, size or reporting 
 	const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)
 	if (account.signTransaction === undefined) throw new Error('Test signer unavailable')
 	const explain = async (overrides: Record<string, unknown> = {}, inclusionDeadline = 7_300n) => {
-		const request = { commitment: 1n, minimumReward: 0n, maximumOwnAttoRep: 1n, bounds: { maximumOwnerPrincipal: 1n, maximumOwnerCommitment: 1n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n } }
+		const request = { commitment: 1n, minimumReward: 0n, maximumOwnAttoRep: 1n, bounds: { maximumOwnerPrincipal: 1n, maximumOwnerCommitment: 1n, minimumHealthBps: 10_000n, expectedAcceptedPriceEpoch: 0n } }
 		const attached = { deadline: 9_000, minimumPrice: 3n, maximumPrice: 5n, takeovers: [{ positionId: 7n, gasLimit: 3_500_000, request }] }
 		const data = encodeFunctionData({ abi: sharedPoolPriceFeedAbi, functionName: 'requestSecurityPoolPriceWithTakeovers', args: [4n, 100n, 1n, inclusionDeadline, attached] })
 		const serializedTransaction = await account.signTransaction?.({ chainId: 1, data, gas: 1_000_000n, maxFeePerGas: 2n, maxPriorityFeePerGas: 1n, nonce: 0n, to: getAddress('0x0000000000000000000000000000000000000011'), value: 1n })

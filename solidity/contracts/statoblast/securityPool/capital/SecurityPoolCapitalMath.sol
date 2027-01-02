@@ -35,7 +35,7 @@ library SecurityPoolCapitalMath {
 
 	/// @dev Required backing in attoREP for `commitment` raw collateral token units at `price`
 	/// (attoREP per unit, scaled by SecurityPoolUtils.PRICE_PRECISION), security multiplier
-	/// `multiplierBps` and target health `healthBps`, both in basis points. Each conversion rounds up
+	/// `multiplierBps` and health `healthBps`, both in basis points. Each conversion rounds up
 	/// separately to avoid understating required backing; preserve these intermediate rounding
 	/// steps when changing the expression.
 	function requiredRepOf(uint256 commitment, uint256 price, uint256 multiplierBps, uint256 healthBps) internal pure returns (uint256) {

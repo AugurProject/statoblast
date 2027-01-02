@@ -43,8 +43,8 @@ export type PendingTransactionIntent = {
 	securityPoolFunding?: SecurityPoolFundingEffect | undefined
 	securityPoolInstruction?: InstructionIdentity | undefined
 	hash: Hex
-	/** What the transaction does to the operator's funds; `configuration` changes vault settings without moving tokens. */
-	kind: 'configuration' | 'deployment' | 'deposit' | 'fees' | 'liquidation' | 'migration' | 'withdrawal'
+	/** What the transaction does to the operator's funds. */
+	kind: 'deployment' | 'deposit' | 'fees' | 'liquidation' | 'migration' | 'withdrawal'
 	label: string
 	/** Renewable relay envelope deadline; not calldata validity. */
 	maxBlockNumber: bigint

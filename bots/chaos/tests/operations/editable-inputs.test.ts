@@ -48,7 +48,6 @@ function editableSnapshot() {
 }
 
 function build(id: string, values: Record<string, string>, snapshot = editableSnapshot()) {
-	if (id === 'statoblast.capital.set-health') values = { healthFactorBps: '16000', ...values }
 	const inputs: ManualInputs = Object.fromEntries(Object.entries(values).map(([key, value]): [string, ManualInput] => [key, { source: 'custom', value }]))
 	const operationInputs = resolveOperationInputs(id, inputs, snapshot)
 	const evaluated = evaluateOperationCatalog(snapshot, { ...options, operationInputs }, id)[0]
@@ -94,7 +93,7 @@ test('all catalog entries expose coverage and every supported field resolves fro
 	for (const snapshot of [baseline, initializing, deploying, forked, winning])
 		for (const definition of CHAOS_OPERATION_CATALOG) {
 			expect(operationInputCoverage(definition).length, definition.id).toBeGreaterThan(0)
-			const evaluated = evaluateOperationCatalog(snapshot, definition.id === 'statoblast.capital.set-health' ? { ...options, operationInputs: { healthFactorBps: '16000' } } : options, definition.id)[0]
+			const evaluated = evaluateOperationCatalog(snapshot, options, definition.id)[0]
 			if (evaluated?.plan === undefined) continue
 			for (const field of operationInputSchema(definition.id)) {
 				covered.add(definition.id)

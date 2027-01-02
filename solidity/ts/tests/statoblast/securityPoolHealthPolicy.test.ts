@@ -1,4 +1,3 @@
-import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
@@ -9,10 +8,9 @@ const keeper = 2
 
 describe('Statoblast: owner health policy', () => {
 	const f = useCapitalTestFixture(E, { priceDurationSeconds: 100_000n, funded: true })
-	const { getAnvilWindowEthereum, client, timestamp, price, demand, fundFees, owner, position, ownerCollateral, liquidationStarted, repBalance, deposit, withdraw, setCommitment, authorize, setHealthTarget, tryExecuteReduction, checkpoint, takeOver } = f
+	const { getAnvilWindowEthereum, client, timestamp, price, demand, fundFees, owner, position, ownerCollateral, liquidationStarted, deposit, withdraw, setCommitment, authorize, tryExecuteReduction, checkpoint, takeOver } = f
 
-	test('withdrawal quote preserves the saved target and excludes earned income', async () => {
-		await setHealthTarget(alice, 12_000n)
+	test('withdrawal quote excludes earned income', async () => {
 		await deposit(alice, 126n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(50n * E)
@@ -23,58 +21,29 @@ describe('Statoblast: owner health policy', () => {
 		expect(await ownerCollateral(alice)).toEqual({ principal: 126n * E, commitment: 100n * E, withdrawable: 0n })
 	})
 
-	test('withdrawals cannot cross the saved target even while above the protocol floor', async () => {
-		await setHealthTarget(alice, 14_000n)
+	test('an owner who keeps more than 100% health withdraws down to the safety buffer and no further', async () => {
 		await deposit(alice, 151n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(50n * E)
-		await expect(withdraw(alice, 4n * E + 1n)).rejects.toThrow('Owner collateral too low')
-		await withdraw(alice, 4n * E)
-		expect((await position(id)).rep).toBe(147n * E)
+		// 105 REP covers the commitment at the price. 131.25 REP covers it one 20% safety buffer beyond.
+		const floor = (525n * E) / 4n
+		expect(await ownerCollateral(alice)).toEqual({ principal: 151n * E, commitment: 100n * E, withdrawable: 151n * E - floor })
+		await expect(withdraw(alice, 151n * E - floor + 1n)).rejects.toThrow('Withdrawal uses safety buffer')
+		await withdraw(alice, 151n * E - floor)
+		expect((await position(id)).rep).toBe(floor)
+		await expect(withdraw(alice, 1n)).rejects.toThrow('Withdrawal uses safety buffer')
 	})
 
-	test('accepts the shared minimum health target and rejects one basis point below it', async () => {
-		await setHealthTarget(alice, minimumSecurityPoolHealthFactorBps)
-		expect((await owner(alice)).targetHealthFactorBps).toBe(minimumSecurityPoolHealthFactorBps)
-		await expect(setHealthTarget(alice, minimumSecurityPoolHealthFactorBps - 1n)).rejects.toThrow('Health below protocol floor')
-	})
-
-	test('a target raise requires adequate pledged principal and leaves the commitment unchanged', async () => {
-		await deposit(alice, 105n * E)
+	test('an owner raises the commitment to exactly 100% health and no further', async () => {
+		await deposit(alice, 105n * E - 1n)
+		await expect(authorize(alice, 100n * E)).rejects.toThrow('Owner collateral too low')
+		await deposit(alice, 1n)
 		const id = await authorize(alice, 100n * E)
-		await demand(50n * E)
-		await expect(setHealthTarget(alice, 12_000n)).rejects.toThrow('Chosen health target unmet')
+		// 126 REP is 120% health for 100 of commitment and 100% health for 120.
 		await deposit(alice, 21n * E)
-		await setHealthTarget(alice, 12_000n)
-		expect((await owner(alice)).targetHealthFactorBps).toBe(12_000n)
-		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 100n * E })
-	})
-
-	test('stale prices block target raises but permit lowering without expanding commitment', async () => {
-		await setHealthTarget(alice, 12_000n)
-		await deposit(alice, 200n * E)
-		const id = await authorize(alice, 100n * E)
-		await demand(100n * E)
-		await price(E, 5n)
-		await getAnvilWindowEthereum().advanceTime(6n)
-		await expect(setHealthTarget(alice, 13_000n)).rejects.toThrow('Capital price stale')
-		await setHealthTarget(alice, 11_000n)
-		await setHealthTarget(alice, 11_000n)
-		expect((await owner(alice)).targetHealthFactorBps).toBe(11_000n)
-		expect((await position(id)).commitment).toBe(100n * E)
-		await expect(setHealthTarget(alice, 9_999n)).rejects.toThrow('Health below protocol floor')
-	})
-
-	test('lowering a breached target remains possible without reducing or expanding live obligations', async () => {
-		await setHealthTarget(alice, 12_000n)
-		await deposit(alice, 126n * E)
-		const id = await authorize(alice, 100n * E)
-		await demand(50n * E)
-		await price(2n * E, 5n)
-		await getAnvilWindowEthereum().advanceTime(6n)
-		await setHealthTarget(alice, 11_000n)
-		expect((await owner(alice)).targetHealthFactorBps).toBe(11_000n)
-		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 100n * E })
+		await expect(authorize(alice, 120n * E + 1n)).rejects.toThrow('Owner collateral too low')
+		await authorize(alice, 120n * E)
+		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 120n * E })
 	})
 
 	test('an owner can cancel a pending reduction by setting the current commitment', async () => {
@@ -87,8 +56,7 @@ describe('Statoblast: owner health policy', () => {
 		expect(await position(id)).toMatchObject({ rep: 200n * E, commitment: 100n * E, targetCommitment: 0n, queued: false })
 	})
 
-	test('breaching the chosen buffer alone does not permit liquidation or keeper rewards', async () => {
-		await setHealthTarget(alice, 12_000n)
+	test('a price fall that leaves full backing permits no liquidation or keeper reward', async () => {
 		await deposit(alice, 126n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(50n * E)
@@ -97,36 +65,9 @@ describe('Statoblast: owner health policy', () => {
 		expect((await position(id)).commitment).toBe(100n * E)
 		expect(await liquidationStarted(id)).toBe(0n)
 		expect((await owner(keeper)).feesRawCollateral).toBe(0n)
-		await expect(authorize(alice, 101n * E)).rejects.toThrow('Chosen health target unmet')
 	})
 
-	test('an atomic deposit and target raise requires the exact rounded backing and rolls back failed deposits', async () => {
-		await deposit(alice, 105n * E)
-		const id = await authorize(alice, 100n * E)
-		await demand(50n * E)
-		const depositAndRaise = (amount: bigint) => writeContractAndWait(client(alice), () => client(alice).writeContract({ ...f.capital, functionName: 'depositAndSetHealthTarget', args: [amount, 12_000n] }))
-		const balance = await repBalance(client(alice).account.address)
-		await expect(depositAndRaise(21n * E - 1n)).rejects.toThrow('Chosen health target unmet')
-		expect((await position(id)).rep).toBe(105n * E)
-		expect(await repBalance(client(alice).account.address)).toBe(balance)
-		await depositAndRaise(21n * E)
-		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 100n * E })
-		expect((await owner(alice)).targetHealthFactorBps).toBe(12_000n)
-	})
-
-	test('a stale target raise rejects the combined deposit while a protective deposit remains available', async () => {
-		await deposit(alice, 105n * E)
-		const id = await authorize(alice, 100n * E)
-		await demand(50n * E)
-		await price(E, 5n)
-		await getAnvilWindowEthereum().advanceTime(6n)
-		await expect(writeContractAndWait(client(alice), () => client(alice).writeContract({ ...f.capital, functionName: 'depositAndSetHealthTarget', args: [21n * E, 12_000n] }))).rejects.toThrow('Capital price stale')
-		expect((await position(id)).rep).toBe(105n * E)
-		await deposit(alice, 21n * E)
-		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 100n * E })
-	})
-
-	test('settling a completed reduction permits idle target changes and a full withdrawal without an oracle', async () => {
+	test('settling a completed reduction permits a full withdrawal without an oracle', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(50n * E)
@@ -136,14 +77,12 @@ describe('Statoblast: owner health policy', () => {
 		expect(await position(id)).toMatchObject({ commitment: 0n, rep: 0n })
 		await price(E, 5n)
 		await getAnvilWindowEthereum().advanceTime(6n)
-		await setHealthTarget(alice, 15_000n)
-		expect(await owner(alice)).toMatchObject({ positionId: 0n, freeAttoRep: 105n * E, targetHealthFactorBps: 15_000n })
+		expect(await owner(alice)).toMatchObject({ positionId: 0n, freeAttoRep: 105n * E })
 		await withdraw(alice, 105n * E)
 		expect((await owner(alice)).freeAttoRep).toBe(0n)
 	})
 
 	test('idle principal stays withdrawable during stale prices and after a fork', async () => {
-		await setHealthTarget(alice, 15_000n)
 		await deposit(alice, 100n * E)
 		await price(E, 5n)
 		await getAnvilWindowEthereum().advanceTime(6n)
@@ -155,8 +94,7 @@ describe('Statoblast: owner health policy', () => {
 		await withdraw(alice, 60n * E)
 		expect((await owner(alice)).freeAttoRep).toBe(0n)
 	})
-	test('reducing to a fixed commitment permits a backed target raise without exiting the position', async () => {
-		await setHealthTarget(alice, 12_000n)
+	test('reducing to a fixed commitment frees principal without exiting the position', async () => {
 		await deposit(alice, 126n * E)
 		const id = await authorize(alice, 100n * E)
 		await price((3n * E) / 5n)
@@ -164,13 +102,12 @@ describe('Statoblast: owner health policy', () => {
 		await price(E)
 		await setCommitment(alice, 80n * E)
 		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 80n * E })
-		await expect(setHealthTarget(alice, 15_000n)).rejects.toThrow('Chosen health target unmet')
+		await expect(withdraw(alice, 1n)).rejects.toThrow('Withdrawal uses safety buffer')
 		await demand(80n * E)
 		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 80n * E })
 		await tryExecuteReduction(alice, id)
 		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 80n * E, targetCommitment: 0n, queued: false })
-		await setHealthTarget(alice, 15_000n)
-		expect(await ownerCollateral(alice)).toEqual({ principal: 126n * E, commitment: 80n * E, withdrawable: 0n })
+		expect(await ownerCollateral(alice)).toEqual({ principal: 126n * E, commitment: 80n * E, withdrawable: 21n * E })
 		await demand(0n)
 		// Anyone may execute a request; a position with no pending request is unchanged.
 		await tryExecuteReduction(bob, id)

@@ -121,13 +121,12 @@ contract SecurityPoolCapitalLens {
 		result.commitment = position.commitment;
 		if (result.commitment == 0) return result;
 		if ((result.reduction.status != SecurityPoolCommitmentIndex.ReductionStatus.Ready && result.liquidationStarted != 0) || host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(index.repairPrice()) < host.demandRawCollateral()) return result;
-		uint256 target = owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 		uint256 withdrawalCommitment = result.commitment;
 		if (position.queued && result.reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) withdrawalCommitment = position.targetCommitment;
 		uint256 price = index.repairPrice();
 		uint256 multiplier = host.securityMultiplierBps();
-		// The pledge must meet the owner's target and keep the safety buffer; see the ledger's withdrawPrincipal.
-		uint256 required = Math.max(CapitalMath.requiredRepOf(withdrawalCommitment, price, multiplier, target), CapitalMath.requiredRepOf(withdrawalCommitment, CapitalMath.bufferedPrice(price), multiplier, SecurityPoolUtils.BPS_DENOMINATOR));
+		// The pledge must cover its commitment and keep the safety buffer; see the ledger's withdrawPrincipal.
+		uint256 required = Math.max(CapitalMath.requiredRepOf(withdrawalCommitment, price, multiplier, SecurityPoolUtils.BPS_DENOMINATOR), CapitalMath.requiredRepOf(withdrawalCommitment, CapitalMath.bufferedPrice(price), multiplier, SecurityPoolUtils.BPS_DENOMINATOR));
 		if (position.rep > required) result.withdrawable += position.rep - required;
 	}
 	/// @notice Original principal and commitment per winning bid. Claimed bids retain

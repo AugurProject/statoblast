@@ -6,8 +6,8 @@ const parkedBid = (until: bigint): Operation[] => [
 	{ c: 'beginImport' },
 	{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, 2n * WAD, BPS), commitmentPerLot: MINC },
 	{ c: 'setBid', bid: 1n, o: 0, lots: 3n },
-	{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, remaining: 10n * MINC, target: BPS },
-	{ c: 'importChoice', o: 1, rep: 10n * MINC, k: MINC, remaining: MINC, target: BPS },
+	{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, remaining: 10n * MINC },
+	{ c: 'importChoice', o: 1, rep: 10n * MINC, k: MINC, remaining: MINC },
 	{ c: 'finishImport', demand: 10n * MINC },
 	{ c: 'price', price: 2n * WAD, until },
 	{ c: 'materialize', o: 0, bid: 1n },
@@ -23,7 +23,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				...parkedBid(until),
 				{ c: 'price', price: 3n * WAD, until },
 				{ c: 'price', price: (5n * WAD) / 2n, until },
-				{ c: 'takeoverBid', o: 1, bid: 1n, k: 3n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 3n } },
+				{ c: 'takeoverBid', o: 1, bid: 1n, k: 3n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, minimumHealthBps: BPS, expectedAcceptedPriceEpoch: 3n } },
 			]
 		},
 	},
@@ -65,8 +65,8 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		requireSuccess: true,
 		trace: genesis => [
 			{ c: 'beginImport' },
-			{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, remaining: 10n * MINC, target: BPS },
-			{ c: 'importChoice', o: 1, rep: requiredRep(10n * MINC, WAD, BPS), k: MINC, remaining: MINC, target: BPS },
+			{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, remaining: 10n * MINC },
+			{ c: 'importChoice', o: 1, rep: requiredRep(10n * MINC, WAD, BPS), k: MINC, remaining: MINC },
 			// Owner 0 gets ten elevenths of it, which leaves it short at the doubled price.
 			{ c: 'shareLeftover', amount: requiredRep(2n * MINC, WAD, BPS) },
 			{ c: 'finishImport', demand: 11n * MINC },
@@ -81,8 +81,8 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		name: 'a price between the tree key and the exact health price of a position offers no takeover',
 		trace: genesis => [
 			{ c: 'beginImport' },
-			{ c: 'importChoice', o: 2, rep: 24_680_659_501_015_666_591n, k: 6_885_000_000_000_000_446n, remaining: 0n, target: BPS },
-			{ c: 'importChoice', o: 0, rep: 38_268_049_051_574_820_252n, k: 8_979_000_000_000_000_805n, remaining: 8_979_000_000_000_000_805n, target: BPS },
+			{ c: 'importChoice', o: 2, rep: 24_680_659_501_015_666_591n, k: 6_885_000_000_000_000_446n, remaining: 0n },
+			{ c: 'importChoice', o: 0, rep: 38_268_049_051_574_820_252n, k: 8_979_000_000_000_000_805n, remaining: 8_979_000_000_000_000_805n },
 			{ c: 'shareLeftover', amount: 35_943_712_583_529_168_923n },
 			{ c: 'finishImport', demand: 9_590_000_000_000_000_000n },
 			// Owner 2's REP backs all of its commitment here, but the tree compares a slightly lower price.
@@ -100,7 +100,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		requireSuccess: true,
 		trace: genesis => [
 			{ c: 'beginImport' },
-			{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, remaining: 10n * MINC, target: BPS },
+			{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, remaining: 10n * MINC },
 			{ c: 'shareLeftover', amount: requiredRep(20n * MINC, WAD, BPS) },
 			{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, 2n * WAD, BPS), commitmentPerLot: MINC },
 			{ c: 'setBid', bid: 1n, o: 0, lots: 3n },
@@ -114,9 +114,9 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		requireSuccess: true,
 		trace: () => [
 			{ c: 'beginImport' },
-			{ c: 'importChoice', o: 0, rep: 5n * MINC + 1n, k: MINC, remaining: MINC, target: BPS },
-			{ c: 'importChoice', o: 1, rep: 7n * MINC, k: 2n * MINC, remaining: MINC, target: BPS },
-			{ c: 'importChoice', o: 2, rep: 11n * MINC, k: MINC, remaining: MINC, target: BPS },
+			{ c: 'importChoice', o: 0, rep: 5n * MINC + 1n, k: MINC, remaining: MINC },
+			{ c: 'importChoice', o: 1, rep: 7n * MINC, k: 2n * MINC, remaining: MINC },
+			{ c: 'importChoice', o: 2, rep: 11n * MINC, k: MINC, remaining: MINC },
 			{ c: 'shareLeftover', amount: MINC + 1n },
 			{ c: 'finishImport', demand: 0n },
 			{ c: 'fork', back: 0n, freeze: true },
@@ -193,20 +193,20 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		},
 	},
 	{
-		name: 'only the bidder can join a distressed isolated bid at a fresh price and its chosen target',
+		name: 'only the bidder can join a distressed isolated bid at a fresh price and full backing',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
 				{ c: 'beginImport' },
 				{ c: 'installRepairAuction', lots: 1n, repPerLot: requiredRep(MINC, WAD, BPS), commitmentPerLot: MINC },
 				{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
-				{ c: 'importChoice', o: 0, rep: requiredRep(MINC, 3n * WAD, BPS), k: MINC, remaining: MINC, target: 11_000n },
+				{ c: 'importChoice', o: 0, rep: requiredRep(MINC, 3n * WAD, BPS) - 1n, k: MINC, remaining: MINC },
 				{ c: 'finishImport', demand: 0n },
 				{ c: 'price', price: 2n * WAD, until: genesis + 100n },
 				{ c: 'materialize', o: 1, bid: 1n },
-				// The combined pledge exactly covers the floor, but falls short of the chosen buffer.
+				// The combined pledge is one unit short of full backing. A deposit of one unit completes it.
 				{ c: 'materialize', o: 0, bid: 1n },
-				{ c: 'target', o: 0, target: BPS },
+				{ c: 'deposit', o: 0, amount: 1n },
 				{ c: 'time', dt: 101n },
 				{ c: 'materialize', o: 0, bid: 1n },
 				{ c: 'price', price: 2n * WAD, until },
@@ -223,7 +223,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				{ c: 'beginImport' },
 				{ c: 'installRepairAuction', lots: 1n, repPerLot: requiredRep(MINC, WAD, BPS), commitmentPerLot: MINC },
 				{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
-				{ c: 'importChoice', o: 0, rep: requiredRep(MINC, 2n * WAD, BPS), k: MINC, remaining: MINC, target: BPS },
+				{ c: 'importChoice', o: 0, rep: requiredRep(MINC, 2n * WAD, BPS), k: MINC, remaining: MINC },
 				{ c: 'finishImport', demand: 0n },
 				{ c: 'price', price: 2n * WAD, until: genesis + 30n * DAY },
 				{ c: 'materialize', o: 1, bid: 1n },
@@ -430,7 +430,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		name: 'a recovery through price alone ends the first start, and later reports of the same shortage do not move the new one',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
-			const bounds = { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 6n }
+			const bounds = { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, minimumHealthBps: BPS, expectedAcceptedPriceEpoch: 6n }
 			const takeover: Operation = { c: 'takeover', o: 1, id: 1n, k: 2n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds }
 			return [
 				{ c: 'price', price: WAD, until },
@@ -465,7 +465,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				k: MINC,
 				minimumTakeoverReward: 0n,
 				maxOwn: MAX_UINT,
-				bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch },
+				bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, minimumHealthBps: BPS, expectedAcceptedPriceEpoch },
 			})
 			const reports = Array.from({ length: PRICE_HISTORY }, (): Operation[] => [
 				{ c: 'time', dt: 480n },

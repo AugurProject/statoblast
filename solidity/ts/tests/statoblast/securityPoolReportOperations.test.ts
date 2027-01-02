@@ -48,7 +48,7 @@ describe('Statoblast: takeovers attached to a price report', () => {
 			commitment: 100n * unit,
 			minimumTakeoverReward: 0n,
 			maximumOwnAttoRep: 3000n * unit,
-			bounds: { maximumOwnerPrincipal: 5000n * unit, maximumOwnerCommitment: 100n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n },
+			bounds: { maximumOwnerPrincipal: 5000n * unit, maximumOwnerCommitment: 100n * unit, minimumHealthBps: 10_000n, expectedAcceptedPriceEpoch: 0n },
 		})
 	const commitmentOf = async (owner: ReturnType<typeof fixture.other>) => (await readOwnerCollateral(owner, capital().address, owner.account.address)).commitment
 
@@ -253,6 +253,19 @@ describe('Statoblast: takeovers attached to a price report', () => {
 			expect(await settle(context, report)).toEqual([...attempts])
 			const untouched = attached.length === 1 ? 'first' : attached[1]
 			expect(await commitmentOf(untouched === 'first' ? fixture.owner() : context.secondOwner)).toBe(100n * unit)
+		})
+
+		// One takeover leaves the receiver at about 678% health and both together at about 339%.
+		test.each([
+			{ minimums: [50_000n, 50_000n], attempts: [true, false] },
+			{ minimums: [50_000n, 30_000n], attempts: [true, true] },
+			{ minimums: [1_000_000n, 50_000n], attempts: [false, true] },
+		] as const)('each takeover keeps its own minimum health: $minimums', async ({ minimums: [firstMinimum, secondMinimum], attempts }) => {
+			const context = await prepareTwo()
+			const report = await open(context, context.list(takeOver(context.first, { minimumHealthBps: firstMinimum }), takeOver(context.second, { minimumHealthBps: secondMinimum })))
+			await fixture.base.mockWindow.advanceTime(481n)
+			expect(await settle(context, report)).toEqual([...attempts])
+			for (const [index, owner] of [fixture.owner(), context.secondOwner].entries()) expect((await commitmentOf(owner)) < 100n * unit).toBe(attempts[index] === true)
 		})
 
 		test('a list outside the price range logs every takeover as failed and runs none', async () => {

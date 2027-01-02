@@ -18,7 +18,7 @@ const takeover = {
 	commitment: 5n * unit,
 	minimumTakeoverReward: 2n,
 	maximumOwnAttoRep: 3n * unit,
-	bounds: { maximumOwnerPrincipal: 20n * unit, maximumOwnerCommitment: 6n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n },
+	bounds: { maximumOwnerPrincipal: 20n * unit, maximumOwnerCommitment: 6n * unit, minimumHealthBps: 10_000n, expectedAcceptedPriceEpoch: 0n },
 }
 const hash: Hex = `0x${'11'.repeat(32)}`
 const abi = parseAbi(['function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth,uint256 inclusionDeadline) payable returns (uint256)', 'function approve(address spender,uint256 amount) returns (bool)', 'function deposit() payable'])
@@ -91,7 +91,7 @@ describe('security pool branch price SDK', () => {
 		const snapshot = await load(fixture().client)
 		const request = buildSecurityPoolPriceTakeoverRequest(snapshot, unit, 2n * unit, 500_000n, takeover)
 		const takeoverAbi = parseAbi([
-			'function requestSecurityPoolPriceWithTakeovers(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint96 positionId,uint32 gasLimit,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request)[] takeovers) attached) payable returns (uint256)',
+			'function requestSecurityPoolPriceWithTakeovers(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint96 positionId,uint32 gasLimit,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 minimumHealthBps,uint256 expectedAcceptedPriceEpoch) bounds) request)[] takeovers) attached) payable returns (uint256)',
 		])
 		const observation = snapshot.observation
 		if (observation === undefined) throw new Error('Expected feed')

@@ -36,7 +36,7 @@ function attachedTakeover({
 	maximumOwnAttoRep: bigint
 	maximumOwnerPrincipal: bigint
 	maximumOwnerCommitment: bigint
-	expectedTargetHealthFactorBps: bigint
+	minimumHealthBps: bigint
 	minimumPrice: bigint
 	maximumPrice: bigint
 	deadline: bigint
@@ -73,7 +73,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 				maximumOwnAttoRep: 3_000n * unit,
 				maximumOwnerPrincipal: 4_000n * unit,
 				maximumOwnerCommitment: 100n * unit,
-				expectedTargetHealthFactorBps: 10_000n,
+				minimumHealthBps: 10_000n,
 				minimumPrice: 4n * unit,
 				maximumPrice: 4n * unit,
 				deadline: timestamp + 1000n,
@@ -189,7 +189,20 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		expect(terms.reporterBudgetAttoRep).toBeGreaterThan(0n)
 	})
 
-	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'health target'] as const) {
+	/** Health of the sponsor after the takeover that `prepare` describes: 3,400 REP behind 100 ETH of commitment. */
+	const highestHealth = async (sponsor: ReturnType<typeof fixture.other>) => (3_400n * unit * 10_000n) / (await sponsor.readContract({ ...capital(), functionName: 'requiredRep', args: [100n * unit, 10_000n] }))
+	test('a takeover attached to a report runs at exactly its minimum health', async () => {
+		const { sponsor, feed, intent } = await prepare()
+		const minimumHealthBps = await highestHealth(sponsor)
+		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeovers', args: [4n * unit, 10n * unit, bounty, MAX_UINT256, attachedTakeover({ ...intent, minimumHealthBps })], value: bounty }))
+		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
+		await fixture.base.mockWindow.advanceTime(481n)
+		await openOracleSettle(fixture.owner(), report)
+		expect(await readOwnerCollateral(sponsor, capital().address, sponsor.account.address)).toMatchObject({ principal: 3_400n * unit, commitment: 100n * unit })
+	})
+
+	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'minimum health', 'health below 100%'] as const) {
 		test(`a failed ${failure} bound preserves accepted price and both owners' funds`, async () => {
 			const { sponsor, feed, intent } = await prepare()
 			if (failure === 'expiry') {
@@ -199,7 +212,8 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			if (failure === 'price') intent.maximumPrice--
 			if (failure === 'takeover reward') intent.minimumTakeoverReward = 1_000n * unit
 			if (failure === 'funding') intent.maximumOwnAttoRep = 0n
-			if (failure === 'health target') intent.expectedTargetHealthFactorBps = 12_000n
+			if (failure === 'minimum health') intent.minimumHealthBps = (await highestHealth(sponsor)) + 1n
+			if (failure === 'health below 100%') intent.minimumHealthBps = 9_999n
 			// Expiry and price must be valid at submission, then become invalid before acceptance.
 			if (failure === 'price') intent.minimumPrice = 0n
 			const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
@@ -224,7 +238,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		const bounds = {
 			maximumOwnerPrincipal: intent.maximumOwnerPrincipal,
 			maximumOwnerCommitment: intent.maximumOwnerCommitment,
-			expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps,
+			minimumHealthBps: intent.minimumHealthBps,
 			expectedAcceptedPriceEpoch: 0n,
 		}
 		const args = [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, bounds] as const
@@ -285,7 +299,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			maximumOwnAttoRep: 10_000n * unit,
 			maximumOwnerPrincipal: 20_000n * unit,
 			maximumOwnerCommitment: 10n * unit,
-			expectedTargetHealthFactorBps: 10_000n,
+			minimumHealthBps: 10_000n,
 			minimumPrice: 5n * unit,
 			maximumPrice: 5n * unit,
 			deadline: timestamp + 1000n,
@@ -300,7 +314,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		expect(await taken()).toBe(source === 'claimed bid' ? 3n * unit : 0n)
 		if (source !== 'unclaimed bids') return
 		// Once the price is accepted, an ordinary transaction can claim the bid and take it over.
-		const bounds = { maximumOwnerPrincipal: intent.maximumOwnerPrincipal, maximumOwnerCommitment: intent.maximumOwnerCommitment, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: await readLedgerPrice(sponsor, ledger.address, 'epoch') }
+		const bounds = { maximumOwnerPrincipal: intent.maximumOwnerPrincipal, maximumOwnerCommitment: intent.maximumOwnerCommitment, minimumHealthBps: 10_000n, expectedAcceptedPriceEpoch: await readLedgerPrice(sponsor, ledger.address, 'epoch') }
 		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...ledger, functionName: 'takeOverRepairAuctionBid', args: [winner.id, intent.commitment, 0n, intent.maximumOwnAttoRep, bounds] }))
 		expect(await taken()).toBe(3n * unit)
 	})
