@@ -181,27 +181,27 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @notice Set the owner's single commitment, which all deposited principal backs.
 	/// @dev Raising or keeping it applies at once and must meet the owner's health
 	/// target at a fresh price, which also ends any liquidation. Lowering removes unbacked
-	/// commitment at once, as `settleFreeCut` does, and queues the rest. A pending
-	/// request accepts only its saved value.
+	/// commitment at once, as `settleFreeCut` does, and queues the rest. While a request
+	/// is pending, a new value replaces it, the current commitment cancels it without any
+	/// of these checks, and a higher one ends it and raises the commitment.
 	function setCommitment(uint256 commitment) external nonReentrant returns (uint96 id) {
 		_prepareOwnerOperation(msg.sender);
 		id = owners[msg.sender].account.positionId;
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
-		bool pending = position.queued;
-		require(!pending || commitment == position.targetCommitment, 'Reduction pending');
-		if (commitment >= position.commitment) {
+		if (commitment > position.commitment || (commitment == position.commitment && !position.queued)) {
 			_requireFreshPrice();
+			if (position.queued) commitmentIndex.requestReduction(id, position.commitment);
 			return _authorizeCommitment(msg.sender, commitment, position);
 		}
-		_reduceCommitment(id, position.commitment, commitment, pending);
+		_reduceCommitment(id, commitment);
 	}
 
-	/// @dev Remove the unbacked portion first. Queue only the remaining reduction
-	/// and preserve an existing request's place when its owner retries.
-	function _reduceCommitment(uint96 id, uint256 current, uint256 targetCommitment, bool pending) private {
+	/// @dev Remove the unbacked portion first and queue only the remaining reduction. The cut never goes below
+	/// the target. A target equal to the commitment leaves no request.
+	function _reduceCommitment(uint96 id, uint256 targetCommitment) private {
 		require(targetCommitment == 0 || targetCommitment >= minimumCommitmentRawCollateral(), 'Commitment below minimum');
-		current -= _settleFreeCut(id, targetCommitment);
-		if (current > targetCommitment && !pending) commitmentIndex.requestReduction(id, targetCommitment);
+		_settleFreeCut(id, targetCommitment);
+		commitmentIndex.requestReduction(id, targetCommitment);
 		_tryExecuteReduction(id);
 	}
 
@@ -422,7 +422,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		uint96 id = account.positionId;
 		if (id != 0) {
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
-			choice = ChoicePosition({ rep: position.rep, commitment: position.commitment, targetCommitment: position.targetCommitment, reductionOrder: position.queued ? commitmentIndex.reductionOrder(id) : 0 });
+			choice = ChoicePosition({ rep: position.rep, commitment: position.commitment, targetCommitment: position.queued ? position.targetCommitment : position.commitment });
 		}
 		owners[owner].forkChoiceExported = true;
 		target = _target(account);
@@ -440,7 +440,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		require(account.positionId == 0 && account.freeAttoRep == 0, 'Owner already imported');
 		account.targetHealthFactorBps = target;
 		require(position.commitment != 0 && position.rep != 0, 'Empty fork choice');
-		uint96 id = commitmentIndex.importPosition(owner, position.rep, position.commitment, CapitalMath.maximumHealthyPriceOf(position.rep, position.commitment, securityMultiplierBps()), position.targetCommitment, position.reductionOrder);
+		uint96 id = commitmentIndex.importPosition(owner, position.rep, position.commitment, CapitalMath.maximumHealthyPriceOf(position.rep, position.commitment, securityMultiplierBps()), position.targetCommitment);
 		account.positionId = id;
 	}
 
@@ -504,7 +504,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		(uint256 existing, ) = commitmentIndex.totals();
 		require(repToken().balanceOf(address(this)) >= existing + principal + totalFreeAttoRep, 'Auction principal unfunded');
 		uint256 threshold = CapitalMath.maximumHealthyPriceOf(repPerLot, commitmentPerLot, multiplier);
-		uint96 id = commitmentIndex.importPosition(adapter, principal, commitment, threshold, 0, 0);
+		uint96 id = commitmentIndex.importPosition(adapter, principal, commitment, threshold, commitment);
 		unclaimedAuctionPosition = UnclaimedAuctionPosition({ adapter: ISecurityPoolRepairAuctionCapital(adapter), positionId: id, remainingLots: lots, repPerLot: repPerLot, commitmentPerLot: commitmentPerLot, unallocatedFeesRawCollateral: 0, feesPerLot: 0, feesPerLotRemainder: 0 });
 		emit UnclaimedAuctionPositionInstalled(adapter, id, lots, repPerLot, commitmentPerLot);
 	}

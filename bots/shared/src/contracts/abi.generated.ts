@@ -1941,7 +1941,6 @@ export const securityPoolCapitalLensAbi = [
 							{ name: 'status', type: 'uint8', internalType: 'enum SecurityPoolCommitmentIndex.ReductionStatus' },
 							{ name: 'healthyCommitment', type: 'uint256', internalType: 'uint256' },
 							{ name: 'spareCommitment', type: 'uint256', internalType: 'uint256' },
-							{ name: 'queuedAheadCommitment', type: 'uint256', internalType: 'uint256' },
 							{ name: 'commitmentReduction', type: 'uint256', internalType: 'uint256' },
 							{ name: 'releasedRep', type: 'uint256', internalType: 'uint256' },
 						],
@@ -2271,7 +2270,6 @@ export const securityPoolUnderwriterLedgerAbi = [
 					{ name: 'rep', type: 'uint256', internalType: 'uint256' },
 					{ name: 'commitment', type: 'uint256', internalType: 'uint256' },
 					{ name: 'targetCommitment', type: 'uint256', internalType: 'uint256' },
-					{ name: 'reductionOrder', type: 'uint64', internalType: 'uint64' },
 				],
 			},
 			{ name: 'target', type: 'uint256', internalType: 'uint256' },
@@ -2317,7 +2315,6 @@ export const securityPoolUnderwriterLedgerAbi = [
 					{ name: 'rep', type: 'uint256', internalType: 'uint256' },
 					{ name: 'commitment', type: 'uint256', internalType: 'uint256' },
 					{ name: 'targetCommitment', type: 'uint256', internalType: 'uint256' },
-					{ name: 'reductionOrder', type: 'uint64', internalType: 'uint64' },
 				],
 			},
 			{ name: 'target', type: 'uint256', internalType: 'uint256' },
@@ -2723,7 +2720,6 @@ export const securityPoolCommitmentIndexAbi = [
 			{ name: 'commitment', type: 'uint256', internalType: 'uint256' },
 			{ name: 'maxHealthyPrice', type: 'uint256', internalType: 'uint256' },
 			{ name: 'targetCommitment', type: 'uint256', internalType: 'uint256' },
-			{ name: 'order', type: 'uint64', internalType: 'uint64' },
 		],
 		outputs: [{ name: '', type: 'uint96', internalType: 'uint96' }],
 	},
@@ -2799,7 +2795,6 @@ export const securityPoolCommitmentIndexAbi = [
 					{ name: 'status', type: 'uint8', internalType: 'enum SecurityPoolCommitmentIndex.ReductionStatus' },
 					{ name: 'healthyCommitment', type: 'uint256', internalType: 'uint256' },
 					{ name: 'spareCommitment', type: 'uint256', internalType: 'uint256' },
-					{ name: 'queuedAheadCommitment', type: 'uint256', internalType: 'uint256' },
 					{ name: 'commitmentReduction', type: 'uint256', internalType: 'uint256' },
 					{ name: 'releasedRep', type: 'uint256', internalType: 'uint256' },
 				],
@@ -2818,7 +2813,6 @@ export const securityPoolCommitmentIndexAbi = [
 		],
 		outputs: [],
 	},
-	{ type: 'function', name: 'reductionOrder', stateMutability: 'view', inputs: [{ name: '', type: 'uint96', internalType: 'uint96' }], outputs: [{ name: '', type: 'uint64', internalType: 'uint64' }] },
 	{ type: 'function', name: 'repairPrice', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
@@ -4968,14 +4962,14 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x4dd44ac6ecb163d0f52985f8d9c221675038f62b1d08051e7c169c23adcd5483', runtimeCodeLength: 18082, immutableReferences: { '34436': [{ length: 32, start: 10800 }] } },
-	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xda15cd4161475064885ccb0993e412a8c9ec1bcf19653d6be0fb68b78bfe29be', runtimeCodeLength: 17127, immutableReferences: {} },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x4174fe68aae383df1b6264db245b4756be2d23c5bb2964da58f55c4487bd1081', runtimeCodeLength: 17947, immutableReferences: { '34434': [{ length: 32, start: 10616 }] } },
+	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x1559a27e106e839b4715ae8a6cf80bf05ad0018e6d6fcf308505153992a48e03', runtimeCodeLength: 15992, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0x2c9689ffb770c233e5dd85b9e7279894bbfc9307b7375e20ad9dcb842fca1f4c', runtimeCodeLength: 3085, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x9245d70e100f0fd5450226e774f68a7ae3729969f2dcfc1dc236cff51807e2fc',
 		runtimeCodeLength: 17256,
 		immutableReferences: {
-			'54510': [
+			'54284': [
 				{ length: 32, start: 877 },
 				{ length: 32, start: 9756 },
 				{ length: 32, start: 10085 },
@@ -4999,12 +4993,12 @@ export const securityPoolRuntimeIdentities = {
 		},
 	},
 	SecurityPoolReporterLedger: { runtimeCodeHash: '0x367f793eee4da7dd461d86ade82a6045e819d7747ce58d8b0ba85c9a697ac59c', runtimeCodeLength: 14126, immutableReferences: {} },
-	SecurityPoolForkCoordinator: { runtimeCodeHash: '0xb834ac6a29935a759308b8719914629d03403f3d181bf0eadd16dbfe88f3fcf8', runtimeCodeLength: 17085, immutableReferences: {} },
+	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x403e421f2b1b9d40eb3c1f0c08eedd04fc3ebbc419dcada6a7f9fceb802d57b1', runtimeCodeLength: 17013, immutableReferences: {} },
 	SecurityPoolUnderwriterOperationsDelegate: {
 		runtimeCodeHash: '0x846dfc572cd817dc6ccb9ec00f3477b719d3662151635b1fcc612488442a7571',
 		runtimeCodeLength: 15540,
 		immutableReferences: {
-			'36610': [
+			'36591': [
 				{ length: 32, start: 440 },
 				{ length: 32, start: 937 },
 				{ length: 32, start: 1276 },

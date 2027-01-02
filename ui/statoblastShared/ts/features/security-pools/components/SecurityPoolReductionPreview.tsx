@@ -10,8 +10,6 @@ export function SecurityPoolReductionPreview({ snapshot, position, reasonId }: {
 	const closed = snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported
 	const current = !closed && snapshot.priceValid
 	const reduction = position.commitment - position.targetCommitment
-	const total = (preview?.queuedAheadCommitment ?? 0n) + reduction
-	const percentage = (amount: bigint) => (total <= 0n ? 0 : Number(((amount >= total ? total : amount) * 10_000n) / total) / 100)
 	const value = (amount: bigint) => <CurrencyValue value={amount} suffix={snapshot.collateral.symbol} units={snapshot.collateral.decimals} />
 	let reason = copy.reductionPreviewUnavailable
 	if (closed) reason = copy.reductionPreviewClosed
@@ -19,28 +17,26 @@ export function SecurityPoolReductionPreview({ snapshot, position, reasonId }: {
 	else if (preview !== undefined) reason = copy.reductionPreviewStatus[preview.status]
 	const { decimals, symbol } = snapshot.collateral
 	const free = preview?.spareCommitment ?? 0n
+	const coversAll = free >= reduction
+	const freeShare = coversAll || reduction <= 0n ? 100 : Number((free * 10_000n) / reduction) / 100
 	return (
 		<>
-			<div className='statoblast-queue-totals'>
-				<span>{copy.queueCommitment}</span>
+			<div className='statoblast-reduction-totals'>
+				<span>{copy.waitingCommitment}</span>
 				<strong>
 					{value(position.commitment)} <span>→</span> {value(position.targetCommitment)}
 				</strong>
 			</div>
-			{current && preview !== undefined && total > 0n && (
+			{current && preview !== undefined && reduction > 0n && (
 				<>
-					<div className='statoblast-reduction-queue' aria-hidden='true'>
-						<div style={{ inlineSize: `${percentage(preview.queuedAheadCommitment)}%` }} />
-						<span style={{ insetInlineStart: `min(calc(100% - 2px), ${percentage(preview.spareCommitment)}%)` }} />
+					<div className='statoblast-reduction-meter' aria-hidden='true'>
+						<div style={{ inlineSize: `${freeShare}%` }} />
 					</div>
-					<p className='detail statoblast-queue-marker-label'>{copy.queueFreeNow(formatValueWithUnit(formatRoundedCurrencyBalance(free, decimals), symbol), free >= total ? formatRoundedCurrencyBalance(total, decimals) : undefined)}</p>
-					<div className='statoblast-queue-totals'>
+					<div className='statoblast-reduction-totals'>
 						<span>
-							{copy.queueAhead} <strong>{value(preview.queuedAheadCommitment)}</strong>
+							{copy.waitingReduction} <strong>{value(reduction)}</strong>
 						</span>
-						<span>
-							{copy.queueYourReduction} <strong>{value(reduction)}</strong>
-						</span>
+						<span className='detail'>{copy.freeForReduction(formatValueWithUnit(formatRoundedCurrencyBalance(free, decimals), symbol), coversAll)}</span>
 					</div>
 				</>
 			)}

@@ -7,7 +7,7 @@ export const questionForkerContractReference: ContractReference = {
 			title: 'Branch choices',
 			paragraphs: [
 				'The [fork coordinator](solidity/contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol) handles branch choices. Its `choose(source, outcome, expectedRep, expectedCommitment, deadline)` exports the caller’s pledged position once. Both amounts must match the capital lens’s `ownerState`. Inclusion must be no later than the caller’s deadline and strictly before the [branch-choice cutoff](./glossary.html#branch-choice-cutoff). The `choiceDeadline` field of `getForkSchedule(source)` is that cutoff and is zero before the source forks or while a child source is inactive.',
-				'Idle principal and past earnings remain in the parent. The exported position retains its [reduction request](./glossary.html#commitment-reduction) and place in the queue.',
+				'Idle principal and past earnings remain in the parent. The exported position retains its [reduction request](./glossary.html#commitment-reduction).',
 				'For source cash C and pledged REP R, REP S that chose any branch, REP r and commitment k that chose this branch, and multiplier M, the branch carries `max(⌊C × r / R⌋, min(⌊C × r / S⌋, ⌊k × M × 0.6⌋))`. The owners who chose a branch therefore also carry the cash of owners who chose none, up to 60% of the REP value the multiplier requires behind their commitment. `CARRIED_COLLATERAL_LIMIT_BPS` is that 60%. The remaining cash stays locked in settlement permanently and no call withdraws it. The `collateralFromParent` field of `getBranchStatus(child)` is the carried cash. It is a projection until choices close, then final. `forks(source).chosenPledgedAttoRep` returns S.',
 			],
 		},

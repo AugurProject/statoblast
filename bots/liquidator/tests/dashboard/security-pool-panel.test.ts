@@ -12,7 +12,7 @@ function snapshot() {
 	const position = observation.positions[0]
 	if (position === undefined) throw new Error('Fixture position missing')
 	position.stalledReduction = true
-	position.reductionStatus = 'Capacity reserved for earlier requests'
+	position.reductionStatus = 'Waiting for enough spare capacity'
 	observation.positions.push({ ...position, id: 9n, auctionTarget: { auction: observation.selection.address, bidId: 9n, bidder: position.owner }, reductionStatus: 'No pending reduction', stalledReduction: false })
 	observation.knownAuctionBidCount = 512n
 	observation.nextScope.auctionAfterBidId = 33n
@@ -49,7 +49,7 @@ test('security pool panel shows explicit automation and reduction blockers, empt
 		renderSecurityPools(twoSecurityPools)
 		expect(disclosure.open).toBe(true)
 		expect(window.document.body.textContent).not.toContain('Execution reserve')
-		expect(window.document.body.textContent).toContain('Reduction stalled: Capacity reserved for earlier requests')
+		expect(window.document.body.textContent).toContain('Reduction stalled: Waiting for enough spare capacity')
 		expect(window.document.body.textContent).toContain('Automation disabled')
 		expect(window.document.body.textContent).toContain('Independent REP price')
 		expect(window.document.body.textContent).toContain('Auction bid 9 · bidder position after claim')

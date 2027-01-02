@@ -66,9 +66,8 @@ abstract contract SecurityPoolCapitalState {
 	struct ChoicePosition {
 		uint256 rep;
 		uint256 commitment;
+		/// @dev Below the commitment only while a reduction is queued.
 		uint256 targetCommitment;
-		/// @dev Zero unless a reduction is queued.
-		uint64 reductionOrder;
 	}
 
 	/// @dev `unclaimedRepairAuctionBids` counts the owner's repair auction bids

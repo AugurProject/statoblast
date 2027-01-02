@@ -20,7 +20,7 @@ function Harness({ snapshot = capitalSnapshot(), lastFailedAction, displayedAt, 
 	return <SecurityPoolAggregatePanel model={model} positionMode={positionMode} actions={{ scope: unscopedTransaction, busy: undefined, ...(lastFailedAction === undefined ? {} : { lastFailedAction }) }} />
 }
 
-test.each(['ready', 'insufficient-spare', 'retry', 'earlier-requests', 'demand-exceeds-healthy', 'no-request'] as const)('redesigned reduction shows the saved queue with %s action', async state => {
+test.each(['ready', 'insufficient-spare', 'retry', 'demand-exceeds-healthy', 'no-request'] as const)('redesigned reduction shows the saved request with %s action', async state => {
 	const base = capitalSnapshot()
 	const coversAll = state !== 'insufficient-spare'
 	const snapshot = {
@@ -29,7 +29,7 @@ test.each(['ready', 'insufficient-spare', 'retry', 'earlier-requests', 'demand-e
 			...position,
 			queued: true,
 			targetCommitment: 6n * unit,
-			reductionPreview: { status: state === 'retry' ? ('ready' as const) : state, healthyCommitment: 20n * unit, spareCommitment: (coversAll ? 9n : 3n) * unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 4n * unit, releasedRep: 0n },
+			reductionPreview: { status: state === 'retry' ? ('ready' as const) : state, healthyCommitment: 20n * unit, spareCommitment: (coversAll ? 9n : 3n) * unit, commitmentReduction: 4n * unit, releasedRep: 0n },
 		})),
 	}
 	const failedAction = state === 'retry' ? { lastFailedAction: 'serveSecurityPoolReduction' } : {}
@@ -39,11 +39,10 @@ test.each(['ready', 'insufficient-spare', 'retry', 'earlier-requests', 'demand-e
 	const text = reduction?.textContent ?? ''
 	expect(text).not.toContain('Position 1')
 	expect(text).not.toContain('Liquidation threshold')
-	expect(text.includes('covers all')).toBe(coversAll)
-	expect(text).toContain('Current and queued commitment')
+	expect(text.includes('enough for all of it')).toBe(coversAll)
+	expect(text).toContain('Commitment now and after reduction')
 	expect(text).toContain('Any commitment awaiting release stays active and can be liquidated.')
-	expect(text).not.toContain('future fees')
-	// A queued owner can only withdraw what their own position does not need.
+	// A waiting owner can only withdraw what their own position does not need.
 	expect(view.container.textContent).toContain(copy.withdrawHint)
 	const label = state === 'retry' ? copy.retryRelease : 'Release reduction (keep 6 WETH)'
 	const button = [...(reduction?.querySelectorAll('button') ?? [])].find(button => button.textContent?.replaceAll('\u00a0', ' ') === label)
@@ -84,9 +83,9 @@ test('Capital starts with the saved target and commitment and lists only the pla
 	await update(copy.newCommitment, '2')
 	expect(plan?.textContent).not.toContain(copy.smallCommitmentRisk)
 	await update(copy.newCommitment, '0')
-	expect(actions()).toEqual([copy.requestReduction])
+	expect(actions()).toEqual([copy.reduceCommitment])
 	await update(copy.newCommitment, '6')
-	expect(actions()).toEqual([copy.requestReduction])
+	expect(actions()).toEqual([copy.reduceCommitment])
 	expect(plan?.textContent).toContain('Any commitment awaiting release stays active and can be liquidated.')
 	expect(plan?.textContent).toContain('future fees')
 	await update(copy.newCommitment, '10')
@@ -104,7 +103,7 @@ test('Capital starts with the saved target and commitment and lists only the pla
 	await update(copy.newCommitment, '6')
 	expect(input(copy.health)).toBeUndefined()
 	expect(input(copy.optionalHealthDeposit)).toBeUndefined()
-	expect(actions()).toEqual([copy.requestReduction])
+	expect(actions()).toEqual([copy.reduceCommitment])
 	const notices = [...(plan?.querySelectorAll('[data-message-placement="inline"]') ?? [])]
 	expect(notices).toHaveLength(1)
 	expect(notices[0]?.textContent).toContain('enough free capacity')
@@ -128,7 +127,7 @@ test('personal capital shows exact principal and keeps distinct approval, deposi
 	const labels = Array.from(view.container.querySelectorAll('button')).map(button => button.textContent ?? '')
 	expect(labels.some(label => label.includes('Approve'))).toBe(true)
 	expect(labels.some(label => label.includes('Deposit REP'))).toBe(true)
-	expect(labels.some(label => label.includes(copy.requestReduction))).toBe(false)
+	expect(labels.some(label => label.includes(copy.reduceCommitment))).toBe(false)
 	expect(labels.some(label => label.includes('Claim earnings'))).toBe(true)
 	expect(text).not.toContain('Claim each question')
 	expect(text).not.toContain('Execution reserve')
@@ -152,7 +151,7 @@ test('draft initialization preserves a deposit entered as the panel becomes inte
 	await waitFor(() => expect(view.container.textContent).toBe('1'))
 })
 
-test('earlier reductions and free capacity remain visible when a release cannot complete', async () => {
+test('the waiting reduction and free capacity remain visible when a release cannot complete', async () => {
 	const base = capitalSnapshot()
 	const snapshot = {
 		...base,
@@ -161,7 +160,7 @@ test('earlier reductions and free capacity remain visible when a release cannot 
 			queued: true,
 			targetCommitment: 5n * unit,
 			liquidationStarted: 900n,
-			reductionPreview: { status: 'earlier-requests' as const, healthyCommitment: 20n * unit, spareCommitment: unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 5n * unit, releasedRep: 0n },
+			reductionPreview: { status: 'insufficient-spare' as const, healthyCommitment: 20n * unit, spareCommitment: unit, commitmentReduction: 5n * unit, releasedRep: 0n },
 		})),
 	}
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
@@ -170,17 +169,15 @@ test('earlier reductions and free capacity remain visible when a release cannot 
 	expect(view.container.textContent).toContain('Liquidation ends when your position is fully backed.')
 	const queue = view.container.querySelector('section:has([id$="-commitment"])')
 	const text = queue?.textContent?.replaceAll('\u00a0', ' ')
-	expect(text).toContain(copy.queueAhead)
-	expect(text).toContain('2.00 WETH')
-	expect(text).toContain(copy.queueYourReduction)
+	expect(text).toContain(copy.waitingReduction)
 	expect(text).toContain('5.00 WETH')
-	expect(text).toContain(copy.queueFreeNow('1.00 WETH', undefined))
+	expect(text).toContain(copy.freeForReduction('1.00 WETH', false))
 	expect(queue?.querySelector('button')?.disabled).toBe(true)
 })
 
 test('stale prices and closed universes never present a ready reduction preview', async () => {
 	const base = capitalSnapshot()
-	const positions = base.positions.map(position => ({ ...position, queued: true, reductionPreview: { status: 'ready' as const, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: position.commitment, releasedRep: position.rep } }))
+	const positions = base.positions.map(position => ({ ...position, queued: true, reductionPreview: { status: 'ready' as const, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, commitmentReduction: position.commitment, releasedRep: position.rep } }))
 	for (const [overrides, expected] of [
 		[{ priceValid: false }, copy.reductionPreviewStale],
 		[{ forkTime: 900n }, copy.reductionPreviewClosed],
@@ -230,13 +227,13 @@ test('claims remain usable and describe the age of the last successful Capital r
 	})
 })
 
-test('a pending reduction keeps the saved amount locked', async () => {
+test('the form starts from the saved reduction target', async () => {
 	const base = capitalSnapshot()
 	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit })) }
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
 	const queue = view.container.querySelector('section:has([id$="-commitment"])')
 	expect(queue?.textContent?.replaceAll('\u00a0', ' ')).toContain('5 WETH')
-	expect([...(queue?.querySelectorAll('input') ?? [])].some(input => input.labels?.[0]?.textContent === copy.newCommitment)).toBe(false)
+	expect([...(queue?.querySelectorAll('input') ?? [])].find(input => input.labels?.[0]?.textContent === copy.newCommitment)?.value).toBe('5')
 })
 
 test('unclaimed repair auction bids are shown from the ledger count, since account views exclude unclaimed lots', async () => {

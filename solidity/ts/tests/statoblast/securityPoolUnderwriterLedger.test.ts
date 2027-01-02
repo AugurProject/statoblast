@@ -862,20 +862,17 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const required = await requiredRep(commitment)
 		await deposit(alice, required)
 		const id = await authorize(alice, commitment)
-		// Healthy positions cover demand up to price 2; a healthy exit leaves no healthy spare and queues.
+		// Healthy positions cover demand up to price 2. Spare falls just short of what remains after the cut.
 		await deposit(bob, 210n * E)
 		await authorize(bob, 100n * E)
 		await deposit(keeper, (21n * E) / 10n)
-		const queued = await authorize(keeper, E)
-		await demand((1005n * E) / 10n)
+		await authorize(keeper, E)
+		await demand(101n * E + minimum + 1n)
 		await price((101n * E) / 100n)
-		await setCommitment(keeper, 0n)
-		expect((await position(queued)).targetCommitment).toBe(0n)
-		expect((await position(queued)).commitment).toBeGreaterThan(0n)
 
 		await setCommitment(alice, minimum)
 
-		expect(await position(id)).toMatchObject({ rep: required, commitment: (commitment * 100n) / 101n, targetCommitment: minimum })
+		expect(await position(id)).toMatchObject({ rep: required, commitment: (commitment * 100n) / 101n, queued: true, targetCommitment: minimum })
 		expect((await owner(alice)).freeAttoRep).toBe(0n)
 	})
 
@@ -937,17 +934,15 @@ describe('Statoblast: individual shared-custody capital', () => {
 			const supported = (commitment * 10_000n) / priceBps
 			expect(commitment - supported).toBeGreaterThanOrEqual(minimum)
 			expect(supported - minimum).toBeLessThan(minimum)
-			// A healthy provider asks first and waits. Total spare still covers Alice's whole reduction.
+			// Spare falls just short of what remains after the cut.
 			await deposit(keeper, (42n * E) / 10n)
-			const queued = await authorize(keeper, E)
-			await demand((1005n * E) / 10n)
-			await setCommitment(keeper, 0n)
+			await authorize(keeper, E)
+			await demand(101n * E + minimum + 1n)
 			await price((E * priceBps) / 10_000n)
 
 			await setCommitment(alice, minimum)
 
-			expect(await position(id)).toMatchObject({ rep: required, commitment: supported, targetCommitment: minimum })
-			expect(await position(queued)).toMatchObject({ commitment: E, targetCommitment: 0n })
+			expect(await position(id)).toMatchObject({ rep: required, commitment: supported, queued: true, targetCommitment: minimum })
 			expect((await owner(alice)).freeAttoRep).toBe(0n)
 			await expect(withdraw(alice, minimum / 100n)).rejects.toThrow('Owner collateral too low')
 		})

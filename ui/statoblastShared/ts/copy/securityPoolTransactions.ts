@@ -68,7 +68,7 @@ export const capital = {
 	insufficientRep: 'Insufficient wallet REP.',
 	approveBeforeDeposit: 'Approve REP before depositing.',
 	saveTargetBeforeCommitment: 'Save your health target before authorizing this commitment.',
-	reductionRequired: 'No reduction in queue.',
+	reductionRequired: 'No reduction is waiting.',
 	connectPositionWallet: 'Connect the wallet for this position.',
 	positionInactive: 'Position is no longer active.',
 	approveDeposit: 'Approve REP deposit',

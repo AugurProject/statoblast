@@ -67,7 +67,6 @@ export type ModelPosition = {
 	/** Price that the tree compares. It is a little below `price` from the sharing of leftover REP until the next change. */
 	key: bigint
 	remaining: bigint
-	order: bigint
 	/** Number of the last report before which nothing counts against this position. */
 	resolved: number
 	/** The report that a paid fill fixed as the start of this liquidation, or zero. */
@@ -211,11 +210,10 @@ const capacity = (m: Model, members: ModelPosition[], price: bigint) => {
 	return covered + (count === 0n ? 0n : min(partialCommitment, max(0n, (partial * WAD) / price - (count - 1n))))
 }
 export const eligible = (m: Model, price: bigint) => capacity(m, live(m), price)
+/** What all queued positions together still want to give up. */
+export const requestedReductions = (m: Model) => live(m).reduce((sum, p) => sum + (p.queued ? p.k - p.remaining : 0n), 0n)
 /** Backing left for new demand once every queued exit has left. */
-export const eligibleActive = (m: Model, price: bigint) => {
-	const requested = live(m).reduce((sum, p) => sum + (p.queued ? p.k - p.remaining : 0n), 0n)
-	return max(0n, eligible(m, price) - requested)
-}
+export const eligibleActive = (m: Model, price: bigint) => max(0n, eligible(m, price) - requestedReductions(m))
 export const totalCommitment = (m: Model) => live(m).reduce((sum, p) => sum + p.k, 0n)
 export const totalRep = (m: Model) => live(m).reduce((sum, p) => sum + p.rep, 0n)
 export const priceValid = (m: Model) => m.accepted > 0n && m.now < m.validUntil
@@ -369,14 +367,15 @@ const indexReplace = (m: Model, id: bigint, rep: bigint, k: bigint, price = maxH
 	p.price = price
 	reinsert(m, p, previous)
 }
-const nextOrder = (m: Model) => m.positions.reduce((last, p) => max(last, p.order), 0n) + 1n
-const create = (m: Model, owner: number, queued: boolean, rep: bigint, k: bigint, price: bigint, remaining: bigint, order?: bigint) => {
+/** A `remaining` below `k` queues the new position. */
+const create = (m: Model, owner: number, rep: bigint, k: bigint, price: bigint, remaining = k) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
-	m.positions.push({ id, owner, queued, rep, k, price, key: price, remaining, order: queued ? (order ?? nextOrder(m)) : 0n, resolved: m.observations.length, pinned: 0, startThreshold: 0n, changed: 0, paid: {}, feesRawCollateral: 0n, dust: 0n })
+	const queued = remaining < k
+	m.positions.push({ id, owner, queued, rep, k, price, key: price, remaining: queued ? remaining : 0n, resolved: m.observations.length, pinned: 0, startThreshold: 0n, changed: 0, paid: {}, feesRawCollateral: 0n, dust: 0n })
 	return id
 }
-type Preview = { status: 'NoRequest' | 'DemandExceedsHealthy' | 'EarlierRequests' | 'InsufficientSpare' | 'Ready'; reduction: bigint }
+type Preview = { status: 'NoRequest' | 'DemandExceedsHealthy' | 'InsufficientSpare' | 'Ready'; reduction: bigint }
 const previewReduction = (m: Model, id: bigint): Preview => {
 	const p = findPosition(m, id)
 	if (p === undefined || !inTree(p) || !p.queued) return { status: 'NoRequest', reduction: 0n }
@@ -384,13 +383,9 @@ const previewReduction = (m: Model, id: bigint): Preview => {
 	const buffered = bufferedPrice(m.cons)
 	const healthy = eligible(m, buffered)
 	const spare = max(0n, healthy - m.demand)
-	const ahead = live(m)
-		.filter(q => q.queued && q.order < p.order)
-		.reduce((sum, q) => sum + q.k - q.remaining, 0n)
 	if (healthy < m.demand) return { status: 'DemandExceedsHealthy', reduction }
-	if (spare < ahead) return { status: 'EarlierRequests', reduction }
 	const loss = max(0n, (p.price >= buffered ? p.k : support(m, p, buffered)) - p.remaining)
-	if (spare - ahead < loss || totalCommitment(m) - m.demand - ahead < reduction) return { status: 'InsufficientSpare', reduction }
+	if (spare < loss || totalCommitment(m) - m.demand < reduction) return { status: 'InsufficientSpare', reduction }
 	return { status: 'Ready', reduction }
 }
 // Owner operations execute reductions only on that owner’s position; the public entry point alone rejects the auction position.
@@ -509,7 +504,7 @@ export type Operation =
 	| { c: 'beginImport' }
 	| { c: 'installRepairAuction'; lots: bigint; repPerLot: bigint; commitmentPerLot: bigint }
 	| { c: 'setBid'; bid: bigint; o: number; lots: bigint }
-	| { c: 'importChoice'; o: number; rep: bigint; k: bigint; order: bigint; remaining: bigint; target: bigint }
+	| { c: 'importChoice'; o: number; rep: bigint; k: bigint; remaining: bigint; target: bigint }
 	| { c: 'shareLeftover'; amount: bigint }
 	| { c: 'finishImport'; demand: bigint }
 	| { c: 'fork'; back: bigint; freeze: boolean }
@@ -583,7 +578,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	source.price = maxHealthyPrice(remainingRep, remainingK)
 	reinsert(m, source, previous)
 	if (isShort(m, source)) source.paid[Math.max(start, m.shortageStart)] = takeoverRewardPaidAttoRep + takeoverReward
-	if (existing === undefined) receiver.positionId = create(m, o, false, received, k, maxHealthyPrice(received, k), 0n)
+	if (existing === undefined) receiver.positionId = create(m, o, received, k, maxHealthyPrice(received, k))
 	else indexReplace(m, existing.id, existingRep + received, existingK + k)
 	receiver.free -= free
 	m.totalFree -= free
@@ -685,7 +680,7 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	let id: bigint
 	const separate = existing !== undefined && guarded && (lotsShort || ownerLiquidating())
 	if (existing === undefined || separate) {
-		id = create(m, bid.owner, false, principal, k, source.price, 0n)
+		id = create(m, bid.owner, principal, k, source.price)
 		// Short lots keep the liquidation that the unclaimed position is in.
 		if (lotsShort) positionOf(m, id).resolved = source.resolved
 		if (separate) {
@@ -838,28 +833,28 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			settle(m, op.o)
 			const owner = ownerOf(m, op.o)
 			const p = findPosition(m, owner.positionId)
-			const pending = p?.queued === true
-			requireModel(!pending || op.value === p.remaining, 'Reduction pending')
 			const current = p === undefined ? 0n : p.k
-			if (op.value >= current) {
+			if (p === undefined || op.value > current || (op.value === current && !p.queued)) {
 				requireFresh(m)
 				requireModel(op.value >= MINC, 'Commitment below minimum')
 				const rep = owner.free + (p === undefined ? 0n : p.rep)
 				requireModel(rep >= requiredRep(op.value, m.cons, targetOf(owner)), 'Chosen health target unmet')
 				m.totalFree -= owner.free
 				owner.free = 0n
-				if (p === undefined) owner.positionId = create(m, op.o, false, rep, op.value, maxHealthyPrice(rep, op.value), 0n)
-				else indexReplace(m, p.id, rep, op.value)
+				if (p === undefined) owner.positionId = create(m, op.o, rep, op.value, maxHealthyPrice(rep, op.value))
+				else {
+					// A raise ends the request.
+					p.queued = false
+					p.remaining = 0n
+					indexReplace(m, p.id, rep, op.value)
+				}
 				return undefined
 			}
-			if (p === undefined) throw new Error('Model reduction without a position')
 			requireModel(op.value === 0n || op.value >= MINC, 'Commitment below minimum')
 			ownerCut(m, p, op.value)
-			if (p.k > op.value && !pending) {
-				p.queued = true
-				p.order = nextOrder(m)
-				p.remaining = op.value
-			}
+			// The value replaces any earlier request. The current commitment cancels it.
+			p.queued = op.value < p.k
+			p.remaining = p.queued ? op.value : 0n
 			tryExecuteReduction(m, p.id)
 			return undefined
 		}
@@ -918,7 +913,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireModel(op.lots !== 0n && op.repPerLot !== 0n && op.commitmentPerLot >= MINC, 'Invalid auction position')
 			requireModel((op.repPerLot * BPS) % MULTIPLIER === 0n, 'Auction collateral ratio rounds per vault')
 			m.mintedToLedger += op.lots * op.repPerLot
-			m.auctionPositionId = create(m, ADAPTER, false, op.lots * op.repPerLot, op.lots * op.commitmentPerLot, maxHealthyPrice(op.repPerLot, op.commitmentPerLot), 0n)
+			m.auctionPositionId = create(m, ADAPTER, op.lots * op.repPerLot, op.lots * op.commitmentPerLot, maxHealthyPrice(op.repPerLot, op.commitmentPerLot))
 			m.auctionPositionLots = op.lots
 			m.repPerLot = op.repPerLot
 			m.commitmentPerLot = op.commitmentPerLot
@@ -935,8 +930,8 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireModel(owner.positionId === 0n && owner.free === 0n, 'Owner already imported')
 			owner.target = op.target
 			requireModel(op.k !== 0n && op.rep !== 0n, 'Empty fork choice')
-			requireModel(op.remaining < op.k && (op.order !== 0n || op.remaining === 0n), 'Invalid imported reduction target')
-			owner.positionId = create(m, op.o, op.order !== 0n, op.rep, op.k, maxHealthyPrice(op.rep, op.k), op.remaining, op.order)
+			requireModel(op.remaining <= op.k, 'Invalid imported reduction target')
+			owner.positionId = create(m, op.o, op.rep, op.k, maxHealthyPrice(op.rep, op.k), op.remaining)
 			m.mintedToLedger += op.rep
 			return undefined
 		}

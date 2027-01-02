@@ -51,6 +51,7 @@ import {
 	quoteRemoval,
 	eligible,
 	eligibleActive,
+	requestedReductions,
 	allowance,
 	findPosition,
 	inTree,
@@ -214,7 +215,11 @@ const generateCommit = (m: Model, random: Random, o: number): Operation => {
 	const ceiling = maximumCommitment(m, rep, targetOf(owner))
 	const fraction = (value: bigint) => (value * BigInt(1 + random.int(1000))) / 1000n
 	if (ceiling < MINC && current === 0n && random.chance(0.9)) return priceValid(m) ? { c: 'deposit', o, amount: randomAmount(random, 17, 21) } : generatePrice(m, random)
-	if (p !== undefined && inTree(p) && p.queued && random.chance(0.6)) return { c: 'commit', o, value: random.chance(0.85) ? p.remaining : fraction(p.k) }
+	if (p !== undefined && inTree(p) && p.queued && random.chance(0.6)) {
+		// Retry, give up less, give up more, cancel, or raise above the current commitment.
+		const smaller = p.remaining + ((p.k - p.remaining) * BigInt(1 + random.int(1000))) / 1000n
+		return { c: 'commit', o, value: random.pick([p.remaining, p.remaining, smaller, smaller, fraction(max(p.remaining, MINC)), 0n, p.k, p.k, p.k + 1n, max(p.k + 1n, ceiling)]) }
+	}
 	const mode = random.int(16)
 	if (mode < 4) return { c: 'commit', o, value: max(current, fraction(ceiling)) }
 	if (mode === 4) return { c: 'commit', o, value: ceiling }
@@ -331,8 +336,8 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 		if (random.chance(totalCommitment(m) - m.demand < MINC ? 0.6 : 0.3)) return generateTakeover(m, random, owners)
 		if (random.chance(0.12)) return { c: 'time', dt: random.pick([1n, 30n, 600n, 1799n, 3599n, 3600n, 7200n]) }
 	}
-	// Demand synchronization frees spare without executing any reductions, which is the state where a
-	// targeted execution could overtake earlier requests.
+	// Demand synchronization frees spare without executing any reductions, which is the state where any of
+	// several waiting requests could run first.
 	const queue = live(m).filter(p => p.queued)
 	if (queue.length !== 0 && priceValid(m)) {
 		const reductions = queue.reduce((sum, p) => sum + p.k - p.remaining, 0n)
@@ -340,17 +345,12 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 			// Neither a synchronization nor a price executes queued reductions, so the next step can target it.
 			plan.next = state => {
 				const waiting = live(state).filter(p => p.queued)
-				const later = waiting.filter(p => waiting.some(q => q.order < p.order))
-				if (waiting.length === 0) return { c: 'tryExecuteReduction', o, id: 0n }
-				return { c: 'tryExecuteReduction', o, id: random.pick(later.length !== 0 && random.chance(0.6) ? later : waiting).id }
+				return { c: 'tryExecuteReduction', o, id: waiting.length === 0 ? 0n : random.pick(waiting).id }
 			}
 			if (m.demand !== 0n && random.chance(0.7)) return { c: 'holdingFees', earned: 0n, value: m.demand - min(m.demand, (reductions * BigInt(1 + random.int(1200))) / 1000n) }
 			return { c: 'price', price: (m.accepted * BigInt(850 + random.int(150))) / 1000n + 1n, until: m.now + 1n + 30n * DAY }
 		}
-		if (random.chance(0.15)) {
-			const later = queue.filter(p => queue.some(q => q.order < p.order))
-			return { c: 'tryExecuteReduction', o, id: random.pick(later.length !== 0 && random.chance(0.6) ? later : queue).id }
-		}
+		if (random.chance(0.15)) return { c: 'tryExecuteReduction', o, id: random.pick(queue).id }
 	}
 	const own = ownerOf(m, o)
 	const distressed = own.positionId === 0n ? undefined : positionOf(m, own.positionId)
@@ -442,11 +442,11 @@ const createScenario = (random: Random, leftoverRandom: Random, steps: number, n
 				bid++
 			} else if (kind < 3) {
 				const k = MINC * BigInt(2 + random.int(40_000)) + BigInt(random.int(1000))
-				// Orders are unique and arrive out of sequence, as each owner's choice does.
-				const order = random.int(3) === 0 ? 0n : (BigInt(o * 7 + 1) % 29n) + 1n
-				const remaining = order !== 0n && random.chance(0.5) ? MINC + (BigInt(random.next()) * (k - 2n * MINC)) / 4294967296n : 0n
+				// A target equal to the commitment imports an active position.
+				let remaining = k
+				if (random.int(3) !== 0) remaining = random.chance(0.5) ? MINC + (BigInt(random.next()) * (k - 2n * MINC)) / 4294967296n : 0n
 				const rep = (requiredRep(k, price, 10_000n) * BigInt(700 + random.int(900))) / 1000n + 1n
-				setup.push({ c: 'importChoice', o, rep, k, order, remaining, target: random.pick([10_000n, 12_500n]) })
+				setup.push({ c: 'importChoice', o, rep, k, remaining, target: random.pick([10_000n, 12_500n]) })
 			}
 		}
 		// The installed auction position holds exactly the winning bids' lots.
@@ -604,10 +604,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			case 'setBid':
 				return [{ from: adminAddress, to: adapter, data: encodeFunctionData({ abi: adapterArtifact.abi, functionName: 'setBid', args: [op.bid, ownerAddress(op.o), op.lots] }) }]
 			case 'importChoice':
-				return [
-					asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'mint', args: [ledger, op.rep] })),
-					asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'importChoice', args: [ownerAddress(op.o), { rep: op.rep, commitment: op.k, targetCommitment: op.remaining, reductionOrder: op.order }, op.target] })),
-				]
+				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'mint', args: [ledger, op.rep] })), asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'importChoice', args: [ownerAddress(op.o), { rep: op.rep, commitment: op.k, targetCommitment: op.remaining }, op.target] }))]
 			case 'shareLeftover':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'shareLeftoverRep', args: [op.amount] }))]
 			case 'finishImport':
@@ -752,6 +749,12 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			cached(`index.bufferedActive.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [buffered] })),
 			first,
 		)
+		// At price zero everything is backed, so only the stored total of waiting reductions limits new demand.
+		const unreservedCommitment = add(
+			index,
+			cached('index.unreserved', () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [0n] })),
+			first,
+		)
 		const outstandingRawCollateral = feeScalar('outstandingRawCollateral')
 		const releasedThrough = feeScalar('releasedThrough')
 		const supply = add(
@@ -812,6 +815,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			healthyCommitmentForNewDemand: healthyCommitmentForNewDemand(),
 			bufferedCommitment: bufferedCommitment(),
 			bufferedForNewDemand: bufferedForNewDemand(),
+			unreservedCommitment: unreservedCommitment(),
 			outstandingRawCollateral: outstandingRawCollateral(),
 			pendingBurn: pendingBurn(),
 			releasedThrough: releasedThrough(),
@@ -885,6 +889,10 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('TOTALS.healthy', a.totals[2], m.accepted === 0n ? 0n : eligible(m, m.cons))
 	check('ELIGIBLE', a.healthyCommitment, eligible(m, m.cons))
 	check('ELIGIBLE.active', a.healthyCommitmentForNewDemand, eligibleActive(m, m.cons))
+	// The stored total of waiting reductions equals their sum, both over the accounts on chain and in the model.
+	const waitingReductions = a.accounts.reduce((sum, account) => sum + (account.queued ? account.commitment - account.targetCommitment : 0n), 0n)
+	check('RESERVED.accounts', a.indexTotals[1] - a.unreservedCommitment, waitingReductions)
+	check('RESERVED.model', waitingReductions, requestedReductions(m))
 	// Bound both views directly from on-chain REP, independently of the model's
 	// aggregate rounding. Queued exits retain only their target for new demand.
 	if (a.conservative > 0n) {
@@ -1005,7 +1013,7 @@ const principalOf = (a: Snapshot, o: number) => {
 type BidClaim = { owner: number; principal: bigint; sourceId: bigint }
 
 /** Independent transition properties over the chain state before and after one successful step. */
-const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: number, result: TakeoverResult | undefined, unmaterialized: (o: number) => boolean, queueOrder: ReadonlyMap<bigint, bigint>, claimed: BidClaim | undefined) => {
+const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: number, result: TakeoverResult | undefined, unmaterialized: (o: number) => boolean, claimed: BidClaim | undefined) => {
 	const issues: string[] = []
 	if (op.c === 'beginImport' || op.c === 'installRepairAuction' || op.c === 'setBid' || op.c === 'importChoice' || op.c === 'shareLeftover' || op.c === 'finishImport') return issues
 	// A bid can be isolated if either the bid or the primary is distressed.
@@ -1055,22 +1063,13 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			if (account.commitment !== after.accounts[offset]?.commitment) issues.push(`SCOPE.commitment: ${op.c} changed unrelated position ${offset + 1}`)
 		}
 	}
-	// (b) queue order: a targeted execution leaves every earlier request fully reserved.
+	// (b) whatever was requested earlier, an execution never removes more than is spare.
 	if (op.c === 'tryExecuteReduction' && op.id !== 0n && after.timestamp < after.validUntil) {
 		const target = before.accounts[Number(op.id) - 1]
 		const afterReduction = after.accounts[Number(op.id) - 1]
 		if (target !== undefined && afterReduction !== undefined && afterReduction.commitment < target.commitment) {
-			const spare = after.healthyCommitment > after.demand ? after.healthyCommitment - after.demand : 0n
-			let reserved = 0n
-			const targetOrder = queueOrder.get(op.id)
-			if (targetOrder === undefined || targetOrder === 0n) throw new Error('Served FIFO target lacked a request order')
-			for (const [offset, account] of after.accounts.entries()) {
-				if (account.commitment === 0n || !account.queued) continue
-				const order = queueOrder.get(BigInt(offset + 1))
-				if (order !== undefined && order !== 0n && order < targetOrder) reserved += account.commitment - account.targetCommitment
-			}
-			if (spare < reserved) issues.push(`ORDER.reserved: targeted execution of ${op.id} left spare ${spare} below earlier healthy requests ${reserved}`)
-			if (after.healthyCommitment < after.demand) issues.push(`ORDER.demand: targeted execution of ${op.id} left healthy ${after.healthyCommitment} below demand ${after.demand}`)
+			if (afterReduction.commitment !== target.targetCommitment) issues.push(`EXIT.partial: execution of ${op.id} stopped at ${afterReduction.commitment} instead of ${target.targetCommitment}`)
+			if (after.bufferedCommitment < after.demand) issues.push(`EXIT.spare: execution of ${op.id} left buffered backing ${after.bufferedCommitment} below demand ${after.demand}`)
 		}
 	}
 	const paid = result
@@ -1235,12 +1234,11 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 				}
 				if (preview !== undefined && m.frozen && !owner.forkChoiceExported) {
 					const [choice, target] = preview
-					const expectedChoice = { rep: position?.rep ?? 0n, commitment: position?.k ?? 0n, targetCommitment: position?.remaining ?? 0n, reductionOrder: position?.queued ? position.order : 0n }
-					const actualChoice = { rep: choice.rep, commitment: choice.commitment, targetCommitment: choice.targetCommitment, reductionOrder: choice.reductionOrder }
+					const expectedChoice = { rep: position?.rep ?? 0n, commitment: position?.k ?? 0n, targetCommitment: (position?.queued ? position.remaining : position?.k) ?? 0n }
+					const actualChoice = { rep: choice.rep, commitment: choice.commitment, targetCommitment: choice.targetCommitment }
 					if (stringify(actualChoice) !== stringify(expectedChoice) || target !== targetOf(ownerOf(exported, op.o))) exportIssue = `EXPORT: choice ${stringify(actualChoice)} target ${target}, expected ${stringify(expectedChoice)} target ${targetOf(ownerOf(exported, op.o))}`
 				}
 			}
-			const queueOrder = new Map(op.c === 'tryExecuteReduction' ? live(m).map(position => [position.id, position.order] as const) : [])
 			const claimBid = op.c === 'materialize' || op.c === 'takeoverBid' ? m.bids[op.bid.toString()] : undefined
 			let claimed: BidClaim | undefined
 			if (claimBid !== undefined && !claimBid.claimed && claimBid.lots !== 0n && m.auctionPositionId !== 0n) {
@@ -1283,11 +1281,11 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			// price it was computed at is still fresh.
 			if (op.c === 'withdraw' && actual !== undefined && op.amount !== 0n && op.amount <= (snapshot.collaterals[op.o]?.[2] ?? 0n) && (op.amount <= (snapshot.stored[op.o]?.freeAttoRep ?? 0n) || next.now < snapshot.validUntil) && !m.importing && virtualBid(m, op.o) === undefined)
 				issues.push(`WITHDRAW.view[${op.o}]: ${op.amount} within the reported withdrawable reverted with '${actual}'`)
-			// (e) an owner of an active position can always ask for a full exit or for any reduction that
-			// keeps the economic minimum on both sides, at a fresh or a stale price.
+			// (e) an owner can always ask for a full exit, for any reduction that keeps the economic minimum, or
+			// cancel a waiting request, at a fresh or a stale price and in any health.
 			if (op.c === 'commit' && actual !== undefined && phaseOf(m) === 'open') {
 				const held = findPosition(m, ownerOf(m, op.o).positionId)
-				if (held !== undefined && inTree(held) && !held.queued && op.value < held.k && (op.value === 0n || (op.value >= MINC && held.k - op.value >= MINC))) issues.push(`LIVENESS.reduce[${op.o}]: lowering ${held.k} to ${op.value} reverted with '${actual}'`)
+				if (held !== undefined && inTree(held) && (op.value < held.k || (held.queued && op.value === held.k)) && (op.value === 0n || op.value >= MINC)) issues.push(`LIVENESS.reduce[${op.o}]: lowering ${held.k} to ${op.value} reverted with '${actual}'`)
 			}
 			const succeeded = actual === undefined && expected === undefined
 			if (succeeded && op.c === 'takeoverBid' && result !== undefined && result.takeoverReward > 0n && claimed !== undefined) paidBids++
@@ -1310,7 +1308,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			}
 			if (issues.length === 0) {
 				issues.push(...compare(m, after, owners, driver.ownerAddress, driver.addresses().adapter))
-				if (succeeded && op.c !== 'time') issues.push(...properties(snapshot, after, op, owners, result, o => virtualBid(m, o) !== undefined, queueOrder, claimed))
+				if (succeeded && op.c !== 'time') issues.push(...properties(snapshot, after, op, owners, result, o => virtualBid(m, o) !== undefined, claimed))
 			}
 			snapshot = after
 			if (issues.length !== 0) {

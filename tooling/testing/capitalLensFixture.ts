@@ -47,6 +47,6 @@ export function capitalOwnerStateFixture(values: Readonly<Record<string, unknown
 		liquidationStarted: active ? (values['liquidationStarted'] ?? 0n) : 0n,
 		liquidationElapsed: active ? (values['liquidationElapsed'] ?? 0n) : 0n,
 		takeoverRewardPaidAttoRep: active ? (values['takeoverRewardPaidAttoRep'] ?? 0n) : 0n,
-		reduction: position[1] === true && position[3] !== 0n ? values['previewReduction'] : [0n, 0n, 0n, 0n, 0n, 0n],
+		reduction: position[1] === true && position[3] !== 0n ? values['previewReduction'] : [0n, 0n, 0n, 0n, 0n],
 	}
 }
