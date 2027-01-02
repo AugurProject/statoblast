@@ -19,15 +19,15 @@
 				<p>An assumption is listed only if a promise breaks without it. Numbers are for mainnet.</p>
 				<dl>
 					<dt id="p1"><strong>P1 Books</strong></dt>
-					<dd>Nobody is paid more than is recorded for them, and the money held covers every recorded claim.</dd>
+					<dd>Nobody is paid more than their share of the money recorded for their universe, and the contracts hold all of that money. After a fork that can be less than the full claim (P6).</dd>
 					<dt id="p2"><strong>P2 Truth</strong></dt>
-					<dd>In every pool and every child universe that holds money, a question ends on the answer its terms require. One exception by design: the first fork on a question that is still open fixes one answer per child. Then this promise is about the child of the true answer.</dd>
+					<dd>In every <a href="./glossary.html#security-pool">pool</a> and every <a href="./glossary.html#child-universe">child universe</a> that holds money, a question ends on the answer its terms require. One exception by design: the first <a href="./glossary.html#forks-and-repair">fork</a> on a question that is still open fixes one answer per child. Then this promise is about the child of the true answer.</dd>
 					<dt id="p3"><strong>P3 Payout</strong></dt>
-					<dd>Without a fork, winning shares redeem for their full collateral less disclosed fees, whatever REP is worth.</dd>
+					<dd>Without a fork, winning <a href="./glossary.html#outcome-share">shares</a> redeem for their full collateral less disclosed fees, whatever REP is worth.</dd>
 					<dt id="p4"><strong>P4 Time</strong></dt>
 					<dd>Once its time is over, every question ends within a known time: 3 to 52 days after its first report, plus about 63 days for each fork. The first report must come, and only a few forks may follow each other. A provider’s exit waits at most for the questions open in its pool, also ones sold after the request, and for one fresh price.</dd>
 					<dt id="p5"><strong>P5 Providers</strong></dt>
-					<dd>Outside forks, a provider loses pledged REP only by a takeover. That needs both the provider and the whole pool to be short at the last accepted price, within its 5% margin, even if that price has expired. Counted from the moment both are short, takeovers can take at most 1/120 of the pledge per minute in total, plus at most 2% at once. Depositing enough REP to be fully backed ends it.</dd>
+					<dd>A provider is the owner of a <a href="./glossary.html#vault">vault</a> that pledges <a href="./glossary.html#rep">REP</a> to cover its <a href="./glossary.html#underwriting-commitment">commitment</a>, an amount of collateral it vouches for. Outside forks it loses pledged REP only by a takeover (<a href="./glossary.html#liquidation">liquidation</a>), where another provider takes over part of the commitment and some of the REP. That needs both the provider and the whole pool to be short, with less REP than the <a href="./glossary.html#security-multiplier">multiplier</a> asks for, at the last accepted price, within its 5% margin, even if that price has expired. Counted from the moment both are short, takeovers can take at most 1/120 of the pledge per minute in total, plus at most 2% at once. Depositing enough REP to be fully backed ends it.</dd>
 					<dt id="p6"><strong>P6 Fork</strong></dt>
 					<dd>After a fork on the question their shares are on, holders who migrate are paid in full in the true child. After any other fork they are paid in full across the children together. A provider that claims its bids and chooses in time keeps its whole pledge in the child it chose.</dd>
 					<dt id="p7"><strong>P7 Reporters</strong></dt>
@@ -209,11 +209,9 @@
 						<strong>EG11.</strong>
 						A fork does not guarantee that choosing a false branch loses money. The choice gives up the owner’s pledged REP in the true branch, but it also moves part of the pool’s collateral to the false one, where the owner can collect it with false-outcome shares. It can pay after a deep fall of the REP price, or when few others bid in the true branch’s Collateral Repair Auction. Holders of true-outcome shares then bear any shortfall that bids do not cover. See <a href="../explanation/collateral-repair-auctions.html#false-choice-pays">when choosing a false branch can pay</a>.
 					</li>
-					<li id="excluded-guarantee-eg12"><strong>EG12.</strong> An unopposed lie costs only gas, because its stake comes back.</li>
-					<li id="excluded-guarantee-eg13"><strong>EG13.</strong> The contracts set no last date for a first report, so a question and the exits that wait for it stay open as long as nobody files one.</li>
-					<li id="excluded-guarantee-eg14"><strong>EG14.</strong> A true price dip that later reverses can cost a provider its pledge, because takeovers use the last accepted price even after it expires.</li>
-					<li id="excluded-guarantee-eg15"><strong>EG15.</strong> By default a pool only admits questions that end within 30 days. A child opens about 63 days after the fork, so no question that was open at the fork trades or mints again.</li>
-					<li id="excluded-guarantee-eg16"><strong>EG16.</strong> A crash of the first universe’s REP weakens A8 to A12 together.</li>
+					<li id="excluded-guarantee-eg12"><strong>EG12.</strong> A true price dip that later reverses can still cost a provider its pledge (P5).</li>
+					<li id="excluded-guarantee-eg13"><strong>EG13.</strong> By default a pool only admits questions that end within 30 days. A child opens about 63 days after the fork, so no question that was open at the fork trades or mints again.</li>
+					<li id="excluded-guarantee-eg14"><strong>EG14.</strong> A crash of the first universe’s REP weakens A8 to A12 together.</li>
 				</ul>
 			</section>
 		</main>

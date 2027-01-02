@@ -99,7 +99,7 @@
 					</table>
 				</div>
 				<p>The Lean models state each property, or its parts, in formal terms. The <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Audit.lean">Lean audit</a> checks the models and their proofs. It does not check the contracts.</p>
-				<p>Amounts are in token base units. Failure examples are made up to show what each invariant rules out. The <a href="./glossary.html">glossary</a> defines protocol terms.</p>
+				<p>Amounts are in token base units. Failure examples are made up to show what each invariant rules out. The <a href="./glossary.html">glossary</a> defines protocol terms. An owner is the owner of a <a href="./glossary.html#vault">vault</a>, and a provider is an owner that pledges REP.</p>
 			</section>
 			<section id="invariant-index">
 				<h2>Invariant index</h2>
@@ -432,7 +432,7 @@
 					<details class="invariant-entry" id="i-fee-backing">
 						<summary><code>I-FEE-BACKING</code><span class="invariant-title">Every charged fee can be claimed</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The fees custody owes in a universe equal what providers and winning bidders can claim, plus fees still being earned out, plus fees waiting to be burned. A few raw units may stay over. All winning lots earn equal fees.</div>
+							<div class="invariant-property">The fees custody owes in a universe equal what providers and winning bidders can claim, plus fees still being earned out, plus fees waiting to be burned. A few raw units may stay over. Winning lots earn equal fees until they are claimed.</div>
 							<p class="invariant-example"><strong>Failure example</strong> — A redemption charges 4.96 in holding fees but reports none of them to the providers. The money stays in custody for good.</p>
 							<dl class="invariant-metadata">
 								<div>
