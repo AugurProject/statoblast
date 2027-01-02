@@ -134,7 +134,7 @@
 		{
 			"path": "reference/invariants.html",
 			"title": "Statoblast and Zoltar invariants",
-			"summary": "Contract, lifecycle, cross-contract, liveness, and economic properties.",
+			"summary": "What the Statoblast and Zoltar contracts themselves keep true.",
 			"section": "reference",
 			"topic": "Safety",
 			"keywords": ["invariants", "safety", "liveness", "properties"]
@@ -142,7 +142,7 @@
 		{
 			"path": "reference/security-model.html",
 			"title": "Statoblast security model",
-			"summary": "Conditions for protocol guarantees, economic scenarios and optional forecasts.",
+			"summary": "What the contracts promise and the 12 assumptions behind it.",
 			"section": "reference",
 			"topic": "Safety",
 			"keywords": ["assumptions", "security", "threats", "guarantees"]

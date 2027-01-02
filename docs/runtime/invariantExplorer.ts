@@ -19,6 +19,8 @@ const reset = requiredElement(explorer, '[data-invariant-reset]', HTMLButtonElem
 
 const entries = Array.from(document.querySelectorAll<HTMLDetailsElement>('details.invariant-entry'))
 const entrySections = new Set<HTMLElement>()
+const notesSection = document.querySelector<HTMLElement>('#implementation-notes')
+const noteRows = Array.from(notesSection?.querySelectorAll<HTMLTableRowElement>('tbody tr') ?? [])
 const catalogContextSections = Array.from(document.querySelectorAll<HTMLElement>('#standing, #invariant-index, section.callout'))
 
 function normalizedText(value: string): string {
@@ -161,7 +163,8 @@ document.addEventListener('click', event => {
 
 function applyFilters(): void {
 	const tokens = keywordTokens()
-	const hasActiveFilter = tokens.length > 0 || typeSelect.value.length > 0 || statusSelect.value.length > 0 || subsystemSelect.value.length > 0
+	const hasActiveFacet = typeSelect.value.length > 0 || statusSelect.value.length > 0 || subsystemSelect.value.length > 0
+	const hasActiveFilter = tokens.length > 0 || hasActiveFacet
 	let visibleCount = 0
 	for (const entry of entries) {
 		const isVisible = matchesEntry(entry, tokens)
@@ -172,8 +175,17 @@ function applyFilters(): void {
 		section.hidden = !entries.some(entry => entry.closest('section') === section && !entry.hidden)
 	}
 	for (const section of catalogContextSections) section.hidden = hasActiveFilter
-	count.textContent = `${visibleCount} of ${entries.length} invariants`
-	empty.hidden = visibleCount > 0
+	// Implementation notes have no type, status or subsystem, so only the keyword can select them.
+	let visibleNotes = 0
+	for (const row of noteRows) {
+		const text = normalizedText(row.textContent ?? '')
+		row.hidden = hasActiveFacet || !tokens.every(token => text.includes(token))
+		if (!row.hidden) visibleNotes += 1
+	}
+	if (notesSection !== null) notesSection.hidden = visibleNotes === 0
+	const noteCount = hasActiveFilter && visibleNotes > 0 ? ` and ${visibleNotes} ${visibleNotes === 1 ? 'note' : 'notes'}` : ''
+	count.textContent = `${visibleCount} of ${entries.length} invariants${noteCount}`
+	empty.hidden = visibleCount + visibleNotes > 0
 	syncOutlineLinks()
 }
 
@@ -201,7 +213,7 @@ reset.addEventListener('click', () => {
 	keywordInput.focus()
 })
 
-let scrollMarginTarget: HTMLDetailsElement | undefined
+let scrollMarginTarget: HTMLElement | undefined
 const syncTargetScrollMargin = (): void => {
 	if (scrollMarginTarget === undefined) return
 	if (getComputedStyle(explorer).position === 'sticky') {
@@ -212,7 +224,7 @@ const syncTargetScrollMargin = (): void => {
 }
 window.addEventListener('resize', syncTargetScrollMargin)
 
-// Opens the entry the URL fragment names and scrolls it clear of the sticky explorer controls.
+// Opens the entry or finds the note the URL fragment names and scrolls it clear of the sticky explorer controls.
 const revealFragmentEntry = (): void => {
 	let targetId = window.location.hash.slice(1)
 	try {
@@ -220,13 +232,14 @@ const revealFragmentEntry = (): void => {
 	} catch (error) {
 		if (!(error instanceof URIError)) throw error
 	}
-	const target = entries.find(entry => entry.id === targetId)
-	if (target === undefined) return
-	if (target.hidden) clearFilters()
+	const entry = entries.find(candidate => candidate.id === targetId)
+	const target = entry ?? noteRows.map(row => row.querySelector<HTMLElement>('[id]')).find(note => note?.id === targetId)
+	if (target === undefined || target === null) return
+	if (target.closest('[hidden]') !== null) clearFilters()
 	scrollMarginTarget?.style.removeProperty('scroll-margin-top')
 	scrollMarginTarget = target
 	syncTargetScrollMargin()
-	target.open = true
+	if (entry !== undefined) entry.open = true
 	requestAnimationFrame(() => {
 		target.scrollIntoView({ behavior: 'instant', block: 'start' })
 		requestAnimationFrame(() => {

@@ -241,10 +241,10 @@ test('invariant filters mark page-outline links whose sections they hide', async
 })
 
 test('invariant fragment navigation clears sticky explorer controls', async () => {
-	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html#i-pool-custody')
+	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html#i-solvency')
 	try {
 		const explorer = document.querySelector<HTMLElement>('#invariant-explorer')
-		const target = document.querySelector<HTMLDetailsElement>('#i-pool-custody')
+		const target = document.querySelector<HTMLDetailsElement>('#i-solvency')
 		if (explorer === null || target === null) throw new Error('Invariant fragment fixture is incomplete')
 		const scrollBy = installStickyExplorerLayout(explorer, target)
 
@@ -281,6 +281,53 @@ test('invariant index links reveal a filtered-out entry clear of the sticky expl
 		expect(keyword.value).toBe('')
 		expect(document.activeElement).not.toBe(keyword)
 		expect(target.style.scrollMarginTop).toBe('309px')
+		expect(scrollBy.lastOptions).toEqual({ behavior: 'instant', top: -309 })
+	} finally {
+		cleanup()
+	}
+})
+
+test('the invariant keyword filter finds implementation notes, which no facet selects', async () => {
+	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html')
+	try {
+		const notes = document.querySelector<HTMLElement>('#implementation-notes')
+		const keyword = document.querySelector<HTMLInputElement>('[data-invariant-filter]')
+		const type = document.querySelector<HTMLSelectElement>('[data-invariant-type]')
+		const count = document.querySelector<HTMLElement>('[data-invariant-count]')
+		const empty = document.querySelector<HTMLElement>('[data-invariant-empty]')
+		if (notes === null || keyword === null || type === null || count === null || empty === null) throw new Error('Invariant note fixture is incomplete')
+		await runGeneratedRuntime('invariantExplorer')
+		const visibleRows = () => Array.from(notes.querySelectorAll<HTMLElement>('tbody tr')).filter(row => !row.hidden)
+
+		keyword.value = 'I-CHILD-ID'
+		keyword.dispatchEvent(new Event('input'))
+		expect(visibleRows().map(row => row.querySelector('[id]')?.id)).toEqual(['i-child-id'])
+		expect(count.textContent).toEndWith('and 1 note')
+		expect(empty.hidden).toBeTrue()
+
+		keyword.value = 'no such rule'
+		keyword.dispatchEvent(new Event('input'))
+		expect(notes.hidden).toBeTrue()
+		expect(empty.hidden).toBeFalse()
+
+		keyword.value = ''
+		type.value = 'Liveness'
+		type.dispatchEvent(new Event('change'))
+		expect(notes.hidden).toBeTrue()
+	} finally {
+		cleanup()
+	}
+})
+
+test('a link to an implementation note lands clear of the sticky explorer controls', async () => {
+	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html#i-child-id')
+	try {
+		const explorer = document.querySelector<HTMLElement>('#invariant-explorer')
+		const note = document.querySelector<HTMLElement>('#i-child-id')
+		if (explorer === null || note === null) throw new Error('Invariant note link fixture is incomplete')
+		const scrollBy = installStickyExplorerLayout(explorer, note)
+		await runGeneratedRuntime('invariantExplorer')
+		expect(note.style.scrollMarginTop).toBe('309px')
 		expect(scrollBy.lastOptions).toEqual({ behavior: 'instant', top: -309 })
 	} finally {
 		cleanup()

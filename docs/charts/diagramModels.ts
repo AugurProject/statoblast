@@ -51,26 +51,6 @@ export const diagramGraphSpecs = {
 			),
 		],
 	),
-	'fig-invariant-layers': diagram(
-		{
-			ariaDescription: 'Four connected layers run from local authority guards through cross-contract conservation and lifecycle liveness to economic security. A failure in an earlier layer invalidates the safety claims built above it.',
-			ariaLabel: 'Protocol invariant layers',
-			height: 280,
-			width: 920,
-		},
-		[
-			section(
-				'invariant-layers',
-				[
-					node('authority', 'Authority', 'blue', ['canonical callers', 'one-time wiring']),
-					node('conservation', 'Conservation', 'green', ['collateral, REP, shares', 'claims and reserves']),
-					node('lifecycle', 'Lifecycle', 'gold', ['legal transitions', 'permissionless liveness']),
-					node('economics', 'Economics', 'red', ['arbitrage incentives', 'inclusion assumptions']),
-				],
-				[edge('invariant-authority-conservation', 'authority', 'conservation', 'supports'), edge('invariant-conservation-lifecycle', 'conservation', 'lifecycle', 'supports'), edge('invariant-lifecycle-economics', 'lifecycle', 'economics', 'supports')],
-			),
-		],
-	),
 	'fig-statoblast-share-lifecycle': diagram(
 		{
 			ariaDescription: 'Collateral mints Invalid, Yes, and No shares. Operational question ledgers redeem full sets, and finalized winning shares redeem through outcome settlement.',

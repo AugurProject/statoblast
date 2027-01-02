@@ -45,6 +45,8 @@ var collapse = requiredElement(explorer, "[data-invariant-collapse]", HTMLButton
 var reset = requiredElement(explorer, "[data-invariant-reset]", HTMLButtonElement);
 var entries = Array.from(document.querySelectorAll("details.invariant-entry"));
 var entrySections = new Set;
+var notesSection = document.querySelector("#implementation-notes");
+var noteRows = Array.from(notesSection?.querySelectorAll("tbody tr") ?? []);
 var catalogContextSections = Array.from(document.querySelectorAll("#standing, #invariant-index, section.callout"));
 function normalizedText(value) {
   return value.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
@@ -170,7 +172,8 @@ document.addEventListener("click", (event) => {
 });
 function applyFilters() {
   const tokens = keywordTokens();
-  const hasActiveFilter = tokens.length > 0 || typeSelect.value.length > 0 || statusSelect.value.length > 0 || subsystemSelect.value.length > 0;
+  const hasActiveFacet = typeSelect.value.length > 0 || statusSelect.value.length > 0 || subsystemSelect.value.length > 0;
+  const hasActiveFilter = tokens.length > 0 || hasActiveFacet;
   let visibleCount = 0;
   for (const entry of entries) {
     const isVisible = matchesEntry(entry, tokens);
@@ -183,8 +186,18 @@ function applyFilters() {
   }
   for (const section of catalogContextSections)
     section.hidden = hasActiveFilter;
-  count.textContent = `${visibleCount} of ${entries.length} invariants`;
-  empty.hidden = visibleCount > 0;
+  let visibleNotes = 0;
+  for (const row of noteRows) {
+    const text = normalizedText(row.textContent ?? "");
+    row.hidden = hasActiveFacet || !tokens.every((token) => text.includes(token));
+    if (!row.hidden)
+      visibleNotes += 1;
+  }
+  if (notesSection !== null)
+    notesSection.hidden = visibleNotes === 0;
+  const noteCount = hasActiveFilter && visibleNotes > 0 ? ` and ${visibleNotes} ${visibleNotes === 1 ? "note" : "notes"}` : "";
+  count.textContent = `${visibleCount} of ${entries.length} invariants${noteCount}`;
+  empty.hidden = visibleCount + visibleNotes > 0;
   syncOutlineLinks();
 }
 keywordInput.addEventListener("input", applyFilters);
@@ -231,15 +244,17 @@ var revealFragmentEntry = () => {
     if (!(error instanceof URIError))
       throw error;
   }
-  const target = entries.find((entry) => entry.id === targetId);
-  if (target === undefined)
+  const entry = entries.find((candidate) => candidate.id === targetId);
+  const target = entry ?? noteRows.map((row) => row.querySelector("[id]")).find((note) => note?.id === targetId);
+  if (target === undefined || target === null)
     return;
-  if (target.hidden)
+  if (target.closest("[hidden]") !== null)
     clearFilters();
   scrollMarginTarget?.style.removeProperty("scroll-margin-top");
   scrollMarginTarget = target;
   syncTargetScrollMargin();
-  target.open = true;
+  if (entry !== undefined)
+    entry.open = true;
   requestAnimationFrame(() => {
     target.scrollIntoView({ behavior: "instant", block: "start" });
     requestAnimationFrame(() => {
