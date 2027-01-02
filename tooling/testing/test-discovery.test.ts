@@ -15,6 +15,7 @@ import {
 	getHistoricalTestWeights,
 	MAXIMUM_TIMING_SAMPLES,
 	mergeTestTimingHistory,
+	parseReseededTestFiles,
 	parseJunitTestCaseSeconds,
 	validateJunitDocument,
 	readTestTimingHistory,
@@ -427,6 +428,18 @@ describe('canonical test discovery', () => {
 		expect(report.unstableFiles.map(file => file.filePath)).toEqual(['unstable.test.ts'])
 		expect(renderTestTimingMarkdown(report)).toContain('Shard balance: 10.0s fastest, 30.0s slowest (3.00x)')
 		expect(renderTestTimingMarkdown(report)).toContain('Unstable test durations')
+	})
+
+	test('files that seeded a simulation scenario live are neither regressions nor history samples', () => {
+		const history: TestTimingHistory = { version: TEST_TIMING_HISTORY_VERSION, samplesByFile: { 'auction.test.ts': [1.3, 1.4, 1.6], 'other.test.ts': [1, 1, 1] } }
+		const observation = createTestTimingObservation('<testcase file="auction.test.ts" time="12"/><testcase file="other.test.ts" time="12"/>', 24, ['auction.test.ts', 'other.test.ts'])
+		expect(createTestTimingReport(history, [observation]).regressions.map(regression => regression.filePath)).toEqual(['other.test.ts', 'auction.test.ts'])
+
+		observation.reseededTestFiles = parseReseededTestFiles('./auction.test.ts\nauction.test.ts\n')
+		const report = createTestTimingReport(history, [observation])
+		expect(report.regressions.map(regression => regression.filePath)).toEqual(['other.test.ts'])
+		expect(renderTestTimingMarkdown(report)).toContain('## Seeded live, not compared with earlier runs\n\n- `auction.test.ts`: 12.0s')
+		expect(mergeTestTimingHistory(history, [observation], ['auction.test.ts', 'other.test.ts']).samplesByFile).toEqual({ 'auction.test.ts': [1.3, 1.4, 1.6], 'other.test.ts': [1, 1, 1, 12] })
 	})
 
 	test('timing reports handle a zero-second historical baseline', () => {

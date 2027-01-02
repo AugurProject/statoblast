@@ -22,6 +22,11 @@ export async function readSeededScenario({ directory, key, scenario }: SeededSce
 	}
 }
 
+/** Tells the shard runner that this test file seeded a scenario live, so its time is not compared with runs that restored one. */
+export async function recordReseededTestFile(recordPath = process.env['ZOLTAR_RESEEDED_TEST_FILES'] ?? '') {
+	if (recordPath !== '') await fs.appendFile(recordPath, `${path.relative(process.cwd(), Bun.main)}\n`)
+}
+
 /** Saves the state and drops states seeded from other files. The rename keeps a parallel test process from reading a partial file. */
 export async function writeSeededScenario({ directory, key, scenario }: SeededScenario, serialized: string) {
 	const target = path.join(directory, key)
