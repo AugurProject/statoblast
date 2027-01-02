@@ -227,7 +227,7 @@ export const questionLedgerContractReference: ContractReference = {
 					name: 'initializeForkedEscalationGame',
 				},
 			],
-			effect: 'Deploys a continuation of `sourceGame` with the inherited bond, threshold, start time and outcome, started with that game’s per-outcome carried totals and resolution balances. Sources export only live carry, which never contains spent deposits.',
+			effect: 'Deploys a continuation of `sourceGame` with the inherited bond, threshold, start time and outcome, started with that game’s per-outcome balances. Sources export only live carry, which never contains spent deposits.',
 			preconditions: 'No existing game.',
 			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
 		},

@@ -2,7 +2,7 @@ import { decodeEventLog, type Address, type Hex } from '@zoltar/core-shared/evm/
 import assert from '../../testSupport/simulator/utils/assert'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
-import { getEscalationGameOutcomeState, readCarryTotal } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { getEscalationGameOutcomeState, readLineagePrincipal } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as proofTestQuestionLedgerArtifact } from '../../types/contractArtifact'
 import type { ReplayLog } from '../eventReplay/eventReplayModel'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
@@ -23,9 +23,9 @@ export type LocalAccountingDeposit = {
 	escrowed: boolean
 }
 
-/// The carry a fork continuation installs at start: stand-in totals (resolution balances default to the totals) or a real source game.
-export type ForkCarry = { readonly carryTotals: readonly [bigint, bigint, bigint]; readonly resolutionBalances?: readonly [bigint, bigint, bigint] } | { readonly source: Address }
-export const NO_FORK_CARRY: ForkCarry = { carryTotals: [0n, 0n, 0n] }
+/// The carry a fork continuation installs at start: the balances of a stand-in source or a real source game.
+export type ForkCarry = { readonly balances: readonly [bigint, bigint, bigint] } | { readonly source: Address }
+export const NO_FORK_CARRY: ForkCarry = { balances: [0n, 0n, 0n] }
 
 export const createDeterministicRng = (initialSeed: bigint) => {
 	let seed = initialSeed
@@ -36,22 +36,22 @@ export const createDeterministicRng = (initialSeed: bigint) => {
 }
 
 export function createEscalationGameCarryHelpers(getClient: () => WriteClient) {
-	const assertOutcomeCarryTotalsMatchComponents = async (escalationGameAddress: Address) => {
+	// A continuation takes its source's balances as the principal it carries, so each balance must be every deposit of the lineage.
+	const assertBalancesMatchLineageDeposits = async (escalationGameAddress: Address) => {
 		for (const outcome of [QuestionOutcome.Invalid, QuestionOutcome.Yes, QuestionOutcome.No]) {
 			const state = await getEscalationGameOutcomeState(getClient(), escalationGameAddress, outcome)
-			assert.strictEqual(await readCarryTotal(getClient(), escalationGameAddress, outcome), state.inheritedUnresolvedTotalAttoRep + state.localUnresolvedTotalAttoRep, 'outcome carry total should equal inherited plus local unresolved REP')
+			assert.strictEqual(state.balanceAttoRep, (await readLineagePrincipal(getClient(), escalationGameAddress, outcome)).depositedAttoRep, 'the outcome balance should equal the carried plus local deposits')
 		}
 	}
 
 	// Stages the carry a continuation installs when it starts: the test question ledger stands in for the source
-	// game and exports these totals, or a real source game exports what it holds. Returns the source to start from.
+	// game and exports these balances, or a real source game exports its own. Returns the source to start from.
 	const stageCarryViaTestQuestionLedger = async (testQuestionLedgerAddress: Address, carry: ForkCarry = NO_FORK_CARRY): Promise<Address> => {
 		if ('source' in carry) {
 			await writeContractAndWait(getClient(), () => getClient().writeContract({ abi: proofTestQuestionLedgerArtifact.abi, address: testQuestionLedgerAddress, functionName: 'stageCarryFromSource', args: [carry.source] }))
 			return carry.source
 		}
-		const resolutionBalances = carry.resolutionBalances ?? carry.carryTotals
-		await writeContractAndWait(getClient(), () => getClient().writeContract({ abi: proofTestQuestionLedgerArtifact.abi, address: testQuestionLedgerAddress, functionName: 'stageStubCarry', args: [carry.carryTotals, resolutionBalances] }))
+		await writeContractAndWait(getClient(), () => getClient().writeContract({ abi: proofTestQuestionLedgerArtifact.abi, address: testQuestionLedgerAddress, functionName: 'stageStubCarry', args: [carry.balances] }))
 		return testQuestionLedgerAddress
 	}
 
@@ -87,5 +87,5 @@ export function createEscalationGameCarryHelpers(getClient: () => WriteClient) {
 		return replayLogs
 	}
 
-	return { assertOutcomeCarryTotalsMatchComponents, stageCarryViaTestQuestionLedger, getEscalationReplayLogs }
+	return { assertBalancesMatchLineageDeposits, stageCarryViaTestQuestionLedger, getEscalationReplayLogs }
 }

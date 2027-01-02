@@ -123,9 +123,9 @@ describe('carried claims three generations deep', () => {
 		expect(snapshot[YES].map(leaf => leaf.game)).toEqual([game0, game0, game0, game0, childA.game, childA.game, childA.game, childAA.game, childAA.game])
 		expect(snapshot[NO].length).toBe(6)
 		expect(snapshot[INVALID].length).toBe(3)
-		// The installed carry is the lineage's nine Yes deposits; AAA's own report is local.
+		// The balance is the lineage's nine carried Yes deposits plus AAA's own report.
 		const stateYes = await owner.readContract({ ...e2e.game(childAAA.game), functionName: 'getOutcomeState', args: [YES] })
-		expect(stateYes.inheritedUnresolvedTotalAttoRep).toBe(snapshot[YES].reduce((sum, leaf) => sum + leaf.amount, 0n))
+		expect(stateYes.balanceAttoRep).toBe([...snapshot[YES], ...(await e2e.localLeaves(childAAA.game, YES))].reduce((sum, leaf) => sum + leaf.amount, 0n))
 		expect(stateYes.depositCount).toBe(1n)
 		expect(await owner.readContract({ ...e2e.game(childAAA.game), functionName: 'sourceGame' })).toBe(childAA.game)
 

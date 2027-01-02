@@ -20,7 +20,7 @@ describe('Escalation game: fork carry readiness', () => {
 	test('the inherited backing is the escrow the continuation starts with, so it resumes without a funding step', async () => {
 		const child = await fixture.deployEscalationGameWithProofPool()
 		const { client, readGame, reportBond, nonDecisionThresholdAttoRep } = fixture
-		await fixture.startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, 0n, QuestionOutcome.None, { carryTotals: [0n, reportBond, 0n] })
+		await fixture.startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, 0n, QuestionOutcome.None, { balances: [0n, reportBond, 0n] })
 		expect(await readGame(child.escalationGameAddress, 'getDisputeBackingAttoRep')).toBe(reportBond)
 		expect(await getERC20Balance(client, getRepTokenAddress(0n), child.testQuestionLedgerAddress)).toBe(reportBond)
 		expect(await fixture.readGameEventNames(await fixture.resumeEscalationFromFork(child.escalationGameAddress), child.escalationGameAddress)).toEqual(['ForkContinuationResumed'])

@@ -1,4 +1,4 @@
-import { encodeAbiParameters, encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { encodeAbiParameters, encodeDeployData, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { boundCloneInitCode } from '../../../boundClones'
 import {
 	ReputationToken_ReputationToken,
@@ -304,17 +304,25 @@ export const readFinalQuestionResolution = async (client: ReadClient, escalation
 		'Final question resolution',
 	)
 
-/** Per-outcome principal a fork continuation of this game would inherit: carried plus local, unconsumed. */
-export const readCarryTotal = async (client: ReadClient, escalationGame: AccountAddress, outcome: QuestionOutcome) => {
-	const totals = await client.readContract({
-		abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
-		functionName: 'getCarryTotalsAttoRep',
-		address: escalationGame,
-		args: [],
-	})
-	const total = totals[Number(outcome)]
-	if (total === undefined) throw new Error(`No carry total for outcome ${outcome.toString()}`)
-	return total
+/** The principal of every deposit on `outcome` that `escalationGame` or a game it continues accepted, and of those it has not consumed. */
+export const readLineagePrincipal = async (client: ReadClient, escalationGame: AccountAddress, outcome: QuestionOutcome) => {
+	const { abi } = statoblast_escalation_EscalationGame_EscalationGame
+	let depositedAttoRep = 0n
+	let unconsumedAttoRep = 0n
+	for (let origin: AccountAddress = escalationGame; origin !== zeroAddress; origin = await client.readContract({ abi, address: origin, functionName: 'sourceGame' })) {
+		for (const { amountAttoRep, depositIndex } of await getEscalationGameDeposits(client, origin, outcome)) {
+			depositedAttoRep += amountAttoRep
+			if (!(await readIsDepositConsumed(client, escalationGame, depositIdOf(origin, outcome, depositIndex)))) unconsumedAttoRep += amountAttoRep
+		}
+	}
+	return { depositedAttoRep, unconsumedAttoRep }
+}
+
+/** Principal on `outcome` that can still be claimed from this game or its continuations, summed from the deposits. A final game owes its losing outcomes nothing. */
+export const readUnclaimedPrincipal = async (client: ReadClient, escalationGame: AccountAddress, outcome: QuestionOutcome) => {
+	const resolution = await readFinalQuestionResolution(client, escalationGame)
+	if (resolution !== BigInt(QuestionOutcome.None) && resolution !== BigInt(outcome)) return 0n
+	return (await readLineagePrincipal(client, escalationGame, outcome)).unconsumedAttoRep
 }
 
 /** Test-only: empties a game's reporter custody on the proof test question ledger by withdrawing as the game. */
