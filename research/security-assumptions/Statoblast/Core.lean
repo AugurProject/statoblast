@@ -225,8 +225,8 @@ theorem false_choice : (Child.mk 90 90 0).cash ⟨100, 100, 100, 20000, by decid
 /-- Half the owners of a full pool at 2x were absent: 60 of 100. -/
 theorem absent_owners : (Child.mk 50 50 0).cash ⟨100, 100, 50, 20000, by decide⟩ = 60 := by decide
 
-/-- Every REP chose, but commitment is badly spread over the children. Nothing
-is missing if nobody was absent. With one absent owner the limit binds. -/
+/-- 90 of 100 REP chose and their commitment is badly spread, so the limit binds
+in one child. If nobody had been absent, nothing would be missing. -/
 theorem spread_matters :
     let f : Fork := ⟨1000, 100, 90, 20000, by decide⟩
     (Child.mk 45 850 0).cash f + (Child.mk 45 50 0).cash f = 950 := by decide

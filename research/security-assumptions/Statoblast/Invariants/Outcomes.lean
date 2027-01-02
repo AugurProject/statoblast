@@ -44,20 +44,23 @@ prices, providers and other questions. -/
 def «I-REDEEMABLE» {State : Type} (finalAt : Nat) (redeems : State → Nat → Bool) : Prop :=
   ∀ state t, finalAt ≤ t → redeems state t = true
 
-/-- Share of the pledge that takeovers may take, in basis points. `minutes`
+/-- Share of the pledge that takeovers may take, out of `7200 * bps`. `seconds`
 counts from when owner and pool were both short. -/
-def takeoverShare (minutes : Nat) (sponsored : Bool) :=
-  min bps (minutes * bps / 120 + if sponsored then 200 else 0)
+def takeoverShare (seconds : Nat) (sponsored : Bool) :=
+  min (7200 * bps) (seconds * bps + if sponsored then 7200 * 200 else 0)
 
 /-- `paid` is what earlier takeovers took since the start, `next` this one. -/
-def «I-TAKEOVER-LIMIT» (ownerShort poolShort sponsored : Bool) (minutes pledge paid next missing : Nat) :
+def «I-TAKEOVER-LIMIT» (ownerShort poolShort sponsored : Bool) (seconds pledge paid next missing : Nat) :
     Prop :=
   0 < next → ownerShort = true ∧ poolShort = true ∧
-    (paid + next) * bps ≤ takeoverShare minutes sponsored * (pledge + paid) ∧
-    next * bps ≤ takeoverShare minutes sponsored * (2 * missing)
+    (paid + next) * (7200 * bps) ≤ takeoverShare seconds sponsored * (pledge + paid) ∧
+    next * (7200 * bps) ≤ takeoverShare seconds sponsored * (2 * missing)
 
-/-- Before the first minute has passed at most 2% can go. After two hours all can. -/
-theorem takeover_speed : takeoverShare 0 true = 200 ∧ takeoverShare 120 false = bps := by decide
+/-- At the moment both are short at most 2% can go. After two hours all can. A
+whole minute adds 1/120 and parts of a minute count. -/
+theorem takeover_speed :
+    takeoverShare 0 true * 100 = 2 * (7200 * bps) ∧ takeoverShare 7200 false = 7200 * bps ∧
+    takeoverShare 60 false * 120 = 7200 * bps ∧ 0 < takeoverShare 1 false := by decide
 
 /-- Raising commitment, withdrawing pledged REP and finishing an exit. -/
 def «I-PRICE-AGE» (windowEnd now : Nat) (allowed : Bool) : Prop :=
