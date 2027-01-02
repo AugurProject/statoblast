@@ -190,6 +190,8 @@ export function getMainCompilerVersion(): string {
 	return getCompilerVersion(solc)
 }
 
+export const loadMainCompiler = (): SolcCompiler => selectMainCompiler(solc)
+
 export function loadOpenOracleCompiler(): SolcCompiler {
 	return openOracleSolc
 }
@@ -546,7 +548,7 @@ export function compileContractSources(sources: Map<string, string>, { includeAs
 	// The audit report needs source spans for all local declarations, including
 	// abstract bases. Leave the published artifact selection unchanged.
 	const mainSettings = includeAst ? { ...settings, outputSelection: { ...settings.outputSelection, '*': { ...settings.outputSelection['*'], '': ['ast'] } } } : settings
-	const mainCompiler = selectMainCompiler(solc)
+	const mainCompiler = loadMainCompiler()
 	if (!includeAst && mainCompiler !== solc) console.log(`Using native solc from ${NATIVE_SOLC_PATH_VARIABLE}.`)
 	const mainResult = compileSourceMap('main contracts', mainCompiler, mainSources, mainSettings, includeAst)
 	const oracleMergedResult = sources.has(OPEN_ORACLE_LOCAL_PATH) ? CompileResult.parse(mergeCompileResults(mainResult, compileSourceMap('OpenOracle', openOracleCompiler, createOpenOracleCompilerSources(sources), openOracleCompilerSettings, includeAst), openOracleCompiler)) : mainResult
