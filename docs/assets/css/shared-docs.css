@@ -2970,7 +2970,7 @@ body.paper-zoltar .anchor-link {
 /* While the explorer sticks above the catalog, keep it to two rows: the controls, then the match count beside the actions. */
 @media screen and (min-width: 641px) {
 	body.invariants-catalog #implementation-notes :is(th, td):last-child {
-		width: 46%;
+		width: 48%;
 	}
 
 	body.invariants-catalog.docs-shell-page #implementation-notes {
