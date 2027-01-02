@@ -15,7 +15,8 @@ import { createConfiguredDexPairReader } from './configured-dex-pair.ts'
 import { createDeploymentRecoveryReconciliation, loadDeploymentRecovery } from './deployment-recovery.ts'
 import { startOperatorControlPlane } from './operator-control-plane.ts'
 import { reportOperatorStarted } from './operator-reporting.ts'
-import { MAX_LOG_SCAN_RANGE, createOperatorClient, createOperatorWallet, createReadClients, createReadPool, createScanTokenCatalog, persistPosition, type ContextualRpcRead, type OperatorContext, type OperatorFixedState, type OperatorRuntime } from './operator-runtime.ts'
+import { MAX_LOG_SCAN_RANGE } from '#monitoring/oracle-log-state'
+import { createOperatorClient, createOperatorWallet, createReadClients, createReadPool, createScanTokenCatalog, persistPosition, type ContextualRpcRead, type OperatorContext, type OperatorFixedState, type OperatorRuntime } from './operator-runtime.ts'
 import { createSettlementJournal } from './settlement-stage.ts'
 
 function validateOperatorConfiguration(config: Configuration, lockManager: ExecutionLockManager | undefined) {

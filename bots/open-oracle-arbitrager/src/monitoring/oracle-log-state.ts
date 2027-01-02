@@ -2,6 +2,9 @@ import type { TransactionLog } from '@zoltar/bot-shared/ethereum'
 import { decodeOpenOracleStatePreimage, OPEN_ORACLE_REPORT_DISPUTED_TOPIC, OPEN_ORACLE_REPORT_SETTLED_TOPIC, OPEN_ORACLE_REPORT_SUBMITTED_TOPIC, type OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import type { DisputeStepSnapshot } from '#state/operator-state'
 
+/** The widest log window one request may cover. */
+export const MAX_LOG_SCAN_RANGE = 256n
+
 export type ActiveReport = {
 	latest: OpenOracleStatePreimage
 	settled: boolean

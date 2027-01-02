@@ -15,15 +15,46 @@ describe('position accounting', () => {
 		expect(hasTrackedReportPosition([position], account, 8n)).toBe(false)
 	})
 
-	test('classifies two disputes by one signer using the authenticated round', () => {
+	describe('report round', () => {
 		const account = '0x0000000000000000000000000000000000000001'
-		const earlier = { account, reportDisputeIndex: '1', reportAmount1: '1400', reportAmount2: '1300' } as const
-		const current = { account, reportDisputeIndex: '3', reportAmount1: '2744', reportAmount2: '2550' } as const
-		const game = { currentReporter: account, currentAmount1: 2744n, currentAmount2: 2550n, numReports: 4n } as const
-		expect(classifyPositionReport(earlier, game)).toBe('replaced')
-		expect(classifyPositionReport(current, game)).toBe('current')
-		expect(classifyPositionReport({ ...earlier, reportDisputeIndex: undefined }, game)).toBe('unknown')
-		expect(classifyPositionReport({ ...current, reportDisputeIndex: undefined }, game)).toBe('unknown')
+		const other = '0x0000000000000000000000000000000000000002'
+		const beforeHalt = { escalationHalt: 10_000n, multiplier: 140n }
+		const atHalt = { escalationHalt: 1_400n, multiplier: 140n }
+		const position = { account, reportDisputeBlockNumber: '90', reportAmount1: '1400', reportAmount2: '1300' } as const
+		const game = { ...beforeHalt, currentReporter: account, currentAmount1: 1_400n, currentAmount2: 1_300n } as const
+
+		test('recognizes its own report before and after the escalation halt', () => {
+			expect(classifyPositionReport(position, game)).toBe('current')
+			expect(classifyPositionReport(position, { ...game, ...atHalt })).toBe('current')
+		})
+
+		test('recognizes a replacement by its larger amount, also by the same signer and by one unit after the halt', () => {
+			for (const currentReporter of [account, other] as const) {
+				expect(classifyPositionReport(position, { ...game, currentAmount1: 1_960n, currentReporter })).toBe('replaced')
+				expect(classifyPositionReport(position, { ...game, ...atHalt, currentAmount1: 1_401n, currentReporter })).toBe('replaced')
+			}
+		})
+
+		test('proves nothing when the stored round contradicts the journal', () => {
+			expect(classifyPositionReport(position, { ...game, currentReporter: other })).toBe('unknown')
+			expect(classifyPositionReport(position, { ...game, currentAmount2: 1_301n })).toBe('unknown')
+			expect(classifyPositionReport(position, { ...game, currentAmount1: 1_399n })).toBe('unknown')
+		})
+
+		test('proves nothing for a saved position without the accounting of its own dispute', () => {
+			for (const missing of [{ reportDisputeBlockNumber: undefined }, { reportAmount1: undefined }, { reportAmount2: undefined }]) {
+				expect(classifyPositionReport({ ...position, ...missing }, game)).toBe('unknown')
+				expect(classifyPositionReport({ ...position, ...missing }, { ...game, currentAmount1: 1_960n, currentReporter: other })).toBe('unknown')
+			}
+		})
+
+		test('proves no ownership when a dispute may leave amount1 unchanged', () => {
+			const flat = { ...game, multiplier: 100n }
+			expect(classifyPositionReport(position, flat)).toBe('unknown')
+			expect(classifyPositionReport({ ...position, reportAmount1: '2' }, { ...game, currentAmount1: 2n })).toBe('unknown')
+			expect(classifyPositionReport(position, { ...flat, escalationHalt: 1_400n })).toBe('current')
+			expect(classifyPositionReport(position, { ...flat, currentAmount1: 1_401n })).toBe('replaced')
+		})
 	})
 
 	test('uses actual swap execution rather than the pre-submission quote', () => {

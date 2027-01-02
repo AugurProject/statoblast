@@ -2,7 +2,7 @@ import { positionConsumesRisk } from '#core/safety-controls'
 import type { Address } from '@zoltar/bot-shared/ethereum'
 import type { OpenOracleGame } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import type { PositionRecord } from '#state/position-store'
-import type { ArbitrageDirection } from '#core/strategy'
+import { calculateNextAmount1, type ArbitrageDirection } from '#core/strategy'
 import { attoWethValue, type CollateralValuation } from '#core/collateral-valuation'
 
 /** The hedged profit in report `token1` (collateral) base units. */
@@ -41,14 +41,19 @@ export function replacementCredit(parameters: { feePercentage: bigint; newAmount
 	}
 }
 
-export function classifyPositionReport(position: Pick<PositionRecord, 'account' | 'reportAmount1' | 'reportAmount2' | 'reportDisputeIndex'>, game: Pick<OpenOracleGame, 'currentReporter' | 'currentAmount1' | 'currentAmount2' | 'numReports'>) {
+/**
+ * Whether the stored report is still the one this position's dispute wrote. Each dispute of a report raises `amount1`: by
+ * the multiplier before the escalation halt and by exactly one after it, so `amount1` identifies the round.
+ */
+export function classifyPositionReport(position: Pick<PositionRecord, 'account' | 'reportAmount1' | 'reportAmount2' | 'reportDisputeBlockNumber'>, game: Pick<OpenOracleGame, 'currentReporter' | 'currentAmount1' | 'currentAmount2' | 'escalationHalt' | 'multiplier'>) {
+	if (position.reportAmount1 === undefined || position.reportAmount2 === undefined || position.reportDisputeBlockNumber === undefined) return 'unknown'
+	const ownAmount1 = BigInt(position.reportAmount1)
+	// OpenOracle never lowers amount1, so a larger one can only come from a later dispute.
+	if (game.currentAmount1 > ownAmount1) return 'replaced'
+	// A 1x multiplier, or an amount too small for it to round up, lets a replacement repeat amount1.
+	if (calculateNextAmount1({ ...game, currentAmount1: ownAmount1 }) <= ownAmount1) return 'unknown'
 	const sameReporter = position.account.toLowerCase() === game.currentReporter.toLowerCase()
-	// A signer and repeated report amounts cannot prove a missing dispute cursor.
-	if (position.reportDisputeIndex === undefined) return sameReporter ? 'unknown' : 'replaced'
-	const positionReportCount = BigInt(position.reportDisputeIndex) + 1n
-	if (positionReportCount < game.numReports) return 'replaced'
-	if (game.numReports === (1n << 24n) - 1n || positionReportCount !== game.numReports || !sameReporter || position.reportAmount1 !== game.currentAmount1.toString() || position.reportAmount2 !== game.currentAmount2.toString()) return 'unknown'
-	return 'current'
+	return sameReporter && game.currentAmount1 === ownAmount1 && game.currentAmount2 === BigInt(position.reportAmount2) ? 'current' : 'unknown'
 }
 
 /** Attribution alone is permissionless; only the journal establishes an existing funded position. */

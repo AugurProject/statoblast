@@ -19,7 +19,6 @@ import {
 	expireEntryWithQuorum,
 	finalizeEntryAfterFinalityWithQuorum,
 	finalizeLifecycleAfterFinalityWithQuorum,
-	immediateReplacementAmounts,
 	lifecycleExecutionFromLogs,
 	reconcileExpiredAttemptsWithQuorum,
 	recoverPendingEntryWithQuorum,
@@ -549,19 +548,6 @@ describe('entry crash recovery', () => {
 })
 
 describe('atomic lifecycle crash recovery', () => {
-	test('uses the immediate successor to the bot entry rather than a later report for replacement credit', () => {
-		const position = confirmedPosition()
-		expect(
-			immediateReplacementAmounts(position, {
-				steps: [
-					{ amount1: '1200', amount2: '900', blockNumber: '99', event: 'disputed', reporter: position.account, transactionHash: position.entryTransactionHash },
-					{ amount1: '1300', amount2: '800', blockNumber: '100', event: 'disputed', reporter: executor, transactionHash: `0x${'55'.repeat(32)}` },
-					{ amount1: '1400', amount2: '1500', blockNumber: '101', event: 'disputed', reporter: position.account, transactionHash: `0x${'66'.repeat(32)}` },
-				],
-			}),
-		).toEqual({ amount1: 1300n, amount2: 800n })
-	})
-
 	test('derives exact position withdrawals from executor evidence instead of whole-wallet deltas', () => {
 		const account = getAddress('0x0000000000000000000000000000000000000002')
 		const token1 = weth
@@ -822,7 +808,7 @@ test.each(['disagree', 'disconnect'] as const)('#1523 keeps a durable position t
 	const directory = await mkdtemp(join(tmpdir(), 'zoltar-lifecycle-audit-'))
 	try {
 		const { config, journal } = await lifecycleTestConfiguration(directory)
-		const position = openPositionFixture({ account: localAccount.address, entryReceiptBlockHash: receiptHash, entryReceiptBlockNumber: '100', status: 'open-pending-finality', executionIntent: executionIntentFixture(), reportAmount1: '1', reportAmount2: '2', reportDisputeIndex: '0', reportFeePercentage: '0' })
+		const position = openPositionFixture({ account: localAccount.address, entryReceiptBlockHash: receiptHash, entryReceiptBlockNumber: '100', status: 'open-pending-finality', executionIntent: executionIntentFixture(), reportAmount1: '1', reportAmount2: '2', reportFeePercentage: '0' })
 		await savePositionJournal(journal, [position], 1)
 		let mode: 'disagree' | 'disconnect' | 'agree' = initialMode
 		let reads = 0
@@ -906,7 +892,7 @@ test.each(['disagree', 'disconnect'] as const)('#1523 keeps a durable position t
 		expect(await runAt(112n)).toBe('waiting')
 		const [confirmed] = await loadPositionJournal(journal, 1)
 		expect(confirmed?.entryReceiptBlockHash).toBeUndefined()
-		expect(confirmed).toMatchObject({ status: 'open', historyOutbox: { reportId: '7', blockNumber: '100', actualGasCostEth: '0.001', trackedNetProfitEth: '0.099', transactionHash } })
+		expect(confirmed).toMatchObject({ status: 'open', reportDisputeBlockNumber: '100', historyOutbox: { reportId: '7', blockNumber: '100', actualGasCostEth: '0.001', trackedNetProfitEth: '0.099', transactionHash } })
 		expect(await runAt(113n)).toBe('waiting')
 		expect(writes).toHaveLength(1)
 		expect(unexpectedSideEffects).toBe(0)
@@ -927,7 +913,7 @@ test.each([
 	try {
 		const { config } = await lifecycleTestConfiguration(directory)
 		const amount = 10n ** 18n
-		const position = openPositionFixture({ account: account.address, lockedToken: '2.5', reportAmount1: amount.toString(), reportAmount2: (2n * amount).toString(), reportDisputeIndex: '0' })
+		const position = openPositionFixture({ account: account.address, lockedToken: '2.5', reportAmount1: amount.toString(), reportAmount2: (2n * amount).toString(), reportDisputeBlockNumber: '90' })
 		let settledAt = 0
 		const overdue: boolean[] = []
 		const reader = () =>

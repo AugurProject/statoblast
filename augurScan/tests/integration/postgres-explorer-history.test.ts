@@ -69,7 +69,7 @@ postgresTest('numbers observed untracked report rounds across keyset pages witho
 		const insert = async (number: number, logIndex: number, name: string, reportId: number, count: number, flags: string, canonical = true) =>
 			await connection`INSERT INTO open_oracle_report_events (chain_id, block_hash, tx_hash, log_index, block_number, open_oracle_address, report_id, event_name, round_number, report_data, canonical)
 				VALUES (${chainId}, ${blockHash(number)}, ${txHash(number)}, ${logIndex}, ${number}, ${oracle}, ${reportId}, ${name}, ${count},
-					${JSON.stringify({ reportId: String(reportId), numReports: String(count), flags })}::text::jsonb, ${canonical})`
+					${JSON.stringify({ reportId: String(reportId), numReports: String(count), flags, currentReporter: oracle })}::text::jsonb, ${canonical})`
 		await insert(1, 0, 'ReportSubmitted', 8, 0, '0')
 		await insert(2, 0, 'ReportDisputed', 8, 0, '0', false)
 		await insert(2, 1, 'ReportDisputed', 8, 0, '0')
@@ -85,6 +85,15 @@ postgresTest('numbers observed untracked report rounds across keyset pages witho
 		expect(third.data.rounds.items).toEqual([expect.objectContaining({ observed_round_number: '1', comparison: expect.objectContaining({ state: 'initial' }) })])
 		const tracked = await (await request(connection, `/api/v1/state/reports/${chainId}/${oracle}/9`)).json()
 		expect(tracked.data.rounds.items).toEqual([expect.objectContaining({ round_number: '1', observed_round_number: null, comparison: expect.objectContaining({ previousRoundNumber: '0' }) }), expect.objectContaining({ round_number: '0', observed_round_number: null })])
+		const profile = await (await request(connection, `/api/v1/state/address-security-pool?chainId=${chainId}&address=${oracle}`)).json()
+		const participation: readonly Record<string, unknown>[] = profile.data.report_participation
+		expect(participation.map(({ report_id, round_number, observed_round_number }) => [report_id, round_number, observed_round_number])).toEqual([
+			['9', '1', null],
+			['8', '0', '3'],
+			['8', '0', '2'],
+			['9', '0', null],
+			['8', '0', '1'],
+		])
 	})
 })
 

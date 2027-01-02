@@ -195,4 +195,4 @@ The UI is local-only by default. A private key entered there is sent over HTTP t
 
 The supported formats are operator file `version: 5` and position journal `version: 4`. Earlier versions are rejected. Start development environments with the current operator template and fresh journals. Deployment venue switches must be explicit, and receipt timestamps use `includedAt`; `minedAt` is rejected. Entry records use the single `entryTransactionHash`; obsolete multi-transaction lists are rejected.
 
-- **Journals without durable dispute evidence.** A legacy journal without durable dispute evidence is marked for manual reconciliation instead of starting an unbounded recovery scan.
+- **Journals without durable dispute evidence.** A legacy journal without durable dispute evidence is marked for manual reconciliation instead of starting an unbounded recovery scan. This includes an open position that lacks `reportDisputeBlockNumber`.

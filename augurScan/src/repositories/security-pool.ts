@@ -278,6 +278,11 @@ export const addressSecurityPoolRows = async (
 				WHERE event.chain_id = ${chainId} AND event.canonical AND event.block_number <= ${snapshotBlock}
 					AND lower(event.report_data->>'currentReporter') = ${address}), totals AS (SELECT count(*)::integer AS total FROM participation)
 			SELECT page.open_oracle_address, page.report_id::text, page.event_name, page.round_number::text,
+				CASE WHEN page.round_number = 0 AND (CASE WHEN page.report_data->>'flags' ~ '^[0-9]{1,3}$' THEN ((page.report_data->>'flags')::integer & 2) = 0 ELSE true END)
+				THEN (SELECT count(*) FROM open_oracle_report_events round WHERE round.chain_id = ${chainId}
+					AND round.open_oracle_address = page.open_oracle_address AND round.report_id = page.report_id AND round.canonical
+					AND round.event_name IN ('ReportSubmitted', 'ReportDisputed')
+					AND (round.block_number, round.log_index, round.tx_hash) <= (page.block_number, page.log_index, page.tx_hash))::text END AS observed_round_number,
 				page.report_data, page.block_number::text, page.block_hash, page.tx_hash, page.log_index, totals.total
 			FROM totals LEFT JOIN LATERAL (SELECT * FROM participation ORDER BY block_number DESC, log_index DESC, tx_hash DESC, block_hash DESC,
 				open_oracle_address, report_id LIMIT ${limit} OFFSET ${reportOffset}) page ON true

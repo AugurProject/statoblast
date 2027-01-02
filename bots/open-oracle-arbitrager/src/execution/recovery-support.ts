@@ -1,4 +1,4 @@
-import { bigintToSafeNumber, decodeEventLog, readContractAtBlock, rpcFailureWithContext, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
+import { bigintToSafeNumber, decodeEventLog, encodeAbiParameters, readContractAtBlock, rpcFailureWithContext, type Address, type Hex, type TransactionLog } from '@zoltar/bot-shared/ethereum'
 import { erc20Abi, openOracleAbi, openOracleArbitrageExecutorAbi, sharedPoolPriceFeedAbi } from '#contracts/abi'
 import type { Configuration } from '#config/configuration'
 import { receiptGasExpendituresWithQuorum, recoveredTransactionIntentMismatch, transactionIntentWithQuorum } from '#execution/execution-orchestration'
@@ -6,13 +6,17 @@ import type { ReadClient, RecoveryConfiguration } from '#core/operator-types'
 import type { CoordinatorGamePolicy } from '#core/game-policy'
 import { requiredBigint, requiredRpcAddress, requiredTuple } from '#core/rpc-validation'
 import { batchRead, batchValue, type BatchReader } from '#core/batch-read'
-import type { ActiveReport } from '#monitoring/oracle-log-state'
+import { calculateNextAmount1 } from '#core/strategy'
+import { compareLogs, MAX_LOG_SCAN_RANGE, reportId as loggedReportId } from '#monitoring/oracle-log-state'
+import { sameAddress } from '@zoltar/core-shared/evm/address'
+import { fetchLogsWithAdaptiveRanges, type LogRange } from '@zoltar/bot-shared/monitoring/block-sync'
+import { permanentHistoricalLogError } from '@zoltar/bot-shared/monitoring/log-availability'
 import { endpointLabel } from '@zoltar/bot-shared/monitoring/connectivity'
 import { availableSettledValues, settledQuorumValue, sharedQuorumBlockNumber } from '@zoltar/bot-shared/monitoring/read-quorum'
 import { ConnectivityDegradedError } from '@zoltar/bot-shared/monitoring/resilience'
-import type { DurableTransactionIntent, PositionRecord } from '#state/position-store'
+import type { DurableTransactionIntent } from '#state/position-store'
 import { decimalWeth } from '#state/operator-state'
-import type { OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
+import { decodeOpenOracleStatePreimage, hashOpenOracleStatePreimage, OPEN_ORACLE_REPORT_DISPUTED_TOPIC, type OpenOracleGame, type OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 
 export function dateFromBlockTimestamp(timestamp: bigint) {
 	const milliseconds = timestamp * 1_000n
@@ -104,15 +108,6 @@ export function replacementCreditExecutionFromLogs(logs: readonly { address: Add
 		}
 	}
 	throw new Error('Confirmed executor transaction did not emit ReplacementCreditWithdrawn')
-}
-
-export function immediateReplacementAmounts(position: Pick<PositionRecord, 'entryTransactionHash'>, report: Pick<ActiveReport, 'steps'> | undefined) {
-	if (report === undefined) return undefined
-	const entryIndex = report.steps.findIndex(step => step.transactionHash?.toLowerCase() === position.entryTransactionHash.toLowerCase())
-	if (entryIndex < 0) return undefined
-	const successor = report.steps[entryIndex + 1]
-	if (successor?.event !== 'disputed' || successor.amount1 === undefined || successor.amount2 === undefined) return undefined
-	return { amount1: BigInt(successor.amount1), amount2: BigInt(successor.amount2) }
 }
 
 async function canonicalBlockSnapshot<T>(client: ReadClient, endpoint: string, blockNumber: bigint, label: string, read: () => Promise<T>) {
@@ -265,27 +260,86 @@ export async function pendingCoordinatorReportsWithQuorum(clients: readonly Read
 	).then(result => result.reports)
 }
 
-async function disputeRecord(client: ReadClient, openOracle: Address, reportId: bigint, disputeIndex: bigint, blockNumber: bigint) {
-	const rawRecord = await readContractAtBlock(client, { address: openOracle, abi: openOracleAbi, functionName: 'disputeHistory', args: [reportId, disputeIndex] }, blockNumber)
-	const record = requiredTuple(rawRecord, 4, `OpenOracle report ${reportId.toString()} dispute ${disputeIndex.toString()}`)
-	return {
-		amount1: requiredBigint(record[0], 'OpenOracle dispute amount1'),
-		amount2: requiredBigint(record[1], 'OpenOracle dispute amount2'),
-		reportTimestamp: requiredBigint(record[3], 'OpenOracle dispute timestamp'),
-	}
+type OwnDispute = { account: Address; amount1: bigint; amount2: bigint; blockNumber: bigint; transactionHash: Hex }
+
+/** Decodes one `ReportDisputed` log and rejects it unless it describes a round of the stored report. */
+function disputeFromLog(log: TransactionLog, openOracle: Address, stored: OpenOracleStatePreimage, range: LogRange) {
+	const reportId = stored.helper.reportId
+	const label = `OpenOracle report ${reportId.toString()} dispute event`
+	const { blockHash, blockNumber, logIndex, transactionHash } = log
+	if (log.removed === true || blockHash === undefined || blockNumber === undefined || logIndex === undefined || transactionHash === undefined) throw new Error(`${label} is not canonical`)
+	if (!sameAddress(log.address, openOracle) || log.topics[0]?.toLowerCase() !== OPEN_ORACLE_REPORT_DISPUTED_TOPIC.toLowerCase() || loggedReportId(log) !== reportId || blockNumber < range.fromBlock || blockNumber > range.toBlock) throw new Error(`${label} is outside the requested filter`)
+	const dispute = decodeOpenOracleStatePreimage(log.data, reportId)
+	const { currentAmount1, currentAmount2, currentReporter, lastReportOppoTime, numReports, reportTimestamp, settlementTimestamp } = dispute.game
+	// Every other field is fixed when the report is created, so the whole state must match once these are taken over.
+	const expected = { game: { ...stored.game, currentAmount1, currentAmount2, currentReporter, lastReportOppoTime, numReports, reportTimestamp, settlementTimestamp }, helper: stored.helper }
+	if (settlementTimestamp !== 0n || currentAmount2 === 0n || hashOpenOracleStatePreimage(dispute) !== hashOpenOracleStatePreimage(expected)) throw new Error(`${label} does not match the stored report`)
+	return { blockHash, blockNumber, game: dispute.game, logIndex, transactionHash }
 }
 
-export async function replacementDisputeAmountsWithQuorum(clients: readonly ReadClient[], config: Pick<Configuration, 'connectivity' | 'openOracle' | 'quorumRpcUrls' | 'rpcQuorum'>, reportId: bigint, disputeIndex: bigint, blockNumber: bigint) {
+/**
+ * Reads the dispute that directly followed `own` from one provider's logs, oldest first, so the search normally ends within
+ * the settlement time of the own dispute. Returns `undefined` when the provider does not have both events.
+ */
+async function replacementDispute(client: ReadClient, openOracle: Address, stored: OpenOracleStatePreimage, own: OwnDispute, blockNumber: bigint) {
+	const reportId = stored.helper.reportId
+	const topics = [OPEN_ORACLE_REPORT_DISPUTED_TOPIC, encodeAbiParameters([{ type: 'uint256' }], [reportId])]
+	let ownGame: OpenOracleGame | undefined
+	for (let fromBlock = own.blockNumber; fromBlock <= blockNumber; fromBlock += MAX_LOG_SCAN_RANGE) {
+		const lastBlock = fromBlock + MAX_LOG_SCAN_RANGE - 1n
+		const range = { fromBlock, toBlock: lastBlock < blockNumber ? lastBlock : blockNumber }
+		let logs: TransactionLog[]
+		try {
+			logs = await fetchLogsWithAdaptiveRanges({ nextBlock: range.fromBlock }, range.toBlock, MAX_LOG_SCAN_RANGE, requested => client.getLogs({ address: openOracle, ...requested, topics }))
+		} catch (error) {
+			if (permanentHistoricalLogError(error)) return undefined
+			throw error
+		}
+		const disputes = logs.sort(compareLogs).map(log => disputeFromLog(log, openOracle, stored, range))
+		for (const dispute of disputes) {
+			const { blockHash, game, logIndex } = dispute
+			if (ownGame === undefined) {
+				if (dispute.transactionHash.toLowerCase() !== own.transactionHash.toLowerCase()) continue
+				if (dispute.blockNumber !== own.blockNumber || !sameAddress(game.currentReporter, own.account) || game.currentAmount1 !== own.amount1 || game.currentAmount2 !== own.amount2) throw new Error(`Report ${reportId.toString()} entry dispute event does not match the position journal`)
+				ownGame = game
+				continue
+			}
+			const latest = stored.game.currentAmount1 === game.currentAmount1
+			if (game.currentAmount1 !== calculateNextAmount1(ownGame) || game.currentAmount1 > stored.game.currentAmount1 || (latest && (game.currentAmount2 !== stored.game.currentAmount2 || !sameAddress(game.currentReporter, stored.game.currentReporter)))) {
+				throw new Error(`Report ${reportId.toString()} replacement dispute event does not directly follow the position's dispute`)
+			}
+			return { amount1: game.currentAmount1, amount2: game.currentAmount2, blockHash, blockNumber: dispute.blockNumber, logIndex }
+		}
+		if (ownGame === undefined) return undefined
+	}
+	return undefined
+}
+
+/**
+ * Agrees on the amounts of the dispute that replaced `own` at the stored report's canonical block. The stored report proves
+ * the replacement exists, so a provider without its event has incomplete logs and counts as unavailable.
+ */
+export async function replacementDisputeWithQuorum(clients: readonly ReadClient[], config: Pick<Configuration, 'connectivity' | 'openOracle' | 'quorumRpcUrls' | 'rpcQuorum'>, stored: OpenOracleStatePreimage, own: OwnDispute, blockNumber: bigint) {
 	const endpoints = [config.connectivity.readRpcUrl, ...config.quorumRpcUrls]
-	return settledQuorumValue(
-		`replacement dispute ${disputeIndex.toString()} for report ${reportId.toString()} at block ${blockNumber.toString()}`,
-		clients.map(async (client, index) => {
-			const endpoint = endpointLabel(endpoints[index] ?? '')
-			const snapshot = await canonicalBlockSnapshot(client, endpoint, blockNumber, 'replacement dispute snapshot', () => disputeRecord(client, config.openOracle, reportId, disputeIndex, blockNumber))
-			return { endpoint, value: { blockHash: snapshot.blockHash, record: snapshot.value } }
-		}),
-		config.rpcQuorum,
-	)
+	const reportId = stored.helper.reportId.toString()
+	const reads = clients.map(async (client, index) => {
+		const endpoint = endpointLabel(endpoints[index] ?? '')
+		const snapshot = await canonicalBlockSnapshot(client, endpoint, blockNumber, 'replacement dispute snapshot', () => replacementDispute(client, config.openOracle, stored, own, blockNumber))
+		const dispute = snapshot.value
+		if (dispute === undefined) return undefined
+		if (dispute.blockNumber === blockNumber && dispute.blockHash.toLowerCase() !== snapshot.blockHash.toLowerCase()) throw new Error(`Report ${reportId} replacement dispute event is in a different canonical block`)
+		return { endpoint, value: { blockHash: snapshot.blockHash, dispute: { ...dispute, blockHash: dispute.blockHash.toLowerCase() } } }
+	})
+	const settled = await Promise.allSettled(reads)
+	const found = settled.flatMap(result => (result.status === 'fulfilled' && result.value !== undefined ? [result.value] : []))
+	if (new Set(found.map(({ endpoint }) => endpoint)).size < config.rpcQuorum && settled.some(result => result.status === 'fulfilled' && result.value === undefined)) {
+		throw new Error(`Report ${reportId} replacement dispute event is not yet available from enough read RPC endpoints`)
+	}
+	const observations = settled.flatMap(result => {
+		if (result.status === 'rejected') return [Promise.reject(result.reason)]
+		return result.value === undefined ? [] : [Promise.resolve(result.value)]
+	})
+	return settledQuorumValue(`replacement dispute for report ${reportId} at block ${blockNumber.toString()}`, observations, config.rpcQuorum)
 }
 
 export async function storedReportWithQuorum(clients: readonly ReadClient[], config: Configuration, id: bigint, blockNumber: bigint) {

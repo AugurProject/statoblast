@@ -325,7 +325,7 @@ export const seedRiskAndSecurityPoolEvidence = async ({ database, operationsChai
 						'[]'::jsonb, '0x', 'PriceRequested', jsonb_build_object('reportId', '7'), '[]'::jsonb,
 						'decoded', 'Price requested', true, true),
 					(${operationsChainId}, ${transactionHash}, ${hash}, 1, 0, 21, ${promotedAddress.toLowerCase()},
-						'[]'::jsonb, '0x', 'PriceReportRejected', jsonb_build_object('reportId', '7', 'reason', 5),
+						'[]'::jsonb, '0x', 'PriceReportRejected', jsonb_build_object('reportId', '7', 'reason', 4),
 						'[]'::jsonb, 'decoded', 'Price report rejected', true, true),
 					(${operationsChainId}, ${transactionHash}, ${hash}, 1, 0, 22, ${promotedAddress.toLowerCase()},
 						'[]'::jsonb, '0x', 'PendingReportRecovered', jsonb_build_object('reportId', '7'), '[]'::jsonb,

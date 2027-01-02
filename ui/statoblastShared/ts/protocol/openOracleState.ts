@@ -1,5 +1,5 @@
 import { reportMissingStoredState, reportStateMismatch } from '../copy/protocolErrors.js'
-import { hasOpenOracleFlag, hashOpenOracleStatePreimage, OPEN_ORACLE_FLAG_STORE_ALL, OPEN_ORACLE_FLAG_TRACK_DISPUTES, type OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
+import { hasOpenOracleFlag, hashOpenOracleStatePreimage, OPEN_ORACLE_FLAG_STORE_ALL, OPEN_ORACLE_FLAG_TIME_TYPE, OPEN_ORACLE_FLAG_TRACK_DISPUTES, type OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { zeroHash, type Address } from '@zoltar/core-shared/evm/ethereum'
 import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { statoblast_openOracle_OpenOracle_OpenOracle } from '../contractArtifact.js'
@@ -44,8 +44,16 @@ export async function loadOpenOracleStoredState(client: Pick<ReadClient, 'readCo
 		throw error
 	}
 	if (hashOpenOracleStatePreimage(latest).toLowerCase() !== stateHash.toLowerCase()) throw new Error(reportStateMismatch(reportId))
-	const initial = hasOpenOracleFlag(latest.game, OPEN_ORACLE_FLAG_TRACK_DISPUTES) ? await client.readContract({ abi, address, functionName: 'disputeHistory', args: [reportId, 0n] }) : undefined
-	return { latest, stateHash, initialAmount1: initial?.[0] ?? (latest.game.numReports === 1n ? currentAmount1 : undefined), initialReporter: latest.game.numReports === 1n ? currentReporter : undefined, reportCount: latest.game.numReports, settled: latest.game.settlementTimestamp !== 0n }
+	const settled = latest.game.settlementTimestamp !== 0n
+	if (!hasOpenOracleFlag(latest.game, OPEN_ORACLE_FLAG_TRACK_DISPUTES)) {
+		// Without tracking, OpenOracle keeps neither the first report nor a count. A dispute restarts the report's clock, so only
+		// one in the report's own block stays invisible here.
+		const createdAt = hasOpenOracleFlag(latest.game, OPEN_ORACLE_FLAG_TIME_TYPE) ? latest.helper.blockTimestamp : latest.helper.blockNumber
+		return { latest, stateHash, disputed: latest.game.reportTimestamp !== createdAt, initialAmount1: undefined, initialReporter: undefined, reportCount: undefined, settled }
+	}
+	const [initialAmount1] = await client.readContract({ abi, address, functionName: 'disputeHistory', args: [reportId, 0n] })
+	const disputed = latest.game.numReports > 1n
+	return { latest, stateHash, disputed, initialAmount1, initialReporter: disputed ? undefined : currentReporter, reportCount: latest.game.numReports, settled }
 }
 
 export function isOpenOracleStateUnavailable(error: unknown): error is Error {
