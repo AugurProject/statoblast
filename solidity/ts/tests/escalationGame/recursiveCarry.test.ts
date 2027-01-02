@@ -6,7 +6,7 @@ import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
-import { depositIdOf, readCarryTotal, readIsDepositConsumed } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { depositIdOf, readUnclaimedPrincipal, readIsDepositConsumed } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { statoblast_escalation_EscalationGame_EscalationGame } from '../../types/contractArtifact'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
@@ -17,7 +17,7 @@ type GameDeployment = { escalationGameAddress: Address; testQuestionLedgerAddres
 
 describe('Escalation Game: chained fork continuations', () => {
 	const fixture = useEscalationGameFixture()
-	const { readGame, reportBond, recursiveResolutionTargetCost, advanceForkContinuationPastStart, resumeEscalationFromFork, depositOnOutcome, claimCarriedDeposit, claimLocalDeposit, assertOutcomeCarryTotalsMatchComponents, deployEscalationGameTestQuestionLedger, deployForkContinuationEscalationGame } = fixture
+	const { readGame, reportBond, recursiveResolutionTargetCost, advanceForkContinuationPastStart, resumeEscalationFromFork, depositOnOutcome, claimCarriedDeposit, claimLocalDeposit, assertBalancesMatchLineageDeposits, deployEscalationGameTestQuestionLedger, deployForkContinuationEscalationGame } = fixture
 	let client: WriteClient
 
 	beforeEach(() => {
@@ -65,7 +65,7 @@ describe('Escalation Game: chained fork continuations', () => {
 		await depositOnOutcome(g2.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
 		const g3 = await finalContinuationOf(g2.escalationGameAddress)
 		assert.strictEqual(await readGame(g3.escalationGameAddress, 'sourceGame'), g2.escalationGameAddress)
-		assert.strictEqual(await readCarryTotal(client, g3.escalationGameAddress, QuestionOutcome.Yes), 5n * reportBond, 'the carried total is every Yes deposit of the lineage')
+		assert.strictEqual(await readUnclaimedPrincipal(client, g3.escalationGameAddress, QuestionOutcome.Yes), 5n * reportBond, 'the carried principal is every Yes deposit of the lineage')
 
 		await assert.rejects(claim(g3, g0.escalationGameAddress, 0n, QuestionOutcome.Invalid), /Not winning outcome/)
 		let paid = 0n
@@ -82,8 +82,8 @@ describe('Escalation Game: chained fork continuations', () => {
 			paid += event.originalDepositAmountAttoRep
 		}
 		assert.strictEqual(paid, 5n * reportBond)
-		assert.strictEqual(await readCarryTotal(client, g3.escalationGameAddress, QuestionOutcome.Yes), 0n)
-		await assertOutcomeCarryTotalsMatchComponents(g3.escalationGameAddress)
+		assert.strictEqual(await readUnclaimedPrincipal(client, g3.escalationGameAddress, QuestionOutcome.Yes), 0n)
+		await assertBalancesMatchLineageDeposits(g3.escalationGameAddress)
 	})
 
 	test('sibling continuations of one source claim the same carried deposit independently', async () => {
@@ -109,17 +109,17 @@ describe('Escalation Game: chained fork continuations', () => {
 		const foreign = await deployEscalationGameTestQuestionLedger()
 		await depositOnOutcome(foreign.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 3n * reportBond)
 
-		// `restarted` carries matching totals from a stand-in source that is not a continuation of `original`.
-		const restarted = await deployForkContinuationEscalationGame(-FRESH_FORK_RESPONSE_PERIOD, { carryTotals: [0n, 3n * reportBond, 0n] })
+		// `restarted` carries matching balances from a stand-in source that is not a continuation of `original`.
+		const restarted = await deployForkContinuationEscalationGame(-FRESH_FORK_RESPONSE_PERIOD, { balances: [0n, 3n * reportBond, 0n] })
 		await resumeEscalationFromFork(restarted.escalationGameAddress)
 		const descendant = await finalContinuationOf(restarted.escalationGameAddress)
-		assert.strictEqual(await readCarryTotal(client, descendant.escalationGameAddress, QuestionOutcome.Yes), 3n * reportBond)
+		assert.strictEqual(await readBacking(descendant.escalationGameAddress), 3n * reportBond)
 
 		for (const origin of [original.escalationGameAddress, foreign.escalationGameAddress]) {
 			await assert.rejects(claim(descendant, origin, 0n), /Not a carried game/)
 		}
 		await assert.rejects(claim(descendant, descendant.escalationGameAddress, 0n), /Bad deposit index/)
-		assert.strictEqual(await readCarryTotal(client, descendant.escalationGameAddress, QuestionOutcome.Yes), 3n * reportBond, 'rejected claims consume nothing')
+		assert.strictEqual(await readBacking(descendant.escalationGameAddress), 3n * reportBond, 'rejected claims pay nothing')
 	})
 
 	test('recursive reporter principal is paid exactly in either claim order', async () => {
@@ -130,7 +130,7 @@ describe('Escalation Game: chained fork continuations', () => {
 		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, firstAmount)
 		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, secondAmount)
 		const child = await continueFrom(parent.escalationGameAddress)
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), aggregateAmount)
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.Yes), aggregateAmount)
 
 		const settleInOrder = async (order: readonly [0n | 1n, 0n | 1n]) => {
 			const grandchild = await finalContinuationOf(child.escalationGameAddress)
@@ -144,7 +144,7 @@ describe('Escalation Game: chained fork continuations', () => {
 				await assert.rejects(claim(grandchild, parent.escalationGameAddress, depositIndex), /Deposit settled/)
 				payouts[Number(depositIndex)] = payout
 				totalPaid += payout
-				assert.strictEqual(await readCarryTotal(client, grandchild.escalationGameAddress, QuestionOutcome.Yes), aggregateAmount - totalPaid)
+				assert.strictEqual(await readUnclaimedPrincipal(client, grandchild.escalationGameAddress, QuestionOutcome.Yes), aggregateAmount - totalPaid)
 			}
 			assert.strictEqual(totalPaid, aggregateAmount, 'cumulative allocations must pay the whole original principal with no residue')
 			return payouts
@@ -163,7 +163,7 @@ describe('Escalation Game: chained fork continuations', () => {
 		const before = await readRep(client.account.address)
 		await claim(child, parent.escalationGameAddress, 0n)
 		assert.strictEqual((await readRep(client.account.address)) - before, inheritedPrincipal, 'the direct child payout preserves the original reporter principal')
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n, 'the payout consumes all inherited principal')
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n, 'the payout consumes all inherited principal')
 		await assert.rejects(claim(child, parent.escalationGameAddress, 0n), /Deposit settled/)
 	})
 
@@ -192,7 +192,7 @@ describe('Escalation Game: chained fork continuations', () => {
 				await claimCarried()
 				await settleLocal()
 			}
-			assert.strictEqual(await readCarryTotal(client, grandchild.escalationGameAddress, QuestionOutcome.Yes), 0n, 'every local and carried deposit settles exactly once')
-			await assertOutcomeCarryTotalsMatchComponents(grandchild.escalationGameAddress)
+			assert.strictEqual(await readUnclaimedPrincipal(client, grandchild.escalationGameAddress, QuestionOutcome.Yes), 0n, 'every local and carried deposit settles exactly once')
+			await assertBalancesMatchLineageDeposits(grandchild.escalationGameAddress)
 		})
 })

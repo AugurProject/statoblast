@@ -14,7 +14,7 @@ import assert from '../../testSupport/simulator/utils/assert'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { DAY, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { getEscalationGameOutcomeState, toGameNativeTime } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { getEscalationGameOutcomeState, readUnclaimedPrincipal, toGameNativeTime } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { getRepToken, getQuestionLedgersEscalationGame, getSystemState, submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { addRepToMigrationBalance, splitMigrationRep, forkUniverse, getZoltarAddress, getZoltarForkThreshold } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
@@ -73,8 +73,8 @@ describe('Statoblast: delayed repeated-fork carry', () => {
 		const pool = await activateChild(questionLedgerAddresses.questionLedger, genesisUniverse)
 		await resumePool(pool.questionLedger)
 		const game = await getQuestionLedgersEscalationGame(client, pool.questionLedger)
-		assert.equal((await getEscalationGameOutcomeState(client, game, QuestionOutcome.Yes)).inheritedUnresolvedTotalAttoRep, 100n * ATTO_REP_PER_REP)
-		assert.equal((await getEscalationGameOutcomeState(client, game, QuestionOutcome.No)).inheritedUnresolvedTotalAttoRep, 80n * ATTO_REP_PER_REP)
+		assert.equal((await getEscalationGameOutcomeState(client, game, QuestionOutcome.Yes)).balanceAttoRep, 100n * ATTO_REP_PER_REP)
+		assert.equal((await getEscalationGameOutcomeState(client, game, QuestionOutcome.No)).balanceAttoRep, 80n * ATTO_REP_PER_REP)
 		const deadline = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getEscalationGameEndDate' })
 		const secondQuestion = { ...questionData, title: 'delayed carry second unrelated fork' }
 		await createQuestion(noDepositor, secondQuestion, outcomes)
@@ -105,8 +105,8 @@ describe('Statoblast: delayed repeated-fork carry', () => {
 		test(name, async () => {
 			const { client, mockWindow } = fixture
 			const { noDepositor, pool, game, parentGame, universe, deadline, claim, secondQuestionId } = await setupInheritedDispute()
-			const carryTotals = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getCarryTotalsAttoRep' })
-			const beforeFork = await carryTotals()
+			const unclaimed = () => Promise.all([QuestionOutcome.Invalid, QuestionOutcome.Yes, QuestionOutcome.No].map(outcome => readUnclaimedPrincipal(client, game, outcome)))
+			const beforeFork = await unclaimed()
 			// The fixture includes each transaction at latest block time + 1.
 			const forkAt = deadline + offset
 			await mockWindow.setTime(forkAt - 1n)
@@ -115,7 +115,7 @@ describe('Statoblast: delayed repeated-fork carry', () => {
 			await forkUniverse(noDepositor, universe, secondQuestionId)
 			assert.equal(await client.readContract({ abi: Zoltar_Zoltar.abi, address: getZoltarAddress(), functionName: 'getForkTime', args: [universe] }), forkAt)
 			await mockWindow.setTime(forkAt + DAY)
-			const delayedTotals = await carryTotals()
+			const delayedUnclaimed = await unclaimed()
 			const delayedFinality = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getFinalQuestionResolution' })
 			const poolOutcome = await client.readContract({ abi: statoblast_questions_QuestionForker_QuestionForker.abi, address: getInfraContractAddresses().questionForker, functionName: 'getQuestionOutcome', args: [pool.questionLedger] })
 			assert.equal(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: parentGame, functionName: 'getDepositCount', args: [QuestionOutcome.No] }), 1n, 'the claimed deposit stays in the parent game')
@@ -123,15 +123,15 @@ describe('Statoblast: delayed repeated-fork carry', () => {
 			if (finalizedBeforeFork) {
 				assert.equal(delayedFinality, BigInt(QuestionOutcome.Yes), 'a dispute finalized before the fork stays settled')
 				assert.equal(poolOutcome, BigInt(QuestionOutcome.Yes))
-				assert.equal(delayedTotals[QuestionOutcome.No], 0n, 'genuinely losing inherited principal must retire')
-				assert.equal(delayedTotals[QuestionOutcome.Yes], 100n * ATTO_REP_PER_REP)
+				assert.equal(delayedUnclaimed[QuestionOutcome.No], 0n, 'genuinely losing inherited principal must retire')
+				assert.equal(delayedUnclaimed[QuestionOutcome.Yes], 100n * ATTO_REP_PER_REP)
 				await assert.rejects(submitDepositClaims(noDepositor, pool.questionLedger, QuestionOutcome.No, [claim]), /Not winning outcome/)
 				const winningClaim = { originGame: parentGame, depositIndex: 0n }
 				const token = await getRepToken(client, pool.questionLedger)
 				const balanceBefore = await getERC20Balance(client, token, client.account.address)
 				await writeContractAndWait(client, () => submitDepositClaims(client, pool.questionLedger, QuestionOutcome.Yes, [winningClaim]))
 				assert.ok((await getERC20Balance(client, token, client.account.address)) > balanceBefore, 'genuinely finalized winning claims remain payable after the fork')
-				assert.equal((await carryTotals())[QuestionOutcome.Yes], 0n)
+				assert.equal((await unclaimed())[QuestionOutcome.Yes], 0n)
 				return
 			}
 
@@ -141,6 +141,7 @@ describe('Statoblast: delayed repeated-fork carry', () => {
 			const reporter = await client.readContract({ abi: securityPoolArtifact.abi, address: securityPool.securityPool, functionName: 'reporters' })
 			const migratedBacking = await client.readContract({ abi: reporterArtifact.abi, address: reporter, functionName: 'balanceOfGame', args: [nextGame] })
 			const inheritedNo = await getEscalationGameOutcomeState(client, nextGame, QuestionOutcome.No)
+			const unclaimedNo = await readUnclaimedPrincipal(client, nextGame, QuestionOutcome.No)
 			assert.equal(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: nextGame, functionName: 'sourceGame' }), game, 'the next continuation must carry from the interrupted game')
 			await resumePool(nextPool.questionLedger)
 			// The branch's inherited time reads as the second before its activation, where the continuation resumes.
@@ -155,8 +156,8 @@ describe('Statoblast: delayed repeated-fork carry', () => {
 			const assertPreservedCarry = () => {
 				assert.equal(delayedFinality, BigInt(QuestionOutcome.None))
 				assert.equal(poolOutcome, BigInt(QuestionOutcome.None))
-				assert.deepStrictEqual(delayedTotals, beforeFork, 'every unresolved outcome must survive delayed carry export')
-				assert.equal(inheritedNo.inheritedUnresolvedTotalAttoRep, alreadyFinal ? 0n : 80n * ATTO_REP_PER_REP, 'only genuine child finality may retire losing inherited principal')
+				assert.deepStrictEqual(delayedUnclaimed, beforeFork, 'every unresolved outcome must survive delayed carry export')
+				assert.equal(unclaimedNo, alreadyFinal ? 0n : 80n * ATTO_REP_PER_REP, 'only genuine child finality may retire losing inherited principal')
 				assert.equal(inheritedNo.balanceAttoRep, 80n * ATTO_REP_PER_REP, 'final stake balances remain available for payout calculations')
 				assert.equal(migratedBacking, 180n * ATTO_REP_PER_REP, 'both inherited outcomes must remain backed')
 			}
@@ -176,13 +177,13 @@ describe('Statoblast: delayed repeated-fork carry', () => {
 			const finalDeadline = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: nextGame, functionName: 'getEscalationGameEndDate' })
 			await mockWindow.setTime(finalDeadline + 1n)
 			assert.equal(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: nextGame, functionName: 'getFinalQuestionResolution' }), BigInt(QuestionOutcome.No))
-			const nextCarryTotals = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: nextGame, functionName: 'getCarryTotalsAttoRep' })
-			assert.equal((await nextCarryTotals())[QuestionOutcome.Yes], 0n, 'the new genuine finality must retire the losing YES principal')
+			const nextUnclaimed = () => Promise.all([QuestionOutcome.Invalid, QuestionOutcome.Yes, QuestionOutcome.No].map(outcome => readUnclaimedPrincipal(client, nextGame, outcome)))
+			assert.equal((await nextUnclaimed())[QuestionOutcome.Yes], 0n, 'the new genuine finality must retire the losing YES principal')
 			const walletBefore = await getERC20Balance(client, nextRep, noDepositor.account.address)
 			await writeContractAndWait(noDepositor, () => submitDepositClaims(noDepositor, nextPool.questionLedger, QuestionOutcome.No, [claim]))
 			assert.ok((await getERC20Balance(client, nextRep, noDepositor.account.address)) - walletBefore > 80n * ATTO_REP_PER_REP, 'the original carried NO claim must pay principal plus its winning reward')
 			await assert.rejects(submitDepositClaims(noDepositor, nextPool.questionLedger, QuestionOutcome.No, [claim]), /Deposit settled/)
-			assert.equal((await nextCarryTotals())[QuestionOutcome.No], 30n * ATTO_REP_PER_REP, 'settling inherited principal must leave the new deposit intact')
+			assert.equal((await nextUnclaimed())[QuestionOutcome.No], 30n * ATTO_REP_PER_REP, 'settling inherited principal must leave the new deposit intact')
 			// Keep these checks after settlement so the pre-fix implementation reproduces Carried REP low.
 			assertPreservedCarry()
 		})

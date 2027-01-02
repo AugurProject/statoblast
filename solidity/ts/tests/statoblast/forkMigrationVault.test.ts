@@ -98,7 +98,6 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'sourceGame' })).not.toBe(zeroAddress)
 		const carry = async () => ({
 			source: await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'sourceGame' }),
-			totals: await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getCarryTotalsAttoRep' }),
 			balances: await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getOutcomeBalancesAttoRep' }),
 		})
 		const before = await carry()
