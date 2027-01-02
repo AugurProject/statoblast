@@ -176,6 +176,30 @@
 		"testName": "redeems directly transferred complete sets without operator approval and enforces LP deadlines"
 	},
 	{
+		"name": "migration record after a top-up",
+		"file": "solidity/contracts/statoblast/tokens/ShareToken.sol",
+		"from": "migratedShareAmountAttoShares[fromId][targetUniverseId][msg.sender] = fromIdBalanceAttoShares;",
+		"to": "migratedShareAmountAttoShares[fromId][targetUniverseId][msg.sender] = amountAttoShares;",
+		"test": "solidity/ts/tests/statoblast/shareTokenForkMigration.test.ts",
+		"testName": "shares received after a first migration reach each branch once, however often the holder migrates"
+	},
+	{
+		"name": "fees charged by a redemption",
+		"file": "solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol",
+		"from": "capital.applySettlement(snapshot.capital.earnedFees, snapshot.capital.activeCash);\n\t\treturn (paid, snapshot.question);",
+		"to": "capital.applySettlement(0, snapshot.capital.activeCash);\n\t\treturn (paid, snapshot.question);",
+		"test": "solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts",
+		"testName": "providers can claim every holding fee that a redemption charges"
+	},
+	{
+		"name": "fees charged by a question checkpoint",
+		"file": "solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol",
+		"from": "\t\t}\n\t\tcapital.applySettlement(snapshot.capital.earnedFees, snapshot.capital.activeCash);\n\t}",
+		"to": "\t\t}\n\t\tcapital.applySettlement(0, snapshot.capital.activeCash);\n\t}",
+		"test": "solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts",
+		"testName": "providers can claim every holding fee that a fee checkpoint charges"
+	},
+	{
 		"name": "buy hedge at the exact limit",
 		"file": "bots/open-oracle-arbitrager/contracts/OpenOracleArbitrageExecutor.sol",
 		"from": "require(result.hedgeAmountAttoWeth <= request.hedgeWethLimitAttoEth, 'Uniswap buy hedge exceeded maximum WETH');",

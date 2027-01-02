@@ -84,6 +84,36 @@ describe('Statoblast: share migration after a fork', () => {
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOfShares', args: [0n, owner.account.address] })).toEqual([10n, 0n, 10n])
 	})
 
+	test('shares received after a first migration reach each branch once, however often the holder migrates', async () => {
+		const ethereum = getAnvilWindowEthereum()
+		const owner = createWriteClient(ethereum, TEST_ADDRESSES[0])
+		const bob = createWriteClient(ethereum, TEST_ADDRESSES[1])
+		await setupTestAccounts(ethereum)
+		await ensureZoltarDeployed(owner)
+		const { question, source, token } = await deployMigrationSource(owner, 'top up')
+		const target = { abi: tokenArtifact.abi, address: token }
+		const send = async (client: typeof owner, call: Parameters<typeof owner.writeContract>[0]) => await writeContractAndWait(client, () => client.writeContract(call))
+		await send(owner, { ...target, functionName: 'registerQuestionLedger', args: [0n, source] })
+		await send(owner, { abi: poolArtifact.abi, address: source, functionName: 'mintCompleteSets', args: [owner.account.address, 100n] })
+		await send(owner, { ...target, functionName: 'safeTransferFrom', args: [owner.account.address, bob.account.address, getShareId(0n, 1), 10n, '0x'] })
+		await approveToken(owner, getRepTokenAddress(0n), getZoltarAddress())
+		await forkUniverse(owner, 0n, question)
+		const universes = [1n, 2n].map(outcome => BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [0n, outcome]))))
+		for (const universe of universes) {
+			const child = await deployContract(owner, encodeDeployData({ abi: poolArtifact.abi, bytecode: `0x${poolArtifact.evm.bytecode.object}`, args: [token, universe, source, owner.account.address] }))
+			await send(owner, { ...target, functionName: 'registerQuestionLedger', args: [universe, child] })
+		}
+		const migrateToBoth = { ...target, functionName: 'migrate', args: [0n, 1, [1n, 2n]] } as const
+		const branchShares = async () => await Promise.all(universes.map(async universe => await owner.readContract({ ...target, functionName: 'balanceOf', args: [owner.account.address, getShareId(universe, 1)] })))
+		await send(owner, { ...target, functionName: 'migrate', args: [0n, 1, [1n]] })
+		expect(await branchShares()).toEqual([90n, 0n])
+		await send(bob, { ...target, functionName: 'safeTransferFrom', args: [bob.account.address, owner.account.address, getShareId(0n, 1), 10n, '0x'] })
+		await send(owner, migrateToBoth)
+		expect(await branchShares()).toEqual([100n, 100n])
+		await expect(owner.writeContract(migrateToBoth)).rejects.toThrow('ShareToken has no new shares to migrate')
+		expect(await branchShares()).toEqual([100n, 100n])
+	})
+
 	test('migrating one source outcome mints only that outcome in its branch, and unknown or unforked sources cannot migrate', async () => {
 		const ethereum = getAnvilWindowEthereum()
 		const owner = createWriteClient(ethereum, TEST_ADDRESSES[0])
