@@ -26,7 +26,6 @@ interface IEscalationGameEvents {
 /// @dev What a fork continuation reads from the games it carries deposits from.
 interface IEscalationGameCarrySource {
 	function sourceGame() external view returns (address);
-	function getCarryTotalsAttoRep() external view returns (uint256[3] memory);
 	function getOutcomeBalancesAttoRep() external view returns (uint256[3] memory);
 	function getDeposit(BinaryOutcomes.BinaryOutcome outcome, uint256 depositIndex) external view returns (Deposit memory);
 }

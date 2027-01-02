@@ -94,13 +94,16 @@ export const sampleClaimPositions = async (gameAddress: Address, read: StateRead
 	}
 	const resolution = uint(state['finalQuestionResolution'])
 	const poolResolution = uint(await call(forker, 'questionForker', 'getQuestionOutcome', [pool]))
+	const settled = resolution !== UNRESOLVED && flag(await call(gameAddress, 'escalationGame', 'settlementInitialized'))
+	// Settlement reserves every winning payout and each claim spends its own, so an empty reserve means all are paid.
+	const nothingLeftToClaim = settled && uint(await call(gameAddress, 'escalationGame', 'winningReserveAttoRep')) === 0n
 	const sampleOutcome = async (outcome: number) => {
 		const view = object(await call(gameAddress, 'escalationGame', 'getOutcomeState', [outcome]))
-		// A final game reports no unresolved principal for carried losing deposits, and a settled one none for its own,
-		// without consuming them one by one. Nothing is left to claim there.
-		const hasLocal = uint(view['localUnresolvedTotalAttoRep']) > 0n
-		const hasInherited = uint(view['inheritedUnresolvedTotalAttoRep']) > 0n
-		return { outcome, view, origins: lineage.filter(origin => (origin === gameAddress ? hasLocal : hasInherited)) }
+		// The balance counts every deposit of the lineage, so an empty outcome has nothing to read.
+		if (uint(view['balanceAttoRep']) === 0n || nothingLeftToClaim) return { outcome, view, origins: [] }
+		// A final game pays no losing deposit: carried ones are not listed, its own are until settlement retires them.
+		if (resolution === UNRESOLVED || resolution === BigInt(outcome)) return { outcome, view, origins: lineage }
+		return { outcome, view, origins: settled ? [] : [gameAddress] }
 	}
 	const readableDepositCount = async (origins: readonly Address[], outcome: number) => {
 		let total = 0

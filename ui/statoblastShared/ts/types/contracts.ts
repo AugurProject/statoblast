@@ -111,7 +111,8 @@ export type OpenOracleReportDetails = OpenOracleReportSummary & {
 	feesOnlyAtHalt: boolean
 	/** OpenOracle FLAG_FLEXIBLE_ESCALATION: disputes may choose any base amount from the expected amount up to escalationHalt. */
 	flexibleEscalation: boolean
-	numReports: bigint
+	/** Undefined when the report does not track disputes, because OpenOracle then keeps no count. */
+	numReports: bigint | undefined
 	lastReportOppoTime: bigint
 }
 

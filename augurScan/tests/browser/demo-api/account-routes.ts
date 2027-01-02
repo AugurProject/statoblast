@@ -48,8 +48,10 @@ export async function demoAddressSecurityPoolRoute(env: DemoEnvironment, path: s
 		{
 			open_oracle_address: demoAddress('9'),
 			report_id: reportCursor === null ? '1842' : '1841',
-			event_name: 'ReportSubmitted',
-			round_number: '1',
+			event_name: 'ReportDisputed',
+			round_number: '0',
+			observed_round_number: '2',
+			report_data: { flags: '5' },
 			block_number: String(BigInt(operations.asOf.blockNumber) - BigInt(reportCursor === null ? 0 : 100)),
 			block_hash: demoHash,
 			tx_hash: reportCursor === null ? `0x${'c'.repeat(64)}` : `0x${'d'.repeat(64)}`,

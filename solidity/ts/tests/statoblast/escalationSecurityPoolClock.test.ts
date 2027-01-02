@@ -34,10 +34,7 @@ describe('Statoblast: fixed security pool reporter clock', () => {
 				abi: poolArtifact.abi,
 				address: pool,
 				functionName: 'stageStubCarry',
-				args: [
-					[0n, 0n, 0n],
-					[1_000n, 1_000n, 1_000n],
-				],
+				args: [[1_000n, 1_000n, 1_000n]],
 			}),
 		)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: gameArtifact.abi, address: game, functionName: 'startFromFork', args: [1n, 1_000n, 1, false, pool] }))

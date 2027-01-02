@@ -18,6 +18,14 @@ describe('continuation games mix inherited and local claims across generations',
 	const e2e = createE2E(fixture)
 	const total = (values: readonly bigint[]) => values.reduce((sum, value) => sum + value, 0n)
 
+	/** The newest game's balances hold every deposit of `lineage` (oldest first), which a fork continuation takes as the principal it carries. */
+	const expectBalancesAreDeposits = async (lineage: readonly Address[]) => {
+		const newest = lineage.at(-1)
+		if (newest === undefined) throw new Error('Empty lineage')
+		const deposited = await Promise.all(OUTCOMES.map(async outcome => total((await e2e.lineageLeaves(lineage, outcome)).map(leaf => leaf.amount))))
+		expect([...(await e2e.balances(newest))]).toEqual(deposited)
+	}
+
 	/** Origin game: Invalid 5k, Yes 70k, No 50k; an unrelated fork; child A continues with local reports. */
 	const continueInChild = async () => {
 		const { base } = fixture
@@ -47,6 +55,7 @@ describe('continuation games mix inherited and local claims across generations',
 		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('continuation: first unrelated fork'))
 		await e2e.choose(owner, U0, YES)
 		const A = await e2e.startAndActivateBranch(U0, YES)
+		await expectBalancesAreDeposits([game0])
 		const childA = await e2e.materialize(source, A)
 		const gA = e2e.game(childA.game)
 		expect(await owner.readContract({ ...gA, functionName: 'hasReachedNonDecision' })).toBe(false)
@@ -84,6 +93,7 @@ describe('continuation games mix inherited and local claims across generations',
 		expect(await e2e.deposit(r3, childA.pool, YES, 60n * K)).toBe(60n * K)
 		const balances = await e2e.balances(childA.game)
 		expect(balances).toEqual([5n * K, 190n * K, 100n * K])
+		await expectBalancesAreDeposits([game0, childA.game])
 		const binding = secondLargest(balances)
 		const backing = inheritedBacking + 170n * K
 		expect(await e2e.gameBalance(childA.game)).toBe(backing)
@@ -192,6 +202,7 @@ describe('continuation games mix inherited and local claims across generations',
 		const AB = await e2e.startAndActivateBranch(A, NO)
 		expect(await e2e.rep(AA, ledger)).toBe(backing)
 		expect(await e2e.rep(AB, ledger)).toBe(backing)
+		await expectBalancesAreDeposits([game0, childA.game])
 		const childAA = await e2e.materialize(childA.pool, AA)
 		const childAB = await e2e.materialize(childA.pool, AB)
 		for (const child of [childAA, childAB]) {
@@ -240,6 +251,7 @@ describe('continuation games mix inherited and local claims across generations',
 		// ---- grandchild AB: No wins with claims from generations zero, one and two ----
 		const balancesAB = await e2e.balances(childAB.game)
 		expect(balancesAB).toEqual([5n * K, 130n * K, 140n * K])
+		await expectBalancesAreDeposits([game0, childA.game, childAB.game])
 		const bindingAB = secondLargest(balancesAB)
 		const backingAB = backing + 60n * K
 		const supplyAB = await e2e.supply(AB)

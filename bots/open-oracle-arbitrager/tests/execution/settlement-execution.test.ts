@@ -94,7 +94,7 @@ describe('third-party settlement execution against OpenOracle', () => {
 						disputeDelay: 0,
 						escalationHalt: 10n ** 19n,
 						feePercentage: 0,
-						flags: 7,
+						flags: 5,
 						lastReportOppoTime: 0,
 						multiplier: 115,
 						numReports: 0,

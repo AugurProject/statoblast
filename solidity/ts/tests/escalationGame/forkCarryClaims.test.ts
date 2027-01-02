@@ -7,11 +7,11 @@ import { MAX_UINT256, TEST_ADDRESSES } from '../../testSupport/simulator/utils/c
 import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
-import { depositIdOf, getActivationTime, getBalances, readCarryTotal, readIsDepositConsumed } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { depositIdOf, getActivationTime, getBalances, readUnclaimedPrincipal, readIsDepositConsumed } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { simulateDepositClaims, submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { getWinningEscalationDepositClaimAmount } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
-import { statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger } from '../../types/contractArtifact'
+import { statoblast_escalation_EscalationGame_EscalationGame } from '../../types/contractArtifact'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
 import { FRESH_FORK_RESPONSE_PERIOD, ESCALATION_DURATION } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
@@ -28,7 +28,7 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 		assertEscrowAccounting,
 		claimCarriedDeposit,
 		claimLocalDeposit,
-		assertOutcomeCarryTotalsMatchComponents,
+		assertBalancesMatchLineageDeposits,
 		deployEscalationGameTestQuestionLedger,
 		deployForkContinuationEscalationGame,
 	} = fixture
@@ -91,15 +91,15 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 		assert.strictEqual(await readIsDepositConsumed(client, escalationGameAddress, depositIdOf(escalationGameAddress, QuestionOutcome.Yes, 0n)), false)
 		assert.strictEqual(await readIsDepositConsumed(client, escalationGameAddress, depositIdOf(escalationGameAddress, QuestionOutcome.No, 1n)), false)
 		assert.strictEqual((await readDeposit(escalationGameAddress, QuestionOutcome.Yes, 1n)).amountAttoRep, 2n * depositUnit, 'a claim never edits the stored deposit')
-		assert.strictEqual(await readCarryTotal(client, escalationGameAddress, QuestionOutcome.Yes), 4n * depositUnit, 'claiming the middle deposit removes only its principal')
-		await assertOutcomeCarryTotalsMatchComponents(escalationGameAddress)
+		assert.strictEqual(await readUnclaimedPrincipal(client, escalationGameAddress, QuestionOutcome.Yes), 4n * depositUnit, 'claiming the middle deposit removes only its principal')
+		await assertBalancesMatchLineageDeposits(escalationGameAddress)
 	})
 
 	test('an empty fork carry installs and records its source game', async () => {
-		const child = await deployForkContinuationEscalationGame(0n, { carryTotals: [0n, 0n, 0n] })
+		const child = await deployForkContinuationEscalationGame(0n, { balances: [0n, 0n, 0n] })
 		assert.notStrictEqual(await readGame(child.escalationGameAddress, 'sourceGame'), zeroAddress, 'an empty carry still names its source')
 		assert.strictEqual(await readGame(child.escalationGameAddress, 'sourceGame'), child.testQuestionLedgerAddress)
-		assert.deepStrictEqual(await readGame(child.escalationGameAddress, 'getCarryTotalsAttoRep'), [0n, 0n, 0n])
+		assert.deepStrictEqual(await readGame(child.escalationGameAddress, 'getOutcomeBalancesAttoRep'), [0n, 0n, 0n])
 	})
 
 	test('a continuation claims each carried deposit by looking it up in its source game', async () => {
@@ -107,7 +107,7 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
 		const child = await deployFinalChildOf(parent.escalationGameAddress)
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 3n * reportBond)
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.Yes), 3n * reportBond)
 
 		for (const index of [0n, 1n]) {
 			const depositId = depositIdOf(parent.escalationGameAddress, QuestionOutcome.Yes, index)
@@ -116,29 +116,8 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 			assert.strictEqual(await readIsDepositConsumed(client, child.escalationGameAddress, depositId), true, 'the child records the carried claim')
 			assert.strictEqual(await readIsDepositConsumed(client, parent.escalationGameAddress, depositId), false, 'the source game is never written')
 		}
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n)
-		await assertOutcomeCarryTotalsMatchComponents(child.escalationGameAddress)
-	})
-
-	test('a carried deposit larger than the inherited total cannot consume unrelated local principal', async () => {
-		// The stand-in source exports a smaller Yes total than the deposit it later reports at index 0.
-		const child = await deployForkContinuationEscalationGame(-FRESH_FORK_RESPONSE_PERIOD, { carryTotals: [0n, reportBond, 0n] })
-		await writeContractAndWait(client, () =>
-			client.writeContract({
-				abi: test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger.abi,
-				address: child.testQuestionLedgerAddress,
-				functionName: 'setStubDeposit',
-				args: [QuestionOutcome.Yes, { depositor: client.account.address, amountAttoRep: 3n * reportBond, cumulativeAmountAttoRep: 3n * reportBond }],
-			}),
-		)
-		await resumeEscalationFromFork(child.escalationGameAddress)
-		await depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
-		await advanceForkContinuationPastStart(child.escalationGameAddress, recursiveResolutionTargetCost)
-		await assert.rejects(claimCarriedDeposit(child.testQuestionLedgerAddress, child.testQuestionLedgerAddress, QuestionOutcome.Yes, 0n), /Carried source low/)
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 3n * reportBond, 'rejection must preserve both inherited and local unresolved principal')
-		await claimLocalDeposit(child.testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), reportBond, 'the independently funded local deposit must still settle')
-		await assertOutcomeCarryTotalsMatchComponents(child.escalationGameAddress)
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n)
+		await assertBalancesMatchLineageDeposits(child.escalationGameAddress)
 	})
 
 	test('carried claims reject double claims, bad indexes, foreign games, losing outcomes and claims before finality', async () => {
@@ -159,10 +138,10 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 		// The game's own address names a local deposit, and it has none.
 		await assert.rejects(claim(child.escalationGameAddress, QuestionOutcome.Yes, 0n), /Bad deposit index/)
 		await assert.rejects(claim(zeroAddress, QuestionOutcome.Yes, 0n), /Not a carried game/)
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 2n * reportBond, 'a rejected claim must preserve the inherited carry total')
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.Yes), 2n * reportBond, 'a rejected claim must preserve the carried principal')
 		await claim(parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
 		await assert.rejects(claim(parent.escalationGameAddress, QuestionOutcome.Yes, 0n), /Deposit settled/)
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n)
+		assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n)
 		assert.strictEqual(await readIsDepositConsumed(client, child.escalationGameAddress, depositIdOf(unrelated.escalationGameAddress, QuestionOutcome.Yes, 0n)), false)
 	})
 
@@ -208,6 +187,6 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 			'each owner receives its own payout and the caller receives nothing',
 		)
 		for (const claim of claims) await assert.rejects(submitDepositClaims(stranger, ledger, QuestionOutcome.Yes, [claim]), /Deposit settled/)
-		await assertOutcomeCarryTotalsMatchComponents(last.escalationGameAddress)
+		await assertBalancesMatchLineageDeposits(last.escalationGameAddress)
 	})
 })

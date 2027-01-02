@@ -16,7 +16,7 @@ import { SecurityPoolCapitalState } from '../securityPool/capital/SecurityPoolCa
 import { SecurityPoolUnderwriterLedger } from '../securityPool/capital/SecurityPoolUnderwriterLedger.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from '../securityPool/capital/SecurityPoolCapitalMath.sol';
 import { Math } from '../openOracle/openzeppelin/contracts/utils/math/Math.sol';
-import { REPORT_EXPOSURE_DIVISOR, PRICE_HISTORY, PRICE_VALID_FOR_SECONDS, SEPOLIA_CHAIN_ID, SEPOLIA_PRICE_VALID_FOR_SECONDS, FEED_SETTLEMENT_CALLBACK_GAS, settlementBountyAttoEth, settlementPaymentAttoEth, REPORTER_FEE_STAKE_DIVISOR, OPEN_ORACLE_FLAG_TIME_TYPE, OPEN_ORACLE_FLAG_TRACK_DISPUTES, OPEN_ORACLE_FLAG_STORE_ALL, IStoredOpenOracleGame, PriceReportRejectionReason } from './OraclePriceTypes.sol';
+import { REPORT_EXPOSURE_DIVISOR, PRICE_HISTORY, PRICE_VALID_FOR_SECONDS, SEPOLIA_CHAIN_ID, SEPOLIA_PRICE_VALID_FOR_SECONDS, FEED_SETTLEMENT_CALLBACK_GAS, settlementBountyAttoEth, settlementPaymentAttoEth, REPORTER_FEE_STAKE_DIVISOR, OPEN_ORACLE_FLAG_TIME_TYPE, OPEN_ORACLE_FLAG_STORE_ALL, IStoredOpenOracleGame, PriceReportRejectionReason } from './OraclePriceTypes.sol';
 
 /// @notice One REP/collateral report and freshness clock for all question ledgers in one pool and universe.
 /// @dev Report sizing reads live aggregate capital, including direct authorizations
@@ -24,7 +24,6 @@ import { REPORT_EXPOSURE_DIVISOR, PRICE_HISTORY, PRICE_VALID_FOR_SECONDS, SEPOLI
 contract SharedPoolPriceFeed {
 	using SafeERC20Ops for IERC20;
 	bool public constant timeType = true;
-	bool public constant trackDisputes = true;
 	uint256 public constant OPEN_INTEREST_DIVIDER = REPORT_EXPOSURE_DIVISOR;
 	/// @dev Callback gas reserved per attached takeover for reading it, calling the ledger and logging the attempt.
 	uint32 public constant REPORT_OPERATION_GAS_OVERHEAD = 100_000;
@@ -318,7 +317,7 @@ contract SharedPoolPriceFeed {
 		parameters.callbackContract = address(reportCallback);
 		parameters.callbackGasLimit = callbackGasLimit;
 		parameters.protocolFee = protocolFee;
-		parameters.flags = OPEN_ORACLE_FLAG_STORE_ALL | OPEN_ORACLE_FLAG_TRACK_DISPUTES | OPEN_ORACLE_FLAG_TIME_TYPE;
+		parameters.flags = OPEN_ORACLE_FLAG_STORE_ALL | OPEN_ORACLE_FLAG_TIME_TYPE;
 		id = openOracle.report(parameters, false, false, OpenOracle.TimingBoundaries({ blockNumber: 0, blockNumberBound: 0, blockTimestamp: 0, blockTimestampBound: 0 }));
 	}
 
@@ -459,9 +458,7 @@ contract SharedPoolPriceFeed {
 	function _validateSettledReport(uint256 reportId, uint256 amount1, uint256 amount2) private view returns (PriceReportRejectionReason reason, uint256 priceTimestamp, uint256 price) {
 		// A report still pending when the universe forks must not replace its last quote.
 		if (!securityPool().forkController().isPriceReportingOpen(universeId())) return (PriceReportRejectionReason.ReportingClosed, 0, 0);
-		(, , , uint48 finalReportTimestamp, , , , , , , , , uint24 numReports, , , , , , , ) = openOracle.storedGame(reportId);
-		if (numReports == type(uint24).max) return (PriceReportRejectionReason.CounterSaturated, 0, 0);
-		// FLAG_TRACK_DISPUTES makes OpenOracle count the initial report, so a settled game has numReports >= 1.
+		(, , , uint48 finalReportTimestamp, , , , , , , , , , , , , , , , ) = openOracle.storedGame(reportId);
 		if (!_isProfitableForExposure(amount1, aggregateExposureRawCollateral())) return (PriceReportRejectionReason.Uneconomic, 0, 0);
 		// REP pledged after the report opened does not count: anyone can add it just before settlement, and
 		// commitment growth is already bounded by the collateral check above.
