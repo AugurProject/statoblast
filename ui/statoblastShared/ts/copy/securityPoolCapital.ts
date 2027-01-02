@@ -33,6 +33,7 @@ const reductionFeeShare = 'Reducing lowers your share of future fees.'
 const reductionTradeoff = `${reductionLiquidationRisk} ${reductionFeeShare}`
 export const commitmentChanged = 'Your commitment changed. Refresh the position and review the new amount.'
 export const smallCommitmentRisk = 'Below twice the minimum commitment, removing unbacked commitment may not be enough to end liquidation. A severe shortage can still put your entire REP pledge at risk.'
+export const noSpareRep = 'This uses all your deposited REP. If REP falls enough, others may be able to take over your position. Commit less or deposit more REP to keep a margin.'
 const reductionTiming = 'A reduction can complete right away if there’s enough free capacity.'
 export const changeReductionHint = `${reductionTiming} ${reductionFeeShare}`
 export const reductionHint = `${reductionTiming} Otherwise it waits. You can change or cancel it while it waits. ${reductionTradeoff}`
