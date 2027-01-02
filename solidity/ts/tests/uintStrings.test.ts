@@ -8,7 +8,7 @@ import { TEST_ADDRESSES, MAX_UINT256 } from '../testSupport/simulator/utils/cons
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 import { ReputationToken_ReputationToken as rep, statoblast_tokens_ShareToken_ShareToken as share, test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness as helper } from '../types/contractArtifact'
 
-describe('shared decimal strings', () => {
+describe('unsigned integer strings', () => {
 	const { getAnvilWindowEthereum } = useIsolatedAnvilNode()
 
 	test('formats zero, decimal digit boundaries, and uint256 maximum exactly', async () => {

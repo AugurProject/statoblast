@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { DecimalStrings } from '../../DecimalStrings.sol';
+import { UintStrings } from '../../UintStrings.sol';
 
 import { DeploymentStatusReader } from '../../DeploymentStatusReader.sol';
 import { IERC20 } from '../../IERC20.sol';
@@ -104,6 +104,6 @@ contract CoverageHelpersHarness {
 	}
 
 	function uintToString(uint256 value) external pure returns (string memory) {
-		return DecimalStrings.toString(value);
+		return UintStrings.toString(value);
 	}
 }

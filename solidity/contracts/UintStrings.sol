@@ -2,7 +2,7 @@
 pragma solidity 0.8.39;
 
 /// @notice Base-10 formatting for unsigned integers.
-library DecimalStrings {
+library UintStrings {
 	function toString(uint256 absoluteValue) internal pure returns (string memory) {
 		if (absoluteValue == 0) return '0';
 		uint256 tempValue = absoluteValue;
