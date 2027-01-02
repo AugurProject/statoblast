@@ -107,7 +107,7 @@ test.each(['PriceReportRejected', 'PendingReportRecovered'])('%s retains shared-
 })
 
 test('names a rejected price report by its rejection reason', () => {
-	expect(timelineTransitionSummary({ entity_type: 'price-feed', semantic_event_kind: 'PriceReportRejected', event_data: { reason: 3 } }, 'ETH')).toBe('Reason: Report uneconomic')
+	expect(timelineTransitionSummary({ entity_type: 'price-feed', semantic_event_kind: 'PriceReportRejected', event_data: { reason: 2 } }, 'ETH')).toBe('Reason: Report uneconomic')
 })
 
 test('renders raw pool accounting columns without requiring an event payload', () => {
@@ -153,9 +153,9 @@ test('accepted report evidence labels the feed price as canonical', () => {
 
 test('rejected price reports distinguish enum codes, text and malformed values', () => {
 	const summary = (reason: number | string) => timelineTransitionSummary({ entity_type: 'price-feed', semantic_event_kind: 'PriceReportRejected', event_data: { reason } }, 'ETH')
-	const reasons = ['Security pool reporting window closed', 'Counter saturated', 'Report uneconomic', 'Report REP inventory budget insufficient', 'Report stale', 'Oracle liquidation price is zero']
+	const reasons = ['Security pool reporting window closed', 'Report uneconomic', 'Report REP inventory budget insufficient', 'Report stale', 'Oracle liquidation price is zero']
 	for (const [index, label] of reasons.entries()) expect(summary(String(index + 1))).toBe(`Reason: ${label}`)
-	for (const value of [0, '0', '', ' ', 7]) expect(summary(value)).toBe(`Reason: Unknown rejection reason (${value})`)
+	for (const value of [0, '0', '', ' ', 6]) expect(summary(value)).toBe(`Reason: Unknown rejection reason (${value})`)
 	for (const text of ['Report uneconomic', '0x3', '3e0']) expect(summary(text)).toBe(`Reason: ${text}`)
 })
 

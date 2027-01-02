@@ -68,7 +68,7 @@ function reader(options: { sharedFeed?: boolean; missingCandidate?: boolean; wro
 			if (call.functionName === 'openOracle') return encodeAbiParameters([{ type: 'address' }], [settings.deployment.openOracle])
 			if (call.functionName === 'weth') return encodeAbiParameters([{ type: 'address' }], [network.weth])
 			if (call.functionName === 'reputationToken' || call.functionName === 'protocolFeeRecipient') return encodeAbiParameters([{ type: 'address' }], [network.rep])
-			if (call.functionName === 'timeType' || call.functionName === 'trackDisputes') return encodeAbiParameters([{ type: 'bool' }], [true])
+			if (call.functionName === 'timeType') return encodeAbiParameters([{ type: 'bool' }], [true])
 			const multiplier = options.unsafePolicy ? 201n : 110n
 			return encodeAbiParameters([{ type: 'uint256' }], [call.functionName === 'multiplier' ? multiplier : 1n])
 		},

@@ -75,7 +75,12 @@ const fixtureRead =
 			case 'getQuestionOutcome':
 				return options.pending ? 3n : 1n
 			case 'getOutcomeState':
-				return { balanceAttoRep: 150n, inheritedUnresolvedTotalAttoRep: target === child && outcome === 1 ? 150n : 0n, localUnresolvedTotalAttoRep: target === root && outcome === 1 ? 150n : 0n, depositCount: BigInt(deposits.length) }
+				return { balanceAttoRep: 150n, depositCount: BigInt(deposits.length) }
+			// The first claim settles the game; each one spends its payout and burn from the reserve.
+			case 'settlementInitialized':
+				return (options.consumed ?? []).length > 0
+			case 'winningReserveAttoRep':
+				return BigInt((options.rootDeposits ?? rootDeposits).length - (options.consumed ?? []).length) * 83n
 			case 'getDepositCount':
 				return BigInt(deposits.length)
 			case 'getDeposits':
@@ -128,6 +133,49 @@ test('excludes deposits the claiming game consumed and retains pending statuses'
 	expect(pending.positions.every(position => position['status'] === 'pending' && position['payout_atto_rep'] === undefined)).toBe(true)
 })
 
+test('a game whose every winning deposit was claimed lists nothing and reads no deposit', async () => {
+	const many = Array.from({ length: 130 }, (_, index) => ({ depositor: owner, amountAttoRep: 1n, cumulativeAmountAttoRep: BigInt(index + 1) }))
+	const read = fixtureRead({ rootDeposits: many, consumed: many.map((_, index) => BigInt(index)) })
+	const names: string[] = []
+	const result = await sampleClaimPositions(
+		child,
+		(target, abi, name, args) => {
+			names.push(name)
+			return read(target, abi, name, args)
+		},
+		state,
+	)
+	expect(result).toMatchObject({ status: 'available', positions: [], truncated: false })
+	expect(names).not.toContain('getDeposits')
+	expect(names).not.toContain('isConsumed')
+	// One deposit left unclaimed is still found.
+	const last = await sampleClaimPositions(child, fixtureRead({ rootDeposits: many, consumed: many.slice(1).map((_, index) => BigInt(index)) }), state)
+	expect(last.positions.map(position => [position['deposit_index'], position['status']])).toEqual([['129', 'claimable']])
+})
+
+test('claims after a fork list local and carried deposits of the winner, each until it is claimed', async () => {
+	const local = { depositor: owner, amountAttoRep: 30n, cumulativeAmountAttoRep: 180n }
+	const carried = fixtureRead()
+	const consumed = new Set<bigint>()
+	const read: StateRead = async (target, abi, name, args = []) => {
+		if (name === 'getOutcomeState') return { balanceAttoRep: 180n, depositCount: target === child ? 1n : 0n }
+		if (name === 'settlementInitialized') return consumed.size > 0
+		if (name === 'winningReserveAttoRep') return BigInt(4 - consumed.size)
+		if (name === 'isConsumed') return typeof args[0] === 'bigint' && consumed.has(args[0])
+		if (target === child && name === 'getDepositCount') return args[0] === 1 ? 1n : 0n
+		if (target === child && name === 'getDeposits') return [local]
+		return carried(target, abi, name, args)
+	}
+	const ids = [escalationDepositId(child, 1, 0n), ...[0n, 1n, 2n].map(index => escalationDepositId(root, 1, index))]
+	for (const [claimed, id] of ids.entries()) {
+		const { positions } = await sampleClaimPositions(child, read, state)
+		expect(positions.map(position => position['deposit_id'])).toEqual(ids.slice(claimed).map(String))
+		expect(positions.every(position => position['status'] === 'claimable')).toBe(true)
+		consumed.add(id)
+	}
+	expect((await sampleClaimPositions(child, read, state)).positions).toEqual([])
+})
+
 test('fails closed for cyclic ancestors', async () => {
 	await expect(sampleClaimPositions(child, fixtureRead({ cycle: true }), state)).rejects.toThrow('ancestry cycle')
 })
@@ -153,7 +201,9 @@ test('ancestry reconstruction accepts 32 games including the sampled game and re
 			case 'getQuestionOutcome':
 				return 1n
 			case 'getOutcomeState':
-				return { balanceAttoRep: 0n, inheritedUnresolvedTotalAttoRep: 0n, localUnresolvedTotalAttoRep: 0n, depositCount: 0n }
+				return { balanceAttoRep: 0n, depositCount: 0n }
+			case 'settlementInitialized':
+				return false
 			case 'getDepositCount':
 				return 0n
 			default:
@@ -197,7 +247,7 @@ test('carried claims need no ancestor preparation', async () => {
 
 /** Deposit lists of the root game per outcome, sampled from the root itself or from its continuation. A final game wins on YES. */
 const dustRead =
-	(counts: readonly [number, number, number], options: { final: boolean }): StateRead =>
+	(counts: readonly [number, number, number], options: { final: boolean; settled?: boolean }): StateRead =>
 	async (target, _abi, name, args = []) => {
 		const outcome = Number(args[0] ?? 0)
 		const count = target === root ? (counts[outcome] ?? 0) : 0
@@ -212,7 +262,11 @@ const dustRead =
 			case 'getQuestionOutcome':
 				return options.final ? 1n : 3n
 			case 'getOutcomeState':
-				return { balanceAttoRep: total, inheritedUnresolvedTotalAttoRep: target === child && (!options.final || outcome === 1) ? total : 0n, localUnresolvedTotalAttoRep: target === root ? total : 0n, depositCount: BigInt(count) }
+				return { balanceAttoRep: total, depositCount: BigInt(count) }
+			case 'settlementInitialized':
+				return options.settled ?? false
+			case 'winningReserveAttoRep':
+				return BigInt(counts[1])
 			case 'getDepositCount':
 				return BigInt(count)
 			case 'getDeposits':
@@ -232,6 +286,12 @@ test('losing dust cannot hide the winning deposits of a final game', async () =>
 		expect(result.positions[0]).toMatchObject({ outcome: '1', status: 'claimable' })
 		expect(result.truncated).toBe(true)
 	}
+})
+
+test('a settled game lists none of its own losing deposits', async () => {
+	const result = await sampleClaimPositions(root, dustRead([250, 2, 1], { final: true, settled: true }), state)
+	expect(positionsPerOutcome(result)).toEqual([0, 2, 0])
+	expect(result.truncated).toBe(false)
 })
 
 test('a final continuation lists no carried losing deposits, which hold nothing to claim', async () => {

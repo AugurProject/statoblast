@@ -18,7 +18,7 @@ import {
 	waitForTargetBlock,
 } from '#execution/execution-orchestration'
 import { discoverPublicReplacementWithQuorum, expireEntryWithQuorum, finalizeEntryAfterFinalityWithQuorum, finalizeLifecycleAfterFinalityWithQuorum, recoverPendingEntryWithQuorum, recoverPendingLifecycleWithQuorum, tokenDecimalsFromSnapshot } from '#execution/position-recovery'
-import { currentBlockNumberWithQuorum, dateFromBlockTimestamp, durableTransactionIntent, lifecycleBalancesWithQuorum, pendingNonceWithQuorum, replacementDisputeAmountsWithQuorum, storedReportWithQuorum } from '#execution/recovery-support'
+import { currentBlockNumberWithQuorum, dateFromBlockTimestamp, durableTransactionIntent, lifecycleBalancesWithQuorum, pendingNonceWithQuorum, replacementDisputeWithQuorum, storedReportWithQuorum } from '#execution/recovery-support'
 import { prepareSignedTransaction, simulateSignedBundleEveryRelay, submitConfiguredSignedBundle } from '#execution/transaction-submission'
 import { submitContractTransaction, waitForTrackedTransaction, type TrackTransaction } from '#execution/transaction-tracker'
 import type { PositionRecord } from '#state/position-store'
@@ -133,7 +133,7 @@ export async function processPositionLifecycle(
 	const reportStatus = classifyPositionReport(activePosition, game)
 	if (reportStatus === 'unknown') {
 		await persistPosition({ ...activePosition, status: 'recovery-required' })
-		throw new Error(`Position ${activePosition.reportId} cannot prove ownership of its stored OpenOracle dispute round`)
+		throw new Error(`Position ${activePosition.reportId} cannot prove ownership of its stored OpenOracle dispute round; manual reconciliation is required`)
 	}
 	const currentReporter = reportStatus === 'current'
 	const currentTime = (game.flags & OPEN_ORACLE_FLAG_TIME_TYPE) === 0n ? blockNumber : storedSnapshot.blockTimestamp
@@ -157,30 +157,22 @@ export async function processPositionLifecycle(
 	let residualTokenAmount = 0n
 	let lifecycleCall: { data: Hex; gas: bigint; kind: 'settle' | 'withdraw-replacement'; to: Address }
 	if (!currentReporter) {
-		if (activePosition.reportAmount1 === undefined || activePosition.reportAmount2 === undefined || activePosition.reportFeePercentage === undefined) {
-			await persistPosition({ ...activePosition, status: 'recovery-required' })
-			throw new Error(`Position ${activePosition.reportId} predates automatic replacement-credit accounting and requires manual reconciliation`)
-		}
-		let replacementAmounts: { amount1: bigint; amount2: bigint } | undefined
-		if (activePosition.reportDisputeIndex === undefined) {
-			await persistPosition({ ...activePosition, status: 'recovery-required' })
-			throw new Error(`Position ${activePosition.reportId} lacks a durable dispute cursor; automatic historical log replay is disabled and manual reconciliation is required`)
-		}
-		const successorIndex = BigInt(activePosition.reportDisputeIndex) + 1n
-		const replacement = await replacementDisputeAmountsWithQuorum(readClients, config, id, successorIndex, blockNumber)
+		const { reportAmount1, reportAmount2, reportDisputeBlockNumber, reportFeePercentage } = activePosition
+		if (reportAmount1 === undefined || reportAmount2 === undefined || reportDisputeBlockNumber === undefined || reportFeePercentage === undefined) throw new Error(`Position ${activePosition.reportId} is missing its replacement-credit accounting`)
+		// Without the event the position stays open and the next poll searches again.
+		const own = { account: account.address, amount1: BigInt(reportAmount1), amount2: BigInt(reportAmount2), blockNumber: BigInt(reportDisputeBlockNumber), transactionHash: activePosition.entryTransactionHash }
+		const replacement = await replacementDisputeWithQuorum(readClients, config, report, own, blockNumber)
 		if (replacement.blockHash.toLowerCase() !== storedSnapshot.blockHash.toLowerCase()) throw new Error('Replacement dispute and report state use different canonical blocks')
-		if (replacement.record.reportTimestamp !== 0n) replacementAmounts = replacement.record
-		if (replacementAmounts === undefined) throw new Error(`Position ${activePosition.reportId} replacement transition is not yet available in stored OpenOracle dispute history`)
 		const credit = replacementCredit({
-			feePercentage: BigInt(activePosition.reportFeePercentage),
-			newAmount1: replacementAmounts.amount1,
-			newAmount2: replacementAmounts.amount2,
-			oldAmount1: BigInt(activePosition.reportAmount1),
-			oldAmount2: BigInt(activePosition.reportAmount2),
+			feePercentage: BigInt(reportFeePercentage),
+			newAmount1: replacement.dispute.amount1,
+			newAmount2: replacement.dispute.amount2,
+			oldAmount1: own.amount1,
+			oldAmount2: own.amount2,
 		})
 		// Settlement already withdraws this part of locked token2. A successor
 		// only replaces the report escrow, so include the leftover dispute credit here.
-		const residual = expectedToken - BigInt(activePosition.reportAmount2)
+		const residual = expectedToken - own.amount2
 		if (residual < 0n) throw new Error('Position token escrow exceeds recorded locked tokens')
 		replacementAmount = credit.amount + (credit.token === 'token2' ? residual : 0n)
 		residualTokenAmount = credit.token === 'token1' ? residual : 0n

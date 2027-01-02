@@ -474,7 +474,7 @@ describe('openOracle protocol client', () => {
 
 	const settlementOutcomes = {
 		accepted: { eventName: 'PriceReported', data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [123n, 11n]), expected: { status: 'accepted', price: 123n } },
-		rejected: { eventName: 'PriceReportRejected', data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256'), [3, 0n, 0n]), expected: { status: 'rejected', reason: 'Report uneconomic' } },
+		rejected: { eventName: 'PriceReportRejected', data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256'), [2, 0n, 0n]), expected: { status: 'rejected', reason: 'Report uneconomic' } },
 		deferred: { eventName: 'PriceReportDeferred', data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [34n, 33n]), expected: { status: 'deferred', maxSettlementBaseFee: 33n } },
 	} as const
 	for (const status of ['accepted', 'rejected', 'deferred'] as const) {
@@ -510,7 +510,7 @@ describe('openOracle protocol client', () => {
 		const abi = statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi
 		const rejection = {
 			address: vaultAddress,
-			data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256'), [5, 0n, 0n]),
+			data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256'), [4, 0n, 0n]),
 			topics: encodedLogTopics({ abi, eventName: 'PriceReportRejected', args: { reportId: 7n } }),
 		}
 		const client = {
@@ -1072,12 +1072,17 @@ test('native report credits are read once per token address (#1696)', async () =
 	expect(tokens).toEqual([zeroAddress])
 })
 
-test('#1707 verified STORE_ALL state is available without historical dispute tracking', async () => {
+test.each([
+	{ clock: 'timestamp', disputeOccurred: false, flags: OPEN_ORACLE_FLAG_STORE_ALL | OPEN_ORACLE_FLAG_TIME_TYPE, reportTimestamp: 1n },
+	{ clock: 'timestamp', disputeOccurred: true, flags: OPEN_ORACLE_FLAG_STORE_ALL | OPEN_ORACLE_FLAG_TIME_TYPE, reportTimestamp: 2n },
+	{ clock: 'block', disputeOccurred: false, flags: OPEN_ORACLE_FLAG_STORE_ALL, reportTimestamp: 5n },
+	{ clock: 'block', disputeOccurred: true, flags: OPEN_ORACLE_FLAG_STORE_ALL, reportTimestamp: 6n },
+])('#1707 #2237 reads a $clock report without dispute tracking and derives disputed as $disputeOccurred', async ({ disputeOccurred, flags, reportTimestamp }) => {
 	const preimage = createOpenOraclePreimage()
-	preimage.game.flags = OPEN_ORACLE_FLAG_STORE_ALL | OPEN_ORACLE_FLAG_TIME_TYPE
-	preimage.game.numReports = 2n
+	Object.assign(preimage.game, { flags, numReports: 0n, reportTimestamp })
+	preimage.helper.blockNumber = 5n
 	const client = createMockLoaderClient({
-		getBlock: async () => ({ number: 1n, timestamp: 2n }),
+		getBlock: async () => ({ number: 6n, timestamp: 2n }),
 		multicall: createOpenOracleMulticall({ tokens: defaultTokenFixtures }),
 		readContract: async request => {
 			if (request.functionName === 'disputeHistory') throw new Error('History was not retained')
@@ -1085,6 +1090,6 @@ test('#1707 verified STORE_ALL state is available without historical dispute tra
 		},
 	})
 	const report = await loadOpenOracleReportDetails(client, getOpenOracleAddress(), 1n)
-	expect(report.currentAmount1).toBe(preimage.game.currentAmount1)
-	expect(report.exactToken1Report).toBeUndefined()
+	expect(report).toMatchObject({ currentAmount1: preimage.game.currentAmount1, disputeOccurred, trackDisputes: false })
+	for (const unknown of [report.exactToken1Report, report.initialReporter, report.numReports]) expect(unknown).toBeUndefined()
 })

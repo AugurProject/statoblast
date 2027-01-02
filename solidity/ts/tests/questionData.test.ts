@@ -8,13 +8,12 @@ import { ensureZoltarDeployed } from '../testSupport/simulator/utils/contracts/z
 import { ensureInfraDeployed } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import assert from '../testSupport/simulator/utils/assert'
-import { createQuestion, readAnswerLabel, readOrdinaryLabels, getQuestionData, getScalarValue, isMalformedAnswerOption } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
+import { createQuestion, ensureAnswerReaderDeployed, getAnswerReader, readAnswerLabel, readOrdinaryLabels, getQuestionData, getScalarValue, isMalformedAnswerOption } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { encodeAnswer, decodeAnswer, formatDistribution, maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { areEqualArrays } from '../testSupport/simulator/utils/array-utils'
-import { deployContract } from '../testSupport/deployContract'
-import { test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness as formatter, ZoltarQuestionData_ZoltarQuestionData } from '../types/contractArtifact'
-import { decodeEventLog, encodeDeployData } from '@zoltar/core-shared/evm/ethereum'
+import { ZoltarQuestionData_ZoltarQuestionData } from '../types/contractArtifact'
+import { decodeEventLog } from '@zoltar/core-shared/evm/ethereum'
 import {
 	SCALAR_PARITY_ENCODING_FIXTURES,
 	SCALAR_PARITY_LABEL_FIXTURES,
@@ -28,8 +27,7 @@ import {
 } from '@zoltar/zoltar-shared/testing/scalarOutcomeParityFixtures'
 import type { ScalarParityQuestion } from '@zoltar/zoltar-shared/testing/scalarOutcomeParityFixtures'
 function readWeights(client: WriteClient, id: bigint, answer: bigint, count: number) {
-	const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
-	return Promise.all(Array.from({ length: count + 1 }, (_, index) => client.readContract({ ...contract, functionName: 'getOutcomeWeight', args: [id, answer, BigInt(index)] })))
+	return Promise.all(Array.from({ length: count + 1 }, (_, index) => client.readContract({ ...getAnswerReader(), functionName: 'getOutcomeWeight', args: [id, answer, BigInt(index)] })))
 }
 
 const SCALAR_ENCODING_FUZZ_SAMPLE_COUNT = 12
@@ -65,6 +63,7 @@ describe('Question Data', () => {
 		await setupTestAccounts(mockWindow)
 		await ensureZoltarDeployed(client)
 		await ensureInfraDeployed(client)
+		await ensureAnswerReaderDeployed(client)
 		await setBaselineSnapshot()
 	})
 
@@ -265,8 +264,7 @@ describe('Question Data', () => {
 		const question = await futureQuestion({ title: 'Three-way split', numTicks: 4n })
 		await createQuestion(client, question, labels)
 		const id = getQuestionId(question, labels)
-		const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
-		const encode = (weights: bigint[]) => client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, weights] })
+		const encode = (weights: bigint[]) => client.readContract({ ...getAnswerReader(), functionName: 'encodeAnswer', args: [id, weights] })
 		const decode = (answer: bigint) => readWeights(client, id, answer, 3)
 		expect(await encode([4n, 0n, 0n, 0n])).toBe(0n)
 		expect(await decode(0n)).toEqual([4n, 0n, 0n, 0n])
@@ -280,7 +278,7 @@ describe('Question Data', () => {
 				expect(encodeAnswer(4n, weights)).toBe(answer)
 				expect(decodeAnswer(4n, 3, answer)).toEqual(weights)
 				expect(await readAnswerLabel(client, id, answer)).toBe(formatDistribution(labels, 4n, answer))
-				expect(await client.readContract({ ...contract, functionName: 'getOutcomeWeight', args: [id, answer, 2n] })).toBe(second)
+				expect(await client.readContract({ ...getAnswerReader(), functionName: 'getOutcomeWeight', args: [id, answer, 2n] })).toBe(second)
 			}
 		}
 		expect(answer).toBe(15n)
@@ -301,6 +299,7 @@ describe('Question Data', () => {
 		const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
 		const shape = (id: bigint) => client.readContract({ ...contract, functionName: 'getQuestionShape', args: [id] })
 		await expect(shape(0n)).rejects.toThrow('Question does not exist')
+		await expect(client.readContract({ ...getAnswerReader(), functionName: 'getOutcomeWeight', args: [0n, 0n, 0n] })).rejects.toThrow('Question does not exist')
 		let seed = 120937n
 		for (const [count, numTicks] of [
 			[2, 1n],
@@ -322,7 +321,7 @@ describe('Question Data', () => {
 			await createQuestion(client, question, labels)
 			const maximum = maxAnswer(numTicks, count)
 			expect(await shape(id)).toEqual({ outcomeCount: BigInt(count), numTicks, maxAnswer: maximum, hasDisplayRange })
-			const weight = (answer: bigint, index: number) => client.readContract({ ...contract, functionName: 'getOutcomeWeight', args: [id, answer, BigInt(index)] })
+			const weight = (answer: bigint, index: number) => client.readContract({ ...getAnswerReader(), functionName: 'getOutcomeWeight', args: [id, answer, BigInt(index)] })
 			await expect(weight(0n, count + 1)).rejects.toThrow('Unknown outcome')
 			if (maximum < MAX_UINT256) await expect(weight(maximum + 1n, 0)).rejects.toThrow('Malformed answer')
 			const ranks = new Set([0n, 1n, 2n, maximum / 2n, maximum - 1n, maximum])
@@ -341,7 +340,7 @@ describe('Question Data', () => {
 				const vector = decodeAnswer(numTicks, count, answer)
 				expect(vector.reduce((sum, value) => sum + value, 0n)).toBe(numTicks)
 				expect(vector[0]).toBe(answer === 0n ? numTicks : 0n)
-				expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, vector] })).toBe(answer)
+				expect(await client.readContract({ ...getAnswerReader(), functionName: 'encodeAnswer', args: [id, vector] })).toBe(answer)
 				expect(await Promise.all(vector.map((_, i) => weight(answer, i)))).toEqual([...vector])
 			}
 		}
@@ -359,7 +358,7 @@ describe('Question Data', () => {
 		for (const answer of [1n, 2n, 1n << 255n, maximum - 1n, maximum]) {
 			const weights = await readWeights(client, id, answer, 4)
 			expect(weights).toEqual(decodeAnswer(ticks, 4, answer))
-			expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, weights] })).toBe(answer)
+			expect(await client.readContract({ ...getAnswerReader(), functionName: 'encodeAnswer', args: [id, weights] })).toBe(answer)
 		}
 		expect(await isMalformedAnswerOption(client, id, maximum + 1n)).toBe(true)
 		await expect(createQuestion(client, { ...question, numTicks: ticks + 1n }, labels)).rejects.toThrow('Answer count exceeds uint256')
@@ -371,22 +370,21 @@ describe('Question Data', () => {
 		const question = await futureQuestion({ title: 'Mixed suffix searches', numTicks: ticks })
 		await createQuestion(client, question, labels)
 		const id = getQuestionId(question, labels)
-		const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
 		for (const suffix of [1n, 1023n, 1024n, 1025n, 2048n]) {
 			const vector = [0n, ticks - suffix, 0n, suffix / 2n, 0n, suffix - suffix / 2n]
 			const answer = encodeAnswer(ticks, vector)
 			expect(await readWeights(client, id, answer, 5)).toEqual(vector)
-			expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, vector] })).toBe(answer)
+			expect(await client.readContract({ ...getAnswerReader(), functionName: 'encodeAnswer', args: [id, vector] })).toBe(answer)
 		}
 	})
 
 	test('individual labels, scalar values and repeated sparse ticks use the registered indices', async () => {
 		const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
 		const label = (id: bigint, index: bigint) => client.readContract({ ...contract, functionName: 'getOutcomeLabel', args: [id, index] })
-		const value = (id: bigint, answer: bigint) => client.readContract({ ...contract, functionName: 'getScalarValue', args: [id, answer] })
+		const value = (id: bigint, answer: bigint) => client.readContract({ ...getAnswerReader(), functionName: 'getScalarValue', args: [id, answer] })
 		await expect(label(0n, 0n)).rejects.toThrow('Question does not exist')
 		await expect(label(0n, 1n)).rejects.toThrow('Question does not exist')
-		await expect(client.readContract({ ...contract, functionName: 'encodeAnswer', args: [0n, []] })).rejects.toThrow('Question does not exist')
+		await expect(client.readContract({ ...getAnswerReader(), functionName: 'encodeAnswer', args: [0n, []] })).rejects.toThrow('Question does not exist')
 		await expect(value(0n, 1n)).rejects.toThrow('Question does not exist')
 		const labels = sortStringArrayByKeccak(Array.from({ length: 260 }, (_, i) => 'Team ' + i))
 		const question = await futureQuestion({ title: 'Wide distribution', numTicks: 9n })
@@ -403,7 +401,7 @@ describe('Question Data', () => {
 		weights[260] = 3n
 		const answer = encodeAnswer(9n, weights)
 		for (const index of [0, 1, 2, 3, 154, 155, 156, 259, 260]) {
-			expect(weights[index]).toBe(await client.readContract({ ...contract, functionName: 'getOutcomeWeight', args: [id, answer, BigInt(index)] }))
+			expect(weights[index]).toBe(await client.readContract({ ...getAnswerReader(), functionName: 'getOutcomeWeight', args: [id, answer, BigInt(index)] }))
 		}
 		const range = await futureQuestion({ title: 'Signed floor', numTicks: 3n, displayValueMin: -2n, displayValueMax: 2n })
 		const endpoints = ['Lower', 'Upper']
@@ -504,9 +502,9 @@ describe('Question Data', () => {
 		for (const answer of [0n, 1n, 1n << 255n, MAX_UINT256]) {
 			const vector = decodeAnswer(maxScalarNumTicks, 2, answer)
 			expect(await readWeights(client, questionId, answer, 2)).toEqual(vector)
-			expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [questionId, vector] })).toBe(answer)
+			expect(await client.readContract({ ...getAnswerReader(), functionName: 'encodeAnswer', args: [questionId, vector] })).toBe(answer)
 		}
-		await expect(client.readContract({ ...contract, functionName: 'encodeAnswer', args: [questionId, [0n, MAX_UINT256, MAX_UINT256]] })).rejects.toThrow('Weights exceed numTicks')
+		await expect(client.readContract({ ...getAnswerReader(), functionName: 'encodeAnswer', args: [questionId, [0n, MAX_UINT256, MAX_UINT256]] })).rejects.toThrow('Weights exceed numTicks')
 		assert.strictEqual(await readAnswerLabel(client, questionId, 1n), '0', 'bottom endpoint should remain encodable at the boundary')
 		assert.strictEqual(await readAnswerLabel(client, questionId, maxScalarNumTicks + 1n), '0.000000000000000001', 'top endpoint should remain encodable at the boundary')
 	})
@@ -567,23 +565,20 @@ describe('Question Data', () => {
 		assert.ok(name !== 'Malformed' && name !== 'Invalid', 'should return valid outcome name')
 	})
 
-	test('negative scalar values retain their sign and precision through Solidity formatting', async () => {
+	test('negative scalar values retain their sign and precision', async () => {
 		const unit = 10n ** 18n
 		const question = await futureQuestion({ title: 'Temperature', numTicks: 8n, displayValueMin: -3n * unit, displayValueMax: unit, answerUnit: '°C' })
 		const labels = ['Lower', 'Upper']
 		await createQuestion(client, question, labels)
 		const id = getQuestionId(question, labels)
-		const address = await deployContract(client, encodeDeployData({ abi: formatter.abi, bytecode: `0x${formatter.evm.bytecode.object}` }))
-		for (const [answer, expected, text] of [
-			[1n, -3n * unit, '-3'],
-			[2n, (-5n * unit) / 2n, '-2.5'],
-			[6n, -unit / 2n, '-0.5'],
-			[7n, 0n, '0'],
-			[8n, unit / 2n, '0.5'],
+		for (const [answer, expected] of [
+			[1n, -3n * unit],
+			[2n, (-5n * unit) / 2n],
+			[6n, -unit / 2n],
+			[7n, 0n],
+			[8n, unit / 2n],
 		] as const) {
-			const value = await getScalarValue(client, id, answer)
-			expect(value).toBe(expected)
-			expect(await client.readContract({ address, abi: formatter.abi, functionName: 'intToDecimalString', args: [value, 18n] })).toBe(text)
+			expect(await getScalarValue(client, id, answer)).toBe(expected)
 		}
 	})
 

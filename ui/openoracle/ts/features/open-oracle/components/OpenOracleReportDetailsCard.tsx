@@ -421,7 +421,7 @@ export function OpenOracleReportDetailsCard({
 						},
 						{
 							label: openOracleCopy.numberOfReports,
-							value: openOracleReportDetails.numReports.toString(),
+							value: openOracleReportDetails.numReports?.toString() ?? commonCopy.metricUnavailablePlaceholder,
 						},
 					])}
 				</ReadOnlyDetailAccordion>

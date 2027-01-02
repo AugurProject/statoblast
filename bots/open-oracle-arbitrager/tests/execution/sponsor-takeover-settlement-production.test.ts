@@ -14,6 +14,7 @@ import { feedSettlementPayments, executeSettlement } from '#execution/settlement
 import { settlementEconomics, settlementMaxFeePerGas } from '#core/settlement-strategy'
 import type { SettlementRecord } from '#state/settlement-store'
 import { requiresIndependentSettlement } from '#core/safety-controls'
+import { replacementCredit } from '#core/position-accounting'
 import { calculateNextAmount1 } from '#core/strategy'
 import { processPositionLifecycle } from '#execution/position-lifecycle'
 import type { PositionRecord } from '#state/position-store'
@@ -32,8 +33,8 @@ import { openPositionFixture } from '../support/position-record.ts'
 const unit = 10n ** 18n
 const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 
-/** Serves the fixture chain to the bot's own HTTP transports. */
-function serveChain() {
+/** Serves the fixture chain to the bot's own HTTP transports, without event logs while `logsMissing` says so. */
+function serveChain(logsMissing = () => false) {
 	const ethereum = fixture.base.mockWindow
 	return Bun.serve({
 		hostname: '127.0.0.1',
@@ -41,6 +42,7 @@ function serveChain() {
 		async fetch(request) {
 			const answer = async (body: { id: number; method: string; params?: unknown[] }) => {
 				try {
+					if (body.method === 'eth_getLogs' && logsMissing()) return { jsonrpc: '2.0', id: body.id, result: [] }
 					const result = await ethereum.requestRaw({ method: body.method, params: body.params ?? [] })
 					// Anvil returns the hash shortly before the block with its receipt is readable.
 					if (body.method === 'eth_sendRawTransaction') for (let attempt = 0; attempt < 400 && (await ethereum.requestRaw({ method: 'eth_getTransactionReceipt', params: [result] })) === null; attempt++) await Bun.sleep(5)
@@ -143,7 +145,7 @@ test.each([{ gasLimit: 500_000n }, { gasLimit: 5_900_000n }])('#2035: the bot co
 			lockedWeth: formatUnits(stake, 18),
 			reportAmount1: stake.toString(),
 			reportAmount2: stake.toString(),
-			reportDisputeIndex: (corrected.numReports - 1n).toString(),
+			reportDisputeBlockNumber: (await bot.getBlockNumber()).toString(),
 			reportFeePercentage: corrected.feePercentage.toString(),
 			reportId: reportId.toString(),
 			token: rep,
@@ -193,6 +195,125 @@ test.each([{ gasLimit: 500_000n }, { gasLimit: 5_900_000n }])('#2035: the bot co
 		for (let block = 0; block < 12; block++) await ethereum.request({ method: 'evm_mine', params: [] })
 		expect(await run()).toBe('processed')
 		expect(position.status).toBe('closed')
+	} finally {
+		await server.stop(true)
+		await rm(directory, { recursive: true, force: true })
+	}
+}, 600_000)
+
+test('withdraws the credit of replaced disputes from the events of a report without a dispute history', async () => {
+	const sponsor = fixture.owner()
+	const ethereum = fixture.base.mockWindow
+	const { openOracle } = getInfraContractAddresses()
+	const { priceFeed } = fixture.poolFor(fixture.base.questionId)
+	const rep = getRepTokenAddress(fixture.base.genesisUniverse)
+	const executor = await deployContract(sponsor, encodeDeployData({ abi: executorArtifact.abi, bytecode: `0x${executorArtifact.evm.bytecode.object}` }))
+	const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)
+	await ethereum.impersonateAccount(account.address)
+	await ethereum.setBalance(account.address, 1_000n * unit)
+	const bot = createWriteClient(ethereum, BigInt(account.address))
+	const directory = await mkdtemp(join(tmpdir(), 'replaced-dispute-'))
+	let logsMissing = true
+	const server = serveChain(() => logsMissing)
+	try {
+		const endpoint = `http://127.0.0.1:${server.port}`
+		const settingsFile = join(directory, 'operator.json')
+		const runtime = { ...example.runtime, historyFile: join(directory, 'history.jsonl'), positionFile: join(directory, 'positions.json'), priceHistoryFile: join(directory, 'prices.jsonl') }
+		await saveOperatorSettings(settingsFile, parseOperatorSettings({ ...example, network: 'mainnet', networkConfigured: true, connectivity: { publicRpcUrls: [endpoint], quorumRpcUrls: [], readRpcUrl: endpoint }, submission: { ...example.submission, mode: 'public' }, runtime }))
+		const config = { ...(await loadConfiguration(settingsFile)), executor, openOracle }
+		const { weth } = config.network
+		await wrapWeth(sponsor, 100n * unit)
+		for (const token of [weth, rep]) {
+			await approveToken(sponsor, token, priceFeed)
+			await approveToken(sponsor, token, openOracle)
+			await writeContractAndWait(bot, () => bot.writeContract({ abi: openOracleAbi, address: openOracle, functionName: 'approveInternal', args: [executor, token, 2n ** 256n - 1n] }))
+		}
+		await requestPriceWithValue(sponsor, priceFeed, unit, unit)
+		const reportId = await getPendingReportId(sponsor, priceFeed)
+		const dispute = async (reporter: Address, repPerWeth: bigint) => {
+			const { game, helper } = (await loadOpenOracleEventState(sponsor, reportId)).latest
+			const amount1 = calculateNextAmount1(game)
+			const amount2 = amount1 * repPerWeth
+			const transactionHash = await writeContractAndWait(sponsor, () =>
+				sponsor.writeContract({ abi: openOracleAbi, address: openOracle, functionName: 'dispute', args: [reportId, amount1, amount2, reporter, false, false, getOpenOracleGameTuple(game), getOpenOracleHelperTuple(helper), { blockNumber: 0n, blockNumberBound: 0n, blockTimestamp: 0n, blockTimestampBound: 0n }] }),
+			)
+			return { amount1, amount2, blockNumber: await sponsor.getBlockNumber(), feePercentage: game.feePercentage, transactionHash }
+		}
+		// The signer replaces its own first dispute, and the sponsor replaces the signer's second one. Another account sends
+		// them, as the executor does in production: OpenOracle pays no credit for a reporter's own direct dispute.
+		const first = await dispute(account.address, 3n)
+		const second = await dispute(account.address, 1n)
+		const third = await dispute(sponsor.account.address, 4n)
+		const stored = await sponsor.readContract({ abi: openOracleAbi, address: openOracle, functionName: 'storedGame', args: [reportId] })
+		expect(stored[12]).toBe(0n)
+		expect(stored[19]).toBe(5n)
+
+		const primary = createPublicClient({ chain: mainnet, transport: http(endpoint) })
+		const wallet = createWalletClient({ account, chain: mainnet, transport: http(endpoint) })
+		const balances = async () => {
+			const read = (token: Address) => bot.readContract({ abi: erc20Abi, address: token, functionName: 'balanceOf', args: [account.address] })
+			return { rep: await read(rep), weth: await read(weth) }
+		}
+		for (const { own, successor } of [
+			{ own: first, successor: second },
+			{ own: second, successor: third },
+		]) {
+			const initial = openPositionFixture({
+				account: account.address,
+				entryTransactionHash: own.transactionHash,
+				lockedToken: formatUnits(own.amount2, 18),
+				lockedWeth: formatUnits(own.amount1, 18),
+				reportAmount1: own.amount1.toString(),
+				reportAmount2: own.amount2.toString(),
+				reportDisputeBlockNumber: own.blockNumber.toString(),
+				reportFeePercentage: own.feePercentage.toString(),
+				reportId: reportId.toString(),
+				token: rep,
+			})
+			let position: PositionRecord = initial
+			const run = async () =>
+				processPositionLifecycle(
+					primary,
+					[primary],
+					wallet,
+					config,
+					position,
+					await primary.getBlockNumber(),
+					async updated => {
+						position = updated
+					},
+					() => {},
+				)
+			logsMissing = true
+			await expect(run()).rejects.toThrow('replacement dispute event is not yet available')
+			expect(position).toEqual(initial)
+			logsMissing = false
+			const before = await balances()
+			expect(await run()).toBe('progressed')
+			const after = await balances()
+			const credit = replacementCredit({ feePercentage: own.feePercentage, newAmount1: successor.amount1, newAmount2: successor.amount2, oldAmount1: own.amount1, oldAmount2: own.amount2 })
+			expect({ rep: after.rep - before.rep, weth: after.weth - before.weth }).toEqual(credit.token === 'token1' ? { rep: 0n, weth: credit.amount } : { rep: credit.amount, weth: 0n })
+			for (let block = 0; block < 12; block++) await ethereum.request({ method: 'evm_mine', params: [] })
+			expect(await run()).toBe('processed')
+			expect(position.status).toBe('replaced')
+		}
+
+		// A position saved before the bot recorded the block of its dispute goes to manual recovery.
+		const saved: PositionRecord[] = []
+		const old = openPositionFixture({ account: account.address, lockedToken: '1', reportAmount1: first.amount1.toString(), reportAmount2: first.amount2.toString(), reportFeePercentage: '0', reportId: reportId.toString(), token: rep })
+		await expect(
+			processPositionLifecycle(
+				primary,
+				[primary],
+				wallet,
+				config,
+				old,
+				await primary.getBlockNumber(),
+				async updated => void saved.push(updated),
+				() => {},
+			),
+		).rejects.toThrow('manual reconciliation is required')
+		expect(saved.map(({ status }) => status)).toEqual(['recovery-required'])
 	} finally {
 		await server.stop(true)
 		await rm(directory, { recursive: true, force: true })

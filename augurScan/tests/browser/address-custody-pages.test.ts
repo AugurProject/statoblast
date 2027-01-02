@@ -11,6 +11,7 @@ for (const viewport of qaViewports) {
 				const selector = (kind: string) => `document.querySelector('[data-security-pool-kind="${kind}"]')`
 				const panel = (kind: string) => `${selector(kind)}.closest('.operations-panel')`
 				await waitFor(`document.querySelector('#address-profile-content h3') !== null`)
+				expect(await evaluate(`${panel('reports')}.textContent`)).toContain('Observed round 2 · canonical reporter evidence')
 				expect(await evaluate(`${selector('lp')}?.textContent`)).toBe('Show more positions')
 				await evaluate(`${selector('lp')}.click()`)
 				await waitFor(`${panel('lp')}.textContent.includes('2 positions shown')`)

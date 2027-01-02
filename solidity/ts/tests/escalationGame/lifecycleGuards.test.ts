@@ -6,7 +6,7 @@ import { createWriteClient, type WriteClient } from '../../testSupport/simulator
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { contractExists } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
-import { deployEscalationGameMath, getActivationTime, getBalances, getQuestionResolution, readEscalationGameEndDate, readCarryTotal } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { deployEscalationGameMath, getActivationTime, getBalances, getQuestionResolution, readEscalationGameEndDate, readUnclaimedPrincipal } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as escalationGameProofTestPoolArtifact } from '../../types/contractArtifact'
 import { ESCALATION_DURATION, FRESH_FORK_RESPONSE_PERIOD } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
@@ -179,7 +179,7 @@ describe('Escalation Game: lifecycle and guards', () => {
 		await assert.rejects(record(full.testQuestionLedgerAddress, reportBond, nonDecisionThresholdAttoRep + reportBond), /Outcome full/)
 
 		const resolved = await deployEscalationGameWithProofPool()
-		await startEscalationFromFork(resolved.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.Yes, { carryTotals: [0n, 0n, 0n] })
+		await startEscalationFromFork(resolved.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.Yes, { balances: [0n, 0n, 0n] })
 		await resumeEscalationFromFork(resolved.escalationGameAddress)
 		await mockWindow.advanceTime(FRESH_FORK_RESPONSE_PERIOD + 1n)
 		await assert.rejects(readGame(resolved.escalationGameAddress, 'previewDepositOnOutcome', [QuestionOutcome.Yes, reportBond]), /Invalid deposit preview/)
@@ -210,7 +210,7 @@ describe('Escalation Game: lifecycle and guards', () => {
 			assert.strictEqual(finalResolution, BigInt(QuestionOutcome.Yes))
 			await assert.rejects(preview(), /Invalid deposit preview/)
 			await assert.rejects(recordAtBoundary(), /Invalid deposit preview/)
-			assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.No), 0n)
+			assert.strictEqual(await readUnclaimedPrincipal(client, child.escalationGameAddress, QuestionOutcome.No), 0n)
 		})
 	}
 

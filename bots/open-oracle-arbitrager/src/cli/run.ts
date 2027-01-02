@@ -23,7 +23,7 @@ export {
 	recoverPendingEntryWithQuorum,
 	recoverPendingLifecycleWithQuorum,
 } from '#execution/position-lifecycle'
-export { immediateReplacementAmounts, lifecycleExecutionFromLogs, replacementCreditExecutionFromLogs } from '#execution/recovery-support'
+export { lifecycleExecutionFromLogs, replacementCreditExecutionFromLogs } from '#execution/recovery-support'
 
 async function main() {
 	using shutdown = createBotShutdownController()

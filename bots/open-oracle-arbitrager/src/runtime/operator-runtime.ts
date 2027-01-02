@@ -22,9 +22,6 @@ import type { PendingOperatorUpdates } from './pending-operator-updates.ts'
 import type { createSettlementJournal } from './settlement-stage.ts'
 import type { DeploymentRecoveryReconciliation, DeploymentRecoveryState } from './signer-operations.ts'
 
-/** The widest log window one scan may request. */
-export const MAX_LOG_SCAN_RANGE = 256n
-
 export type OperatorFixedState = {
 	deployment: DeploymentSettings
 	execute: boolean

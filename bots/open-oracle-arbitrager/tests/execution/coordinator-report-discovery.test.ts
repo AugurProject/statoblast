@@ -3,7 +3,7 @@ import { bytesToHex, mainnet } from '@zoltar/core-shared/evm/ethereum'
 import { createPublicClient, decodeFunctionData, encodeAbiParameters, getAddress, hexToBytes, isHex, type EIP1193Provider, type Hex } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { openOracleAbi, sharedPoolPriceFeedAbi } from '#contracts/abi'
-import { pendingCoordinatorReports, pendingCoordinatorReportsWithQuorum, replacementDisputeAmountsWithQuorum } from '#execution/recovery-support'
+import { pendingCoordinatorReports, pendingCoordinatorReportsWithQuorum } from '#execution/recovery-support'
 import { applyCoordinatorReports, type ActiveReport } from '#monitoring/oracle-log-state'
 import { ConnectivityDegradedError } from '@zoltar/bot-shared/monitoring/resilience'
 import type { OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
@@ -58,10 +58,10 @@ function reportState(reportId: bigint, amount1: bigint, amount2: bigint): OpenOr
 			disputeDelay: 10n,
 			escalationHalt: 10_000n,
 			feePercentage: 20n,
-			flags: 7n,
+			flags: 5n,
 			lastReportOppoTime: 89n,
 			multiplier: 140n,
-			numReports: 1n,
+			numReports: 0n,
 			protocolFee: 30n,
 			protocolFeeRecipient: activeCoordinator,
 			reportTimestamp: 90n,
@@ -87,7 +87,7 @@ describe('configured coordinator report discovery', () => {
 						if (to.toLowerCase() === activeCoordinator.toLowerCase()) return encodeAbiParameters([{ type: 'uint256' }], [7n])
 						const call = decodeFunctionData({ abi: openOracleAbi, data })
 						if (call.functionName === 'storedHelper') return encodeAbiParameters([{ type: 'address' }, { type: 'uint48' }, { type: 'uint48' }], [wrongCreator ? reporter : activeCoordinator, 80n, 79n])
-						if (call.functionName === 'storedGame') return encodeAbiParameters(gameOutputs, [1_000n, 2_000n, reporter, 90n, 0n, weth, 89n, 300n, 10_000n, activeCoordinator, 1n, rep, 1n, 10n, 20n, 140n, wrongCallback ? activeCoordinator : relay, 1_000_000n, 30n, 7n])
+						if (call.functionName === 'storedGame') return encodeAbiParameters(gameOutputs, [1_000n, 2_000n, reporter, 90n, 0n, weth, 89n, 300n, 10_000n, activeCoordinator, 1n, rep, 0n, 10n, 20n, 140n, wrongCallback ? activeCoordinator : relay, 1_000_000n, 30n, 5n])
 						throw new Error('Unexpected shared report read')
 					}),
 				),
@@ -117,7 +117,7 @@ describe('configured coordinator report discovery', () => {
 			const decoded = decodeFunctionData({ abi: openOracleAbi, data: requiredHex(data) })
 			contractReads.push(decoded.functionName)
 			if (decoded.functionName === 'storedGame') {
-				return encodeAbiParameters(gameOutputs, [1_000n, 2_000n, reporter, 90n, 0n, weth, 89n, 300n, 10_000n, activeCoordinator, 1n, rep, 1n, 10n, 20n, 140n, activeCoordinator, 1_000_000n, 30n, 7n])
+				return encodeAbiParameters(gameOutputs, [1_000n, 2_000n, reporter, 90n, 0n, weth, 89n, 300n, 10_000n, activeCoordinator, 1n, rep, 0n, 10n, 20n, 140n, activeCoordinator, 1_000_000n, 30n, 5n])
 			}
 			if (decoded.functionName === 'storedHelper') {
 				return encodeAbiParameters([{ type: 'address' }, { type: 'uint48' }, { type: 'uint48' }], [activeCoordinator, 80n, 79n])
@@ -180,9 +180,8 @@ describe('configured coordinator report discovery', () => {
 					}
 					if (target !== openOracle.toLowerCase()) throw new Error(`Unexpected contract ${target}`)
 					const decoded = decodeFunctionData({ abi: openOracleAbi, data: requiredHex(data) })
-					if (decoded.functionName === 'storedGame') return encodeAbiParameters(gameOutputs, [1_000n, 2_000n, reporter, 90n, 0n, weth, 89n, 300n, 10_000n, activeCoordinator, 1n, rep, 1n, 10n, 20n, 140n, activeCoordinator, 1_000_000n, 30n, 7n])
+					if (decoded.functionName === 'storedGame') return encodeAbiParameters(gameOutputs, [1_000n, 2_000n, reporter, 90n, 0n, weth, 89n, 300n, 10_000n, activeCoordinator, 1n, rep, 0n, 10n, 20n, 140n, activeCoordinator, 1_000_000n, 30n, 5n])
 					if (decoded.functionName === 'storedHelper') return encodeAbiParameters([{ type: 'address' }, { type: 'uint48' }, { type: 'uint48' }], [activeCoordinator, 80n, 79n])
-					if (decoded.functionName === 'disputeHistory') return encodeAbiParameters([{ type: 'uint128' }, { type: 'uint128' }, { type: 'uint128' }, { type: 'uint48' }], [1_400n, 2_300n, 15n, 95n])
 					throw new Error(`Unexpected OpenOracle read ${decoded.functionName}`)
 				},
 				parameters => {
@@ -210,12 +209,9 @@ describe('configured coordinator report discovery', () => {
 
 		expect(reports.map(report => report.helper.reportId)).toEqual([7n])
 		expect(methods).not.toContain('eth_getLogs')
-		const replacement = await replacementDisputeAmountsWithQuorum([client(7n), client(7n)], { connectivity: config.connectivity, openOracle, quorumRpcUrls: ['https://secondary.example'], rpcQuorum: 1 as const }, 7n, 2n, 100n)
-		expect(replacement.record).toEqual({ amount1: 1_400n, amount2: 2_300n, reportTimestamp: 95n })
 		await expect(pendingCoordinatorReportsWithQuorum([client(7n), client(8n)], { ...config, quorumRpcUrls: ['https://secondary.example'], rpcQuorum: 1 as const }, 100n)).rejects.toThrow('RPC disagreement')
 		await expect(pendingCoordinatorReportsWithQuorum([client(7n, false, false, true)], { ...config, quorumRpcUrls: [], rpcQuorum: 1 as const }, 100n)).rejects.toThrow('RPC https://primary.example failed while calling eth_getBlockByNumber: RPC returned a non-pending block without a hash')
 		await expect(pendingCoordinatorReportsWithQuorum([client(7n, false, true), client(7n, false, true)], { ...config, quorumRpcUrls: ['https://secondary.example'], rpcQuorum: 1 as const }, 100n)).rejects.toThrow('changed during pending coordinator report snapshot')
-		await expect(replacementDisputeAmountsWithQuorum([client(7n, false, true), client(7n, false, true)], { connectivity: config.connectivity, openOracle, quorumRpcUrls: ['https://secondary.example'], rpcQuorum: 1 as const }, 7n, 2n, 100n)).rejects.toThrow('changed during replacement dispute snapshot')
 	})
 
 	test('replaces stale cached reports with the coordinator snapshot', () => {
