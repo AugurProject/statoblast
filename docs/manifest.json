@@ -134,7 +134,7 @@
 		{
 			"path": "reference/invariants.html",
 			"title": "Statoblast and Zoltar invariants",
-			"summary": "Contract, lifecycle, cross-contract, liveness, and economic properties.",
+			"summary": "What the Statoblast and Zoltar contracts themselves keep true.",
 			"section": "reference",
 			"topic": "Safety",
 			"keywords": ["invariants", "safety", "liveness", "properties"]
