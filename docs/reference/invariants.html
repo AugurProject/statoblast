@@ -1363,7 +1363,7 @@
 						<summary><code>I-DISTRESS-AGE</code><span class="invariant-title">Distress age after a bid claim</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">
-								Splitting winning lots preserves their current distress interval. A covering report stops takeovers of unclaimed lots at that price. After a later decline, <a href="#i-liquidation-lock"><code>I-LIQUIDATION-LOCK</code></a> decides where the clock starts. Before a fork, only the bidder can <a href="./contracts/questionforker.html#auction-claims">claim again to combine a distressed bid</a> with a healthy position that fully backs the combined commitment at the required target. Free REP stays outside the reward. A separate bid position must settle before fork export.
+								Splitting winning lots preserves their current distress interval. A covering report stops takeovers of unclaimed lots at that price. After a later decline, <a href="#i-liquidation-lock"><code>I-LIQUIDATION-LOCK</code></a> decides where the clock starts. Before a fork, only the bidder can <a href="./contracts/questionforker.html#auction-claims">claim again to combine a distressed bid</a> with a healthy position when the combined pledges fully back the combined commitment at a fresh price. Free REP stays outside the reward. A separate bid position must settle before fork export.
 							</div>
 							<dl class="invariant-metadata">
 								<div>

@@ -74,7 +74,7 @@
 					<dt id="security-multiplier">Security multiplier</dt>
 					<dd>The security pool’s fixed protocol backing multiplier, expressed in basis points.</dd>
 					<dt id="vault-health">Vault health</dt>
-					<dd>Whether an owner’s pledged principal covers its commitment at the protocol backing requirement and liquidation REP price. At 100% health, the principal is exactly the required amount. See <a href="../explanation/liquidations.html#capacity-and-health">liquidations</a>.</dd>
+					<dd>An owner’s pledged principal as a share of the REP its commitment requires at the latest repair price. At 100%, the principal is exactly the required amount. Liquidation starts only when the principal also falls short at the liquidation price, which requires slightly less REP. See <a href="../explanation/liquidations.html#capacity-and-health">liquidations</a>.</dd>
 					<dt id="minting-capacity">Minting capacity</dt>
 					<dd>The additional settlement demand a security pool can support while keeping its <a href="../explanation/liquidations.html#safety-buffer">safety buffer</a>, measured from the <a href="./contracts/securitypoolfactory.html#purchase-capacity">last accepted conservative price</a>. Capacity is zero before the first accepted report and survives price expiry. See <a href="./contracts/questionledger.html#settlement-accounting">settlement accounting</a> for the purchase limits.</dd>
 					<dt id="utilization">Utilization</dt>
