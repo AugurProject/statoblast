@@ -189,6 +189,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 			const event = events[0]
 			if (event?.eventName !== 'ApprovalForAll') throw new Error('missing ApprovalForAll event')
 			const getter = await client.readContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'isApprovedForAll', args: [holder, operator], blockNumber: receipt.blockNumber })
+			assert.strictEqual(event.args.approved, approved, 'the event must carry the requested approval state')
 			assert.strictEqual(getter, event.args.approved, 'the getter must agree with the emitted approval state')
 		}
 
@@ -196,15 +197,10 @@ describe('ERC1155 Compliance Test Suite', () => {
 		await setApproval(ordinaryOperator, true)
 		await setApproval(ordinaryOperator, false)
 
-		// The token is an implicit operator for every holder, so neither setting
-		// nor revoking its approval may succeed and emit a contradicting event.
-		assert.strictEqual(await client.readContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'isApprovedForAll', args: [holder, shareTokenAddress] }), true)
-		for (const approved of [true, false]) {
-			await assert.rejects(
-				writeContractAndWait(client, () => client.writeContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'setApprovalForAll', args: [shareTokenAddress, approved] })),
-				/ERC1155: token contract is always an operator/,
-			)
-		}
+		// The token contract is an ordinary operator address: not approved until the holder approves it.
+		assert.strictEqual(await client.readContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'isApprovedForAll', args: [holder, shareTokenAddress] }), false)
+		await setApproval(shareTokenAddress, true)
+		await setApproval(shareTokenAddress, false)
 	})
 
 	for (const withData of [false, true]) {
