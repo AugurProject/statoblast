@@ -58,6 +58,7 @@ export async function createBootstrappedSimulationBackendWithRetry(scenario: Sim
 			continue
 		}
 		if (seeded !== undefined && scenarioSnapshot === undefined) {
+			// Only for a missing state. If the key cannot be computed, every run is slow, and the speed check should show that.
 			await recordReseededTestFile()
 			const serialized = await backend.exportState(scenario)
 			// The seeded chain is already usable, so a full disk or read-only checkout only costs the next test its head start.
