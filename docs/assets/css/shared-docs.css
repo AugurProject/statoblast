@@ -406,9 +406,6 @@ body.doc-openoracle section > dl > dd + dt {
 body.doc-openoracle section > dl > dd:has(> p) + dt {
 	margin-top: 1.25rem;
 }
-body.invariants-catalog #implementation-notes :is(th, td):last-child {
-	width: 40%;
-}
 body.doc-openoracle .invariant-metadata {
 	display: grid;
 	grid-template-columns: minmax(8rem, 1fr) minmax(11rem, 1fr);
@@ -2972,6 +2969,10 @@ body.paper-zoltar .anchor-link {
 
 /* While the explorer sticks above the catalog, keep it to two rows: the controls, then the match count beside the actions. */
 @media screen and (min-width: 641px) {
+	body.invariants-catalog #implementation-notes :is(th, td):last-child {
+		width: 46%;
+	}
+
 	body.invariants-catalog.docs-shell-page #implementation-notes {
 		scroll-margin-top: calc(var(--docs-shell-header-height) + 9rem);
 	}
